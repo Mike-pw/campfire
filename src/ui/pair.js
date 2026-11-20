@@ -16,7 +16,7 @@ const ERRORS = {
 
 // Shared by both sides: wait for the partner, exchange names, compare words, both confirm.
 // `area` is the element this flow draws into. Returns a cancel function.
-function runPairing(area, { pairSecret, expectUserId, myName, onSaved, onFail }) {
+function runPairing(area, { pairSecret, expectUserId, myUserId, myName, onSaved, onFail }) {
   let session = null
   let partnerId = null
   let theirName = ''
@@ -53,7 +53,18 @@ function runPairing(area, { pairSecret, expectUserId, myName, onSaved, onFail })
   }
 
   const showConfirm = async () => {
-    const words = await fingerprint(partnerId)
+    // Both phones list the same two lines in the same order (whoever showed the code first),
+    // so the screens look identical apart from "(you)". Comparing the whole screen checks
+    // both directions at once: my view of you, and your view of me.
+    const iAmInviter = !expectUserId
+    const [mine, theirs] = await Promise.all([fingerprint(myUserId), fingerprint(partnerId)])
+    const line = (label, words, isMe) =>
+      el(
+        'div',
+        { class: 'wordline' },
+        el('p', { class: 'muted small', text: isMe ? `${label} (you)` : label }),
+        el('p', { class: 'words', text: words }),
+      )
     nameInput = el('input', { type: 'text', autocomplete: 'off', maxlength: String(MAX_NAME * 2) })
     nameInput.value = theirName
     const matchBtn = el('button', { class: 'btn', type: 'button', text: 'They match — save' })
@@ -70,10 +81,10 @@ function runPairing(area, { pairSecret, expectUserId, myName, onSaved, onFail })
       finish()
     })
     area.replaceChildren(
-      el('p', { class: 'muted', text: 'Your friend’s words:' }),
-      el('p', { class: 'words', text: words }),
+      line('Showed the code', iAmInviter ? mine : theirs, iAmInviter),
+      line('Scanned the code', iAmInviter ? theirs : mine, !iAmInviter),
       el('p', {
-        text: "Compare these words out loud. Only tap Match if your friend's screen shows these SAME three words.",
+        text: "Read both lines out loud. Only tap Match if your friend's screen shows these SAME words.",
       }),
       el('label', { text: 'Their name (only you see this)' }),
       nameInput,
@@ -172,6 +183,7 @@ export function renderInvite(root, { me, myName, onSaved, onBack }) {
     ticker = setInterval(tick, 1000)
     flow = runPairing(area, {
       pairSecret: pending.pairSecret,
+      myUserId: me.userId,
       myName,
       onSaved: (contact) => {
         pending.used = true // one-time: this secret now belongs to the friendship only
@@ -226,6 +238,7 @@ export function renderJoining(root, { me, myName, code, onSaved, onBack }) {
   flow = runPairing(area, {
     pairSecret: code.pairSecret,
     expectUserId: code.inviterId,
+    myUserId: me.userId,
     myName,
     onSaved: (contact) => {
       clearTimeout(timer)
