@@ -70,6 +70,20 @@ function setupServiceWorker() {
     onNeedRefresh() {
       banner.hidden = false
     },
+    onRegisteredSW(_swUrl, registration) {
+      if (!registration) return
+      // Browsers only check for a new version on page load. Installed PWAs on Android are
+      // usually resumed from the background instead, so check whenever the app comes back to
+      // the foreground, and hourly while it stays open. Still prompt-only: nothing swaps in
+      // until the user taps Reload.
+      const check = () => {
+        if (navigator.onLine) registration.update().catch(() => {})
+      }
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') check()
+      })
+      setInterval(check, 60 * 60 * 1000)
+    },
   })
   document.getElementById('reload').addEventListener('click', () => updateSW(true))
 }
