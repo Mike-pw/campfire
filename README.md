@@ -36,19 +36,24 @@ and open `http://localhost:5173/` in the phone's Chrome. Debug from desktop Chro
 Production: **https://campfire.mknoel88.workers.dev/** (`CANONICAL_ORIGIN` in
 [src/config.js](src/config.js)). The site is static and served from the origin root.
 
-It's a Git-connected Cloudflare **Worker** named `campfire` (Workers Builds) serving `dist/` as
-static assets:
+It's a Git-connected Cloudflare **Worker** named `campfire` (Workers Builds) that serves `dist/`
+as static assets. The configuration lives in [wrangler.jsonc](wrangler.jsonc): no Worker code,
+just the assets directory, `workers.dev` on, per-branch preview URLs on, and Wrangler telemetry
+off. Cloudflare applies `dist/_headers` natively.
 
-| Setting           | Value                                           |
-| ----------------- | ----------------------------------------------- |
-| Production branch | `main`                                          |
-| Build command     | `npm run build`                                 |
-| Deploy command    | `npx wrangler deploy` (Cloudflare default)      |
-| Assets directory  | `dist`                                          |
-| Node version      | from `.nvmrc` (22), backed by `NODE_VERSION=22` |
+| Setting           | Value                                                 |
+| ----------------- | ----------------------------------------------------- |
+| Production branch | `main`                                                |
+| Build command     | `npm run build`                                       |
+| Deploy command    | `npx wrangler deploy` (uses the pinned devDependency) |
+| Config            | `wrangler.jsonc` (assets: `./dist`)                   |
+| Node version      | from `.nvmrc` (22), backed by `NODE_VERSION=22`       |
 
 - Pushing to `main` deploys production. Merging a PR = deploying it.
-- Branch previews are optional: Worker → Settings → Build → Branch control.
+- `wrangler` is pinned exactly in `devDependencies`, so builds never fetch an unpinned deploy
+  tool. Install scripts stay disabled: an assets-only deploy needs neither `esbuild` nor
+  `workerd` binaries (verified with `npx wrangler deploy --dry-run`).
+- Branch previews: Worker → Settings → Build → Branch control.
 - GitHub Actions (`.github/workflows/ci.yml`) only runs tests, lint and a build on PRs; it never
   deploys.
 

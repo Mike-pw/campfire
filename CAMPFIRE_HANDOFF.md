@@ -423,7 +423,7 @@ Cloudflare **Worker** `campfire` (Workers Builds, Git-connected — created as a
 The repo stays **private** for now (published once built — see README "Going public later"). Workers Builds works with private repos; the human connects the repo in the Cloudflare dashboard.
 
 - **Build:** command `npm run build`, output directory `dist`, Node **22** (from `.nvmrc`).
-- **Deploys:** Cloudflare builds and deploys production on push to `main`, and can build preview URLs for other branches (Worker → Settings → Build → Branch control). No GitHub deploy workflow. Workers Builds deploys with `npx wrangler deploy` (Cloudflare's tool, unpinned — accepted for the POC).
+- **Deploys:** Cloudflare builds and deploys production on push to `main`, and can build preview URLs for other branches (Worker → Settings → Build → Branch control). No GitHub deploy workflow. Workers Builds deploys with `npx wrangler deploy`, which uses the **exactly pinned `wrangler` devDependency**; config in `wrangler.jsonc` (assets `./dist`, `workers_dev`, `preview_urls`, `send_metrics: false`).
 - **Site root:** served at the origin root, so `base` is `'/'` everywhere.
 - **Security headers:** `dist/_headers` (Cloudflare `_headers` format) applies to all routes (`/*`). Generated at build time from `RELAYS` so it can't drift from `config.js`:
   - `Content-Security-Policy`: same policy as the meta tag (explicit relay allowlist) **plus `frame-ancestors 'none'`**
