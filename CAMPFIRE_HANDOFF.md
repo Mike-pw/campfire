@@ -50,6 +50,7 @@ iOS-specific polish · push notifications · background operation · images/file
 4. **Tiny and auditable.** Few dependencies, readable code, target < ~700 lines of app code (excluding deps, wordlist, tests).
 5. **Calm UI.** No badges, no infinite scroll, no streaks. "You're all caught up" when idle.
 6. **The global layer never learns the social graph.** Room IDs are derived from per-friendship secrets; nothing a relay sees links two contacts together.
+7. **Every connection starts in person.** Contacts — and, later, group membership — begin with people physically together, comparing words aloud. No accounts, phone numbers, directories, contact upload or discovery, ever. (Remote and recovery options are future work: `docs/FUTURE.md`.)
 
 ---
 
@@ -235,7 +236,11 @@ Use it for every derived ID/password. Never concatenate secrets into IDs directl
 5. Only when **both** confirm (exchange via `makeAction('pair:confirm')`), each saves the contact and leaves the pairing room.
 6. The scanner-side check (`userId` matches the QR) plus both fingerprints compared aloud = man-in-the-middle protection.
 
-**Link opened while Campfire is already open** (the one-tab lock is held by another tab/window): after stripping the fragment, the new tab posts the pairing code to the open tab via `BroadcastChannel('campfire')`. The open tab acks and starts the scanner flow; the new tab shows "Opened in Campfire. You can close this tab." If no ack within 2 s, the new tab shows "Campfire is already open. Use Scan / paste code inside the app." (Same-origin only by design of BroadcastChannel; the code never touches storage.)
+**Link opened while Campfire is already open** (the one-tab lock is held by another tab/window): after stripping the fragment, the new tab posts the pairing code to the open tab via `BroadcastChannel('campfire')`. The open tab acks and starts the scanner flow; the new tab shows "Opened in Campfire. You can close this tab." If no ack within 2 s (Android may have frozen the backgrounded app), the new tab shows "Campfire is already open in another tab." with a **Continue here** button that takes over the tab lock (`navigator.locks` `steal: true`); the old tab leaves its rooms and shows "Campfire moved to another tab." (Same-origin only by design of BroadcastChannel; the code never touches storage.)
+
+**Scanning** uses the phone's own camera app (the QR is a plain link). `Permissions-Policy: camera=()` stays, so there is no in-app camera; the in-app "Scan / paste code" screen explains this and offers paste.
+
+**Scanner timeout:** if no inviter appears within 45 s: "Couldn't find your friend. Their code may have expired or been used. Ask them to show a new code." (Expired and reused codes are rejected by absence: the inviter has left that room.)
 
 **Join with code (paste)** stays as the fallback: a text field accepting either the full pairing link or the `pair=...` fragment. Same validation. Invalid, expired or reused codes show a friendly error and **never echo the secret**.
 
@@ -272,6 +277,7 @@ joinRoom({ appId: APP_ID, password, maxUsers: 2, turnConfig: TURN_CONFIG }, room
 - **Strict peer check:** in every chat room, accept state/actions only where `ctx.userId === contact.userId`. Any other userId: ignore its data and log a warning entry (code only) to the net panel ("unexpected peers seen").
 - On app open: join all contact rooms (≤ 20). Online dot per contact from presence.
 - Use the `RELAYS` list from `config.js` via `relayConfig.urls` (≥ 4 relays).
+- `peer-connect-failed` is reported per connection attempt (simultaneous dials can fail one attempt while another succeeds), so the banner only shows if that friend is still offline 4 s later.
 - `onError` → friendly banner per code (e.g. `relay-failed`: "Having trouble finding friends — retrying"; `peer-connect-failed`: "Couldn't connect directly to a friend. Try Wi-Fi."; `room-full`; `decrypt-failed`: "This code doesn't match").
 - `pagehide` → leave all rooms. `visibilitychange` → when visible again, rejoin rooms with no peer after 5 s.
 - **One active tab per device:** `navigator.locks.request('campfire-active', { ifAvailable: true }, ...)`. If not acquired, show "Campfire is open in another tab."
@@ -333,7 +339,7 @@ Wire it: the Trystero `validate` option calls `feed.validate(next, Date.now())`.
 
 - `src/channels.js`: a channel registry. A channel = `{ id, type, roomId, password, members: [userId], label }`. POC creates only `type: 'direct'`. Future types: `'group'`, `'topic'`. `room.js` joins/leaves channels and exposes per-channel `post`, `onTimeline`, `onPresence`.
 - Message `kind` field (§5.5) is the extension point for new content types.
-- `makeAction` namespaces are prefixed per feature (`pair:hello`, `pair:confirm`) so later features don't collide. Check Trystero's action-name length limit in M2; if needed, use short wire names via a constants map in `room.js`.
+- `makeAction` namespaces are prefixed per feature (`pair:hello`, `pair:confirm`) so later features don't collide. Trystero 0.27 allows 1–32 UTF-8 bytes per action name (checked in M2), so no short-name map is needed.
 - `docs/FUTURE.md` (M5) — one paragraph each, no code: groups from contacts; friend-of-friend introductions (vouched, max 2 hops); offline encrypted mailbox (DHT, k replicas, 7-day TTL); topic posts where an upvote = "I carry a copy" so popular posts live longer and downvoted ones fade; local moderation (each person/circle chooses what to carry and show; no global delete). State the rule: **the global layer must never learn the social graph.**
 
 ---
