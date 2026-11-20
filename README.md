@@ -78,7 +78,9 @@ app short-lived credentials; the long-lived key never leaves Cloudflare.
 
 1. Cloudflare dashboard → **Realtime → TURN Server → Create**. Note the **Key ID** and **API token**.
 2. Workers & Pages → **campfire → Settings → Variables and Secrets** → add two **secrets**:
-   `TURN_KEY_ID` and `TURN_KEY_API_TOKEN`. (Never put them in code or chat.)
+   `TURN_TOKEN_ID` (the TURN **Key ID**) and `TURN_API_TOKEN` (its **API token**). Use type
+   **Secret**, not plain text: `wrangler deploy` removes plain-text dashboard variables on every
+   deploy, while secrets persist (and are encrypted). Never put them in code or chat.
 3. Redeploy (or wait for the next push). **Connection details** should say
    `TURN relay fallback: available`.
 

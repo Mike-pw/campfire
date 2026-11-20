@@ -4,7 +4,7 @@
 // forwards end-to-end-encrypted packets. This Worker never sees messages, rooms or identities.
 //
 // Secrets (Worker → Settings → Variables and Secrets), never in code:
-//   TURN_KEY_ID, TURN_KEY_API_TOKEN  — from Cloudflare dashboard → Realtime → TURN Server.
+//   TURN_TOKEN_ID, TURN_API_TOKEN  — from Cloudflare dashboard → Realtime → TURN Server.
 
 import { turnCredentials } from './turn.js'
 

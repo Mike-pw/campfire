@@ -22,14 +22,14 @@ export async function turnCredentials(request, env, fetchImpl = fetch) {
   const origin = new URL(request.url).origin
   if (request.headers.get('origin') !== origin) return json({ error: 'forbidden' }, 403)
   // TURN not configured: answer with no servers; the app falls back to direct connections only.
-  if (!env.TURN_KEY_ID || !env.TURN_KEY_API_TOKEN) return json({ iceServers: [] })
+  if (!env.TURN_TOKEN_ID || !env.TURN_API_TOKEN) return json({ iceServers: [] })
 
   const upstream = await fetchImpl(
-    `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(env.TURN_KEY_ID)}/credentials/generate-ice-servers`,
+    `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(env.TURN_TOKEN_ID)}/credentials/generate-ice-servers`,
     {
       method: 'POST',
       headers: {
-        authorization: `Bearer ${env.TURN_KEY_API_TOKEN}`,
+        authorization: `Bearer ${env.TURN_API_TOKEN}`,
         'content-type': 'application/json',
       },
       body: JSON.stringify({ ttl: TTL_SECONDS }),

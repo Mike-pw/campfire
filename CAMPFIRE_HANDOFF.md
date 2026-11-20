@@ -38,7 +38,7 @@ Prove that:
 
 ### TURN relay fallback (added after field testing)
 
-Field test: phones on mobile data (carrier NAT) and some home routers can't open a direct WebRTC path. The Worker exposes `POST /api/turn`, which mints **short-lived Cloudflare TURN credentials** (24 h) from server-side secrets `TURN_KEY_ID` / `TURN_KEY_API_TOKEN`. The app appends them to its ICE servers; direct paths are still tried first, and TURN only forwards end-to-end-encrypted packets. Same-origin `Origin` check, POST only, `no-store`. Swappable later for a self-hosted `coturn` (same response shape). Hidden test switch: localStorage `campfire.debug.relayOnly = '1'` forces relay-only.
+Field test: phones on mobile data (carrier NAT) and some home routers can't open a direct WebRTC path. The Worker exposes `POST /api/turn`, which mints **short-lived Cloudflare TURN credentials** (24 h) from server-side secrets `TURN_TOKEN_ID` / `TURN_API_TOKEN`. The app appends them to its ICE servers; direct paths are still tried first, and TURN only forwards end-to-end-encrypted packets. Same-origin `Origin` check, POST only, `no-store`. Swappable later for a self-hosted `coturn` (same response shape). Hidden test switch: localStorage `campfire.debug.relayOnly = '1'` forces relay-only.
 
 ### Non-goals (do NOT build)
 
