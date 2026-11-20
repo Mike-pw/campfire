@@ -1,0 +1,59 @@
+import { defineConfig } from 'vite'
+import { VitePWA } from 'vite-plugin-pwa'
+import { RELAYS } from './src/config.js'
+import { buildCsp, buildHeaders } from './src/csp.js'
+
+// Production-only security: CSP <meta> in index.html (fallback) + Cloudflare Pages `_headers`
+// (the real policy, incl. frame-ancestors). Both come from RELAYS in config.js.
+function securityHeaders() {
+  return {
+    name: 'campfire-security-headers',
+    apply: 'build',
+    transformIndexHtml: () => [
+      {
+        tag: 'meta',
+        attrs: { 'http-equiv': 'Content-Security-Policy', content: buildCsp(RELAYS) },
+        injectTo: 'head-prepend',
+      },
+    ],
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: '_headers', source: buildHeaders(RELAYS) })
+    },
+  }
+}
+
+export default defineConfig({
+  base: '/',
+  plugins: [
+    securityHeaders(),
+    VitePWA({
+      registerType: 'prompt', // user confirms updates; no silent code swaps
+      injectRegister: false, // registered manually in main.js (CSP-safe, no inline script)
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,png,svg,ico,webmanifest}'],
+        runtimeCaching: [], // cache NOTHING at runtime
+        navigateFallback: '/index.html',
+      },
+      manifest: {
+        name: 'Campfire',
+        short_name: 'Campfire',
+        description: "Tiny peer-to-peer chat that only exists while you're together.",
+        start_url: '/',
+        scope: '/',
+        display: 'standalone',
+        background_color: '#1b1410',
+        theme_color: '#1b1410',
+        icons: [
+          { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png' },
+          {
+            src: 'maskable-icon-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable',
+          },
+        ],
+      },
+    }),
+  ],
+})

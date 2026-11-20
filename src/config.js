@@ -1,0 +1,31 @@
+// All app-wide constants. Pure data: also imported by vite.config.js at build time.
+
+// Globally unique app ID. Every Campfire device shares it (the "global layer").
+export const APP_ID = 'campfire-poc.mike-pw'
+
+// THE single list of signaling relays. Used for BOTH Trystero's relayConfig.urls and the
+// build-time Content-Security-Policy connect-src, so the two can never drift apart.
+// Changing relays = a new build (no user-editable relays: that would conflict with the CSP).
+// Trystero 0.27: when relayConfig.urls is set, `redundancy` is ignored — every relay here is used.
+// Chosen from Trystero's own default Nostr list; reachability checked 2026-11-20.
+export const RELAYS = [
+  'wss://relay.primal.net',
+  'wss://relay.snort.social',
+  'wss://relay.ditto.pub',
+  'wss://relay.wavlake.com',
+  'wss://yabu.me',
+]
+
+export const MAX_TEXT = 500
+export const MAX_POSTS = 50
+export const TTL_MS = 24 * 60 * 60 * 1000
+export const MAX_FUTURE_MS = 5 * 60 * 1000
+export const EXPIRY_GRACE_MS = 10 * 60 * 1000 // validate accepts posts up to TTL + grace old
+export const MAX_CONTACTS = 20
+export const MAX_NAME = 32
+export const SEND_INTERVAL_MS = 1000 // max 1 post / second
+export const PAIR_TTL_MS = 10 * 60 * 1000
+
+// Optional TurnServerConfig[] (an array in Trystero 0.27), passed through by room.js.
+// Never put TURN credentials in client code.
+export const TURN_CONFIG = undefined
