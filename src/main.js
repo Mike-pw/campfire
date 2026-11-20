@@ -55,69 +55,52 @@ function boot() {
   const code = takePairFragment()
   if (!navigator.locks) return start(code)
   // One active tab per device: two tabs would share one identity and fight over the rooms.
+  // A pairing link always takes over (steal): pair right here, where the person is looking.
+  // Handing the code to a backgrounded app doesn't work on Android, which freezes it and
+  // can't bring it to the front.
+  claimLock(code ? { steal: true } : { ifAvailable: true }, code)
+}
+
+function claimLock(options, code) {
   navigator.locks
-    .request('campfire-active', { ifAvailable: true }, (lock) => {
-      if (!lock) return handOff(code)
+    .request('campfire-active', options, (lock) => {
+      if (!lock) return showOtherTab()
       start(code)
       return new Promise(() => {}) // hold the lock for this tab's lifetime
     })
-    .catch(() => {
-      // Our lock was stolen by a newer tab ("Continue here"): step aside.
-      leaveAll()
-      showMessage('Campfire moved to another tab.')
-    })
+    .catch(stepAside)
 }
 
 function showMessage(text, ...extra) {
   screen().replaceChildren(el('p', { class: 'muted', text }), ...extra)
 }
 
-// A second tab opened (e.g. the camera opened a pairing link while the app is open). Pass the
-// code to the open tab over BroadcastChannel (same-origin only; never stored). If it doesn't
-// answer within 2 s (Android may have frozen it in the background), offer to continue here.
-function handOff(code) {
-  const continueHere = el('button', {
-    class: 'btn',
-    type: 'button',
-    text: 'Continue here',
-    onclick: () =>
-      navigator.locks.request('campfire-active', { steal: true }, () => {
-        start(code)
-        return new Promise(() => {})
-      }),
-  })
-  if (!code) return showMessage('Campfire is open in another tab.', continueHere)
-  const bc = new BroadcastChannel('campfire')
-  const timer = setTimeout(() => {
-    bc.close()
-    showMessage('Campfire is already open in another tab.', continueHere)
-  }, 2000)
-  bc.onmessage = (event) => {
-    if (event.data?.type !== 'pair-ack') return
-    clearTimeout(timer)
-    bc.close()
-    showMessage('Opened in Campfire. You can close this tab.')
-  }
-  bc.postMessage({ type: 'pair-code', code })
+function showOtherTab() {
+  showMessage(
+    'Campfire is open in another tab.',
+    el('button', {
+      class: 'btn',
+      type: 'button',
+      text: 'Continue here',
+      onclick: () => claimLock({ steal: true }, null),
+    }),
+  )
 }
 
-function listenForHandOff() {
-  const bc = new BroadcastChannel('campfire')
-  bc.onmessage = (event) => {
-    if (event.data?.type !== 'pair-code') return
-    let parsed
-    try {
-      parsed = parsePairCode(event.data.code)
-    } catch {
-      return
-    }
-    bc.postMessage({ type: 'pair-ack' })
-    if (app.me) openJoining(parsed)
-  }
+// Another tab took over (e.g. a scanned pairing link). Leave our rooms; when this window is
+// shown again and the other tab has gone, reload to take over again (with any new friend).
+function stepAside() {
+  leaveAll()
+  showMessage('Campfire moved to another tab.')
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return
+    navigator.locks.request('campfire-active', { ifAvailable: true }, (lock) => {
+      if (lock) location.reload()
+    })
+  })
 }
 
 function start(code) {
-  listenForHandOff()
   window.addEventListener('pagehide', leaveAll)
   document.addEventListener('visibilitychange', rejoinIfQuiet)
   const banner = document.getElementById('status')
