@@ -1,4 +1,4 @@
-import { getNetInfo } from '../room.js'
+import { getNetInfo, testRelays } from '../room.js'
 import { el } from './dom.js'
 
 const short = (id) => (id ? `${id.slice(0, 8)}…` : '—')
@@ -19,6 +19,14 @@ export function renderNetPanel(root, { onBack }) {
       onclick: () => (stop(), onBack()),
     }),
   )
+
+  let probe = null // url -> result of the last "Test relays"
+  const runProbe = async () => {
+    probe = new Map() // every relay shows "testing…"
+    draw()
+    probe = new Map((await testRelays()).map((r) => [r.url, r.result]))
+    draw()
+  }
 
   const draw = async () => {
     const info = await getNetInfo()
@@ -45,8 +53,18 @@ export function renderNetPanel(root, { onBack }) {
       el(
         'ul',
         { class: 'plain mono' },
-        ...info.relays.map((r) => el('li', { text: `${r.url} — ${r.state}` })),
+        ...info.relays.map((r) =>
+          el('li', {
+            text: `${r.url} — ${probe ? (probe.get(r.url) ?? 'testing…') : r.state}`,
+          }),
+        ),
       ),
+      el('button', {
+        class: 'btn btn-quiet',
+        type: 'button',
+        text: 'Test relays',
+        onclick: runProbe,
+      }),
       el('p', { text: `TURN relay fallback: ${info.turn}` }),
       el('h3', { text: 'Recent errors' }),
       info.errors.length

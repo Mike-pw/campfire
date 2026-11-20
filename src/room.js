@@ -165,6 +165,38 @@ export async function getNetInfo() {
   return { self, relays, turn: turnStatus, channels, errors: [...errors], unexpectedPeers }
 }
 
+// Diagnostic: can this device open a WebSocket to each relay at all? Independent of rooms, so
+// it works with no friends. Opens, times the handshake, closes cleanly. Sends nothing.
+export function testRelays(timeoutMs = 6000) {
+  return Promise.all(
+    RELAYS.map(
+      (url) =>
+        new Promise((resolve) => {
+          const started = performance.now()
+          let ws
+          const done = (result) => {
+            clearTimeout(timer)
+            resolve({ url, result })
+          }
+          const timer = setTimeout(() => {
+            ws?.close()
+            done('unreachable (timeout)')
+          }, timeoutMs)
+          try {
+            ws = new WebSocket(url)
+          } catch {
+            return done('blocked')
+          }
+          ws.onopen = () => {
+            done(`reachable (${Math.round(performance.now() - started)} ms)`)
+            ws.close()
+          }
+          ws.onerror = () => done('unreachable')
+        }),
+    ),
+  )
+}
+
 // ---- Pairing -----------------------------------------------------------------------------
 
 // Two phones meet in a room derived from the one-time pairSecret. The scanner passes
