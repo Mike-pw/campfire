@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Campfire logo: a flame over two crossed logs. Two flat colours, original artwork. -->
+  <path fill="#f4a340" d="M256 64c34 70 104 110 104 196 0 64-46 112-104 112s-104-48-104-112c0-52 32-82 52-124 14 34 30 50 50 58 8-42-6-84 2-130z"/>
+  <g fill="#8a5a3b">
+    <rect x="106" y="372" width="300" height="48" rx="24" transform="rotate(-12 256 396)"/>
+    <rect x="106" y="372" width="300" height="48" rx="24" transform="rotate(12 256 396)"/>
+  </g>
+</svg>

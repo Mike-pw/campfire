@@ -1,0 +1,38 @@
+// Builds the Content-Security-Policy and Cloudflare Pages `_headers` from the relay list.
+// Used only at build time (vite.config.js). Dev mode has no CSP because Vite injects styles via JS.
+
+// Only bare wss:// origins: no paths, no wildcards, nothing that could widen connect-src.
+const RELAY_RE = /^wss:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+(:\d{1,5})?$/
+
+export function buildCsp(relays, { header = false } = {}) {
+  if (!Array.isArray(relays) || relays.length < 4) throw new Error('Need at least 4 relays')
+  for (const url of relays) {
+    if (!RELAY_RE.test(url)) throw new Error(`Invalid relay URL: ${url}`)
+  }
+  const directives = [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self'",
+    "img-src 'self' data:",
+    // WebRTC and STUN traffic are NOT governed by connect-src; this only limits fetch/WebSocket.
+    `connect-src 'self' ${relays.join(' ')}`,
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+  ]
+  // frame-ancestors is ignored in a <meta> CSP, so it only goes in the real header.
+  if (header) directives.push("frame-ancestors 'none'")
+  return directives.join('; ')
+}
+
+export function buildHeaders(relays) {
+  return [
+    '/*',
+    `  Content-Security-Policy: ${buildCsp(relays, { header: true })}`,
+    '  X-Content-Type-Options: nosniff',
+    '  Referrer-Policy: no-referrer',
+    '  Permissions-Policy: camera=(), microphone=(), geolocation=(), interest-cohort=()',
+    '  Cross-Origin-Opener-Policy: same-origin',
+    '',
+  ].join('\n')
+}

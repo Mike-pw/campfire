@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#1b1410" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      name="description"
+      content="Tiny peer-to-peer chat that only exists while you're together."
+    />
+    <title>Campfire</title>
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" href="/logo.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png" />
+  </head>
+  <body>
+    <p id="preview" class="preview" role="note" hidden>
+      Preview build: identities here are separate from the real app.
+    </p>
+    <main id="app">
+      <img class="logo" src="/logo.svg" alt="" width="96" height="96" />
+      <h1>Campfire</h1>
+      <p class="tagline">A small fire that only burns while you're together.</p>
+      <button id="install" class="btn" type="button" hidden>Install Campfire</button>
+    </main>
+    <div id="update" class="banner" role="status" hidden>
+      <span>Update available</span>
+      <button id="reload" class="btn" type="button">Reload</button>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
