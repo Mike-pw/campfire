@@ -1,0 +1,101 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { MAX_CONTACTS } from '../src/config.js'
+import {
+  addContact,
+  getContact,
+  isBlocked,
+  listBlocked,
+  listContacts,
+  removeContact,
+  renameContact,
+  unblock,
+} from '../src/contacts.js'
+import { randomBase64url } from '../src/crypto.js'
+
+// Minimal in-memory localStorage for Node.
+beforeEach(() => {
+  const data = new Map()
+  globalThis.localStorage = {
+    getItem: (k) => (data.has(k) ? data.get(k) : null),
+    setItem: (k, v) => data.set(k, String(v)),
+    removeItem: (k) => data.delete(k),
+  }
+})
+
+const userId = (n) => `user${String(n).padStart(4, '0')}${'x'.repeat(14)}` // 22 base62 chars
+const friend = (n, name = `Friend ${n}`) => ({
+  userId: userId(n),
+  name,
+  pairSecret: randomBase64url(32),
+})
+
+describe('contacts', () => {
+  it('adds, lists and gets contacts', () => {
+    const c = addContact(friend(1, '  Alex  '), 123)
+    expect(c).toMatchObject({ userId: userId(1), name: 'Alex', addedAt: 123 })
+    expect(listContacts()).toHaveLength(1)
+    expect(getContact(userId(1)).name).toBe('Alex')
+    expect(getContact(userId(2))).toBeNull()
+  })
+
+  it('re-pairing replaces the existing entry with the new secret', () => {
+    addContact(friend(1))
+    const again = friend(1, 'Alex again')
+    addContact(again)
+    expect(listContacts()).toHaveLength(1)
+    expect(getContact(userId(1)).pairSecret).toBe(again.pairSecret)
+  })
+
+  it(`caps at MAX_CONTACTS (${MAX_CONTACTS})`, () => {
+    for (let i = 0; i < MAX_CONTACTS; i++) addContact(friend(i))
+    expect(() => addContact(friend(MAX_CONTACTS))).toThrow('Too many contacts')
+    expect(() => addContact(friend(0, 'Still fine'))).not.toThrow() // replacing is allowed
+  })
+
+  it('falls back to "Friend" for an unusable name', () => {
+    expect(addContact(friend(1, '   ')).name).toBe('Friend')
+  })
+
+  it('rejects invalid userIds and secrets', () => {
+    expect(() => addContact({ ...friend(1), userId: 'short' })).toThrow()
+    expect(() => addContact({ ...friend(1), pairSecret: 'nope' })).toThrow()
+  })
+
+  it('renames', () => {
+    addContact(friend(1))
+    renameContact(userId(1), 'Sam')
+    expect(getContact(userId(1)).name).toBe('Sam')
+    expect(() => renameContact(userId(1), '')).toThrow()
+  })
+
+  it('remove deletes the secret and blocks; re-adding needs an explicit unblock', () => {
+    addContact(friend(1))
+    removeContact(userId(1))
+    expect(getContact(userId(1))).toBeNull()
+    expect(isBlocked(userId(1))).toBe(true)
+    expect(listBlocked()).toEqual([userId(1)])
+    expect(() => addContact(friend(1))).toThrow('Blocked')
+    unblock(userId(1))
+    expect(() => addContact(friend(1))).not.toThrow()
+  })
+
+  it('ignores corrupted or tampered storage', () => {
+    localStorage.setItem('campfire.contacts.v1', '{not json')
+    expect(listContacts()).toEqual([])
+    localStorage.setItem(
+      'campfire.contacts.v1',
+      JSON.stringify([{ userId: 'x', name: 'Bad', pairSecret: 'y', addedAt: 1 }, 42, null]),
+    )
+    expect(listContacts()).toEqual([])
+  })
+
+  it('throws when storage is unavailable instead of pretending to save', () => {
+    globalThis.localStorage = {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('quota')
+      },
+    }
+    expect(() => addContact(friend(1))).toThrow('Storage unavailable')
+  })
+})

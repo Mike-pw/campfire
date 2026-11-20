@@ -1,0 +1,279 @@
+import qrcode from 'qrcode-generator'
+import { pairingChannel } from '../channels.js'
+import { MAX_NAME, PAIR_TTL_MS } from '../config.js'
+import { addContact } from '../contacts.js'
+import { fingerprint } from '../fingerprint.js'
+import { createPending, isPendingUsable, pairLink, parsePairCode } from '../pairing.js'
+import { startPairing } from '../room.js'
+import { el } from './dom.js'
+
+const SCAN_TIMEOUT_MS = 45 * 1000
+
+const ERRORS = {
+  'room-full': 'This code is already in use. Ask your friend to show a new code.',
+  'decrypt-failed': "This code doesn't match.",
+}
+
+// Shared by both sides: wait for the partner, exchange names, compare words, both confirm.
+// `area` is the element this flow draws into. Returns a cancel function.
+function runPairing(area, { pairSecret, expectUserId, myName, onSaved, onFail }) {
+  let session = null
+  let partnerId = null
+  let theirName = ''
+  let local = false
+  let remote = false
+  let finished = false
+  let nameInput = null
+
+  const fail = (message) => {
+    if (finished) return
+    finished = true
+    session?.leave()
+    onFail(message)
+  }
+
+  const finish = () => {
+    if (finished || !local || !remote) return
+    finished = true
+    let contact
+    try {
+      contact = addContact({ userId: partnerId, name: nameInput.value || theirName, pairSecret })
+    } catch (err) {
+      session.leave()
+      onFail(
+        err.message === 'Too many contacts'
+          ? 'You already have 20 friends.'
+          : "Couldn't save this friend.",
+      )
+      return
+    }
+    // Give our last confirm a moment to reach the other phone before leaving the room.
+    setTimeout(() => session.leave(), 1000)
+    onSaved(contact)
+  }
+
+  const showConfirm = async () => {
+    const words = await fingerprint(partnerId)
+    nameInput = el('input', { type: 'text', autocomplete: 'off', maxlength: String(MAX_NAME * 2) })
+    nameInput.value = theirName
+    const matchBtn = el('button', { class: 'btn', type: 'button', text: 'They match — save' })
+    const status = el('p', { class: 'muted' })
+    matchBtn.addEventListener('click', async () => {
+      matchBtn.disabled = true
+      status.textContent = 'Waiting for your friend to tap Match…'
+      try {
+        await session.sendConfirm()
+      } catch {
+        return fail('Lost connection to your friend. Try again.')
+      }
+      local = true
+      finish()
+    })
+    area.replaceChildren(
+      el('p', { class: 'muted', text: 'Your friend’s words:' }),
+      el('p', { class: 'words', text: words }),
+      el('p', {
+        text: "Compare these words out loud. Only tap Match if your friend's screen shows these SAME three words.",
+      }),
+      el('label', { text: 'Their name (only you see this)' }),
+      nameInput,
+      matchBtn,
+      status,
+      el('button', {
+        class: 'btn btn-quiet',
+        type: 'button',
+        text: 'Cancel',
+        onclick: () => fail('Pairing cancelled.'),
+      }),
+    )
+  }
+
+  pairingChannel(pairSecret).then((channel) => {
+    if (finished) return
+    session = startPairing(channel, {
+      expectUserId,
+      onPartner: (userId) => {
+        partnerId = userId
+        session.sendHello(myName).catch(() => {})
+        showConfirm()
+      },
+      onHello: (name) => {
+        theirName = name.slice(0, MAX_NAME * 2)
+        if (nameInput && !nameInput.value) nameInput.value = theirName
+      },
+      onConfirm: () => {
+        remote = true
+        finish()
+      },
+      onPartnerLeft: () => fail('Your friend left before pairing finished.'),
+      onMismatch: () => fail("This code doesn't match."),
+      onError: (code) => {
+        if (ERRORS[code]) fail(ERRORS[code])
+      },
+    })
+  })
+
+  return {
+    cancel: () => fail(''),
+    hasPartner: () => partnerId !== null,
+  }
+}
+
+// Inviter: show a one-time QR (10 minutes), wait for the scan.
+export function renderInvite(root, { me, myName, onSaved, onBack }) {
+  let pending = null
+  let flow = null
+  let ticker = null
+  const area = el('div', { class: 'stack' })
+
+  const stop = () => {
+    clearInterval(ticker)
+    flow?.cancel()
+    flow = null
+  }
+
+  const failed = (message) => {
+    stop()
+    area.replaceChildren(
+      el('p', { class: 'error', text: message || 'Pairing stopped.' }),
+      el('button', { class: 'btn', type: 'button', text: 'New code', onclick: newCode }),
+    )
+  }
+
+  function newCode() {
+    stop()
+    pending = createPending()
+    const link = pairLink(location.origin, me.userId, pending.pairSecret)
+    const qr = qrcode(0, 'M')
+    qr.addData(link)
+    qr.make()
+    const countdown = el('p', { class: 'muted' })
+    const copyBtn = el('button', { class: 'btn btn-quiet', type: 'button', text: 'Copy link' })
+    copyBtn.addEventListener('click', async () => {
+      await navigator.clipboard?.writeText(link).catch(() => {})
+      copyBtn.textContent = 'Copied'
+    })
+    area.replaceChildren(
+      el('img', { class: 'qr', src: qr.createDataURL(6, 2), alt: 'Pairing QR code' }),
+      el('p', { text: "Ask your friend to scan this with their phone's camera." }),
+      countdown,
+      copyBtn,
+      el('button', { class: 'btn btn-quiet', type: 'button', text: 'New code', onclick: newCode }),
+    )
+    const tick = () => {
+      if (!isPendingUsable(pending)) return failed('This code expired.')
+      if (flow?.hasPartner()) return clearInterval(ticker)
+      const left = Math.max(0, PAIR_TTL_MS - (Date.now() - pending.createdAt))
+      const m = Math.floor(left / 60000)
+      const s = String(Math.floor((left % 60000) / 1000)).padStart(2, '0')
+      countdown.textContent = `Waiting for scan… code expires in ${m}:${s}`
+    }
+    tick()
+    ticker = setInterval(tick, 1000)
+    flow = runPairing(area, {
+      pairSecret: pending.pairSecret,
+      myName,
+      onSaved: (contact) => {
+        pending.used = true // one-time: this secret now belongs to the friendship only
+        stop()
+        onSaved(contact)
+      },
+      onFail: failed,
+    })
+  }
+
+  root.replaceChildren(
+    el('h2', { text: 'Add a friend' }),
+    area,
+    el('button', {
+      class: 'link',
+      type: 'button',
+      text: 'Back',
+      onclick: () => (stop(), onBack()),
+    }),
+  )
+  newCode()
+  return stop
+}
+
+// Scanner: the code came from the camera (URL fragment), a tab hand-off, or a paste.
+export function renderJoining(root, { me, myName, code, onSaved, onBack }) {
+  let flow = null
+  let timer = null
+  const area = el(
+    'div',
+    { class: 'stack' },
+    el('p', { class: 'muted', text: 'Finding your friend…' }),
+  )
+  const failed = (message) => {
+    clearTimeout(timer)
+    area.replaceChildren(el('p', { class: 'error', text: message || 'Pairing stopped.' }))
+  }
+  root.replaceChildren(
+    el('h2', { text: 'Pairing' }),
+    area,
+    el('button', {
+      class: 'link',
+      type: 'button',
+      text: 'Back',
+      onclick: () => (flow?.cancel(), onBack()),
+    }),
+  )
+  if (code.inviterId === me.userId) {
+    failed("That's your own code. Your friend needs to scan it.")
+    return () => {}
+  }
+  flow = runPairing(area, {
+    pairSecret: code.pairSecret,
+    expectUserId: code.inviterId,
+    myName,
+    onSaved: (contact) => {
+      clearTimeout(timer)
+      onSaved(contact)
+    },
+    onFail: failed,
+  })
+  timer = setTimeout(() => {
+    if (!flow.hasPartner()) {
+      flow.cancel()
+      failed(
+        "Couldn't find your friend. Their code may have expired or been used. Ask them to show a new code.",
+      )
+    }
+  }, SCAN_TIMEOUT_MS)
+  return () => {
+    clearTimeout(timer)
+    flow.cancel()
+  }
+}
+
+// "Scan / paste code": camera scanning happens in the phone's own camera app (the QR is a
+// link), so in-app we only explain that and offer paste. (Permissions-Policy blocks the camera.)
+export function renderPaste(root, { onCode, onBack }) {
+  const input = el('textarea', { rows: '3', autocomplete: 'off', spellcheck: 'false' })
+  const error = el('p', { class: 'error', role: 'alert' })
+  const form = el(
+    'form',
+    { class: 'stack' },
+    el('label', { text: 'Or paste the link your friend sent you' }),
+    input,
+    error,
+    el('button', { class: 'btn', type: 'submit', text: 'Join' }),
+  )
+  form.addEventListener('submit', (event) => {
+    event.preventDefault()
+    try {
+      onCode(parsePairCode(input.value))
+    } catch {
+      error.textContent = "That doesn't look like a Campfire code." // never echo what was pasted
+    }
+  })
+  root.replaceChildren(
+    el('h2', { text: 'Scan a code' }),
+    el('p', {
+      text: "Open your phone's camera app and point it at your friend's QR code. It opens Campfire.",
+    }),
+    form,
+    el('button', { class: 'link', type: 'button', text: 'Back', onclick: onBack }),
+  )
+}
