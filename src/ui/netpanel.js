@@ -40,7 +40,15 @@ export function renderNetPanel(root, { onBack }) {
         : el('p', { class: 'muted', text: 'No friends yet.' }),
       el('p', { text: `Unexpected peers seen: ${info.unexpectedPeers}` }),
       el('h3', { text: 'Relays' }),
-      el('ul', { class: 'plain mono' }, ...info.relays.map((r) => el('li', { text: r }))),
+      el('p', {
+        class: 'muted small',
+        text: 'Used only while you have friends or a pairing code open.',
+      }),
+      el(
+        'ul',
+        { class: 'plain mono' },
+        ...info.relays.map((r) => el('li', { text: `${r.url} — ${r.state}` })),
+      ),
       el('h3', { text: 'Recent errors' }),
       info.errors.length
         ? el(

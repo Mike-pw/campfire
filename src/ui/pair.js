@@ -8,6 +8,10 @@ import { startPairing } from '../room.js'
 import { el } from './dom.js'
 
 const SCAN_TIMEOUT_MS = 45 * 1000
+// After a failed direct-connection attempt, wait this long for a retry before giving up.
+const CONNECT_GRACE_MS = 10 * 1000
+const CANT_CONNECT =
+  "Found your friend, but your devices couldn't connect directly. This often happens on the same Wi-Fi. Try putting one device on mobile data."
 
 const ERRORS = {
   'room-full': 'This code is already in use. Ask your friend to show a new code.',
@@ -65,7 +69,12 @@ function runPairing(area, { pairSecret, expectUserId, myUserId, myName, onSaved,
         el('p', { class: 'muted small', text: isMe ? `${label} (you)` : label }),
         el('p', { class: 'words', text: words }),
       )
-    nameInput = el('input', { type: 'text', autocomplete: 'off', maxlength: String(MAX_NAME * 2) })
+    nameInput = el('input', {
+      id: 'friend-name',
+      type: 'text',
+      autocomplete: 'off',
+      maxlength: String(MAX_NAME * 2),
+    })
     nameInput.value = theirName
     const matchBtn = el('button', { class: 'btn', type: 'button', text: 'They match — save' })
     const status = el('p', { class: 'muted' })
@@ -86,7 +95,7 @@ function runPairing(area, { pairSecret, expectUserId, myUserId, myName, onSaved,
       el('p', {
         text: "Read both lines out loud. Only tap Match if your friend's screen shows these SAME words.",
       }),
-      el('label', { text: 'Their name (only you see this)' }),
+      el('label', { for: 'friend-name', text: 'Their name (only you see this)' }),
       nameInput,
       matchBtn,
       status,
@@ -119,7 +128,12 @@ function runPairing(area, { pairSecret, expectUserId, myUserId, myName, onSaved,
       onPartnerLeft: () => fail('Your friend left before pairing finished.'),
       onMismatch: () => fail("This code doesn't match."),
       onError: (code) => {
-        if (ERRORS[code]) fail(ERRORS[code])
+        if (ERRORS[code]) return fail(ERRORS[code])
+        // The two devices found each other via the relays but WebRTC couldn't connect them.
+        // Trystero retries, so only give up if we still have no partner a bit later.
+        if (code === 'peer-connect-failed' && !partnerId) {
+          setTimeout(() => !partnerId && fail(CANT_CONNECT), CONNECT_GRACE_MS)
+        }
       },
     })
   })
