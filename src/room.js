@@ -1,6 +1,6 @@
 // The ONLY module that imports Trystero. Everything else uses the small interface below,
 // so the networking library stays swappable.
-import { joinRoom } from 'trystero'
+import { getRelaySockets, joinRoom } from 'trystero'
 import { APP_ID, RELAYS, TURN_CONFIG } from './config.js'
 import { randomBase64url } from './crypto.js'
 
@@ -10,9 +10,9 @@ const errors = [] // last MAX_ERRORS { at, code, channelId } — codes only, nev
 const errorListeners = new Set()
 let unexpectedPeers = 0
 
-function roomConfig(password) {
+function roomConfig(password, relays = RELAYS) {
   // maxUsers 2: every POC room (pairing or 1:1 chat) holds exactly two people.
-  const config = { appId: APP_ID, password, maxUsers: 2, relayConfig: { urls: RELAYS } }
+  const config = { appId: APP_ID, password, maxUsers: 2, relayConfig: { urls: relays } }
   if (TURN_CONFIG) config.turnConfig = TURN_CONFIG
   return config
 }
@@ -29,11 +29,12 @@ export function onError(fn) {
 }
 
 // Trystero only exposes our persistent userId through a room, so join a throwaway room
-// (random id + random password: nobody can find or decrypt it), read our identity, and leave.
+// (random id + random password), read our identity, and leave. It gets NO relays: it never
+// touches the network, so it can't leak anything or spam the console with socket warnings.
 let identityP = null
 export function loadIdentity() {
   identityP ??= (async () => {
-    const room = joinRoom(roomConfig(randomBase64url(32)), randomBase64url(16))
+    const room = joinRoom(roomConfig(randomBase64url(32), []), randomBase64url(16))
     try {
       const self = await room.getSelf()
       return { userId: self.userId, peerId: self.peerId, persistence: self.identityPersistence }
@@ -103,7 +104,14 @@ export async function getNetInfo() {
       return { channelId: channel.id, label: channel.label, peers: await Promise.all(peers) }
     }),
   )
-  return { self, relays: RELAYS, channels, errors: [...errors], unexpectedPeers }
+  // Which signaling relays this device can actually reach right now (1 = OPEN).
+  const sockets = getRelaySockets()
+  const relays = RELAYS.map((url) => {
+    const socket = sockets[url] ?? sockets[`${url}/`]
+    const state = !socket ? 'not connected' : socket.readyState === 1 ? 'connected' : 'connecting'
+    return { url, state }
+  })
+  return { self, relays, channels, errors: [...errors], unexpectedPeers }
 }
 
 // ---- Pairing -----------------------------------------------------------------------------
