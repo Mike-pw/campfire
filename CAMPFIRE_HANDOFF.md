@@ -164,11 +164,15 @@ campfire/
 
 ```js
 export const APP_ID = 'campfire-poc.mike-pw'           // globally unique
+// The ONE real address. Identity keys and contacts are stored per origin, so changing this
+// means everyone re-pairs. Any other origin (previews, localhost) shows a "Preview build" banner.
+export const CANONICAL_ORIGIN = 'https://campfire-app.pages.dev'  // exact URL Cloudflare assigned
 // THE single relay list (≥ 4). Used for Trystero relayConfig.urls AND the build-time CSP
 // connect-src, so they can't drift. Changing relays = a new build (no user-editable relays).
 export const RELAYS = [/* ≥ 4 wss:// URLs */]
 // Trystero note: when relayConfig.urls is set, `redundancy` is ignored — every listed relay is used.
 export const MAX_TEXT = 500
+export const MAX_UNKNOWN_BODY = 2048    // bytes of JSON, per post of an unknown kind
 export const MAX_POSTS = 50
 export const TTL_MS = 24 * 60 * 60 * 1000
 export const MAX_FUTURE_MS = 5 * 60 * 1000
@@ -191,7 +195,8 @@ export const TURN_CONFIG = undefined     // optional TurnServerConfig[] (array i
 3. **Pairing confirm** — see §5.2.
 4. **Chat** — 1:1 timeline + composer. Header: name · fingerprint · online state. Menu: **Remove contact**.
 5. **Settings** — my name (editable), my fingerprint (large, for comparing aloud), contacts management (rename, remove), blocked list (unblock), app version + build time.
-6. **Net panel** — my userId (short) + peerId; per contact: online, `direct` / hops, ping ms (refresh every 5 s while open), connection state, last errors; "unexpected peers seen" counter; configured relays/strategy; last 10 errors (codes only, never secrets).
+6. **Preview banner** — on any origin other than `CANONICAL_ORIGIN`, a small persistent banner: "Preview build: identities here are separate from the real app."
+7. **Net panel** — my userId (short) + peerId; per contact: online, `direct` / hops, ping ms (refresh every 5 s while open), connection state, last errors; "unexpected peers seen" counter; configured relays/strategy; last 10 errors (codes only, never secrets).
 
 ### 5.2 Pairing
 
@@ -200,10 +205,14 @@ Pairing happens in person, both devices online at the same moment.
 **Key derivation helper** (`src/crypto.js`, small, unit-tested):
 
 ```js
-// HKDF-SHA-256 via WebCrypto. info = label string, ikm = secret bytes, salt = empty.
-// Returns 32 bytes base64url. Same inputs → same output on every device.
+// HKDF-SHA-256 via WebCrypto. ikm = secret bytes, salt = empty,
+// info = UTF-8 of JSON.stringify([label, ...parts]) — unambiguous: ('a','bc') ≠ ('ab','c').
+// Labels are versioned ('campfire/<purpose>/v1'). Returns 32 bytes base64url.
+// Same inputs → same output on every device.
 export async function derive(label, secretB64url, ...parts) { ... }
 ```
+
+Tests: fixed test vectors (known secret + label/parts → exact expected output), determinism, label separation, and `derive(L, k, 'a', 'bc') !== derive(L, k, 'ab', 'c')`.
 
 Use it for every derived ID/password. Never concatenate secrets into IDs directly; never use `Math.random`.
 
@@ -213,17 +222,20 @@ Use it for every derived ID/password. Never concatenate secrets into IDs directl
 3. QR/link: `https://<project>.pages.dev/#pair=<myUserId>.<pairSecret>`
    - The `#` fragment is never sent to any server. Keep it that way: never put pairing data in the query string.
    - Generate the QR with `qrcode-generator` into a `<canvas>` or `<img src="data:...">` (CSP allows `data:` images). Show only on explicit tap.
-4. Join the **pairing room**: `roomId = derive('campfire/pair-room/v1', pairSecret)`, `password = derive('campfire/pair-pw/v1', pairSecret)`.
+4. Join the **pairing room** with `maxUsers: 2`: `roomId = derive('campfire/pair-room/v1', pairSecret)`, `password = derive('campfire/pair-pw/v1', pairSecret)`.
+5. The inviter can tap **New code** at any time: discards the pending pairing, leaves the pairing room, and shows a fresh QR.
 
 **Scanner:**
 1. Parse fragment → validate format → **strip it immediately** with `history.replaceState(null, '', location.pathname)`.
-2. Join the same pairing room.
+2. Join the same pairing room (`maxUsers: 2`). On `room-full`: "This code is already in use. Ask your friend to show a new code."
 3. Accept the peer only if its verified `userId === <inviterUserId from QR>`. Otherwise ignore and show "This code doesn't match."
 
 **Both:**
-4. When the peer appears, show a **confirm screen**: their fingerprint (3 words) large, plus a name field prefilled with the name they sent (send name via `makeAction('pair:hello')`). Text: "Compare these words out loud. Do they match on both phones?" Buttons: **They match — save** / **Cancel**.
+4. When the peer appears, show a **confirm screen**: their fingerprint (3 words) large, plus a name field prefilled with the name they sent (send name via `makeAction('pair:hello')`). Text: "Compare these words out loud. Only tap Match if your friend's screen shows these SAME three words." Buttons: **They match — save** / **Cancel**.
 5. Only when **both** confirm (exchange via `makeAction('pair:confirm')`), each saves the contact and leaves the pairing room.
 6. The scanner-side check (`userId` matches the QR) plus both fingerprints compared aloud = man-in-the-middle protection.
+
+**Link opened while Campfire is already open** (the one-tab lock is held by another tab/window): after stripping the fragment, the new tab posts the pairing code to the open tab via `BroadcastChannel('campfire')`. The open tab acks and starts the scanner flow; the new tab shows "Opened in Campfire. You can close this tab." If no ack within 2 s, the new tab shows "Campfire is already open. Use Scan / paste code inside the app." (Same-origin only by design of BroadcastChannel; the code never touches storage.)
 
 **Join with code (paste)** stays as the fallback: a text field accepting either the full pairing link or the `pair=...` fragment. Same validation. Invalid, expired or reused codes show a friendly error and **never echo the secret**.
 
@@ -274,7 +286,7 @@ Each user owns ONE signed state slot **per channel**:
   v: 1,
   name: 'Sam',                       // 1..32 chars
   posts: [
-    { id: 'k3x9aZ0qLm2P', kind: 'text', text: 'Pizza at 7?', ts: 1763660000000 }
+    { id: 'k3x9aZ0qLm2P', kind: 'text', ts: 1763660000000, body: 'Pizza at 7?' }
   ]
 }
 feed = room.makeUserState('feed', { v: 1, name, posts: [] }, { maxBytes: 65536, validate })
@@ -283,17 +295,19 @@ feed = room.makeUserState('feed', { v: 1, name, posts: [] }, { maxBytes: 65536, 
 **`feed.js` (pure, unit-tested, written test-first):**
 
 - `prune(posts, now)` → drop posts with `ts < now - TTL_MS`, keep newest `MAX_POSTS`.
-- `makePost(text, now)` → `{ id: 12 random base64url chars, kind: 'text', text: text.trim(), ts: now }`; reject empty or > MAX_TEXT.
+- `makePost(text, now)` → `{ id: 12 random base64url chars, kind: 'text', ts: now, body: text.trim() }`; reject empty or > MAX_TEXT.
 - `validate(value, now)` → `true` only if ALL hold:
   - plain object with exactly keys `v`, `name`, `posts`; `v === 1`
   - `name` string, trimmed length 1..MAX_NAME
   - `posts` array, length ≤ MAX_POSTS
-  - each post: exactly keys `id`, `kind`, `text`, `ts`; `id` matches `/^[A-Za-z0-9_-]{12}$/`; `kind` matches `/^[a-z0-9-]{1,16}$/` (**any** such kind is accepted, for forward compatibility); `text` string, 1..MAX_TEXT chars; `ts` finite integer, `ts <= now + MAX_FUTURE_MS`, `ts >= now - TTL_MS - EXPIRY_GRACE_MS`
+  - each post is a strict envelope with exactly keys `id`, `kind`, `ts`, `body`; `id` matches `/^[A-Za-z0-9_-]{12}$/`; `kind` matches `/^[a-z0-9-]{1,16}$/`; `ts` finite integer, `ts <= now + MAX_FUTURE_MS`, `ts >= now - TTL_MS - EXPIRY_GRACE_MS`
+  - `kind === 'text'`: `body` is a string, 1..MAX_TEXT chars
+  - any other (unknown) kind: `body` is any JSON value, `JSON.stringify(body)` ≤ `MAX_UNKNOWN_BODY` (2 KB). Accepted (forward compatibility), **never rendered**
   - ids unique within the slot; total slot ≤ maxBytes
   - The grace exists because own-slot pruning runs on a 60 s timer and clocks skew: **a single stale post must never cause a whole slot to be rejected.**
 - `merge(allSlots, now)` → flatten `{ userId, name, ...post }`, **hide posts older than `TTL_MS`**, **keep only known kinds (`'text'`)** — unknown kinds are silently left out of the UI, dedupe by `userId + id`, sort by `ts` then `id` (stable). (Callers pass only slots from accepted userIds — §5.4 strict peer check.)
 
-Tests must cover: unknown kind passes `validate` but isn't returned by `merge`; malformed kind string is rejected; a slot containing one post just past TTL (within grace) is **accepted** by `validate` and that post is hidden by `merge`.
+Tests must cover: unknown kind passes `validate` but isn't returned by `merge`; unknown kind with a body > 2 KB is rejected; malformed kind string is rejected; extra/missing envelope keys are rejected; a slot containing one post just past TTL (within grace) is **accepted** by `validate` and that post is hidden by `merge`.
 
 Wire it: the Trystero `validate` option calls `feed.validate(next, Date.now())`.
 
@@ -305,7 +319,7 @@ Wire it: the Trystero `validate` option calls `feed.validate(next, Date.now())`.
 
 **Posting:** `feed.set(prev => ({ ...prev, name, posts: prune([...prev.posts, makePost(text, now)], now) }))`. Enforce `SEND_INTERVAL_MS` client-side. Prune on a 60 s timer too (and re-set own slot only if something was dropped).
 
-**Rendering:** `merge(feed.getAll())` on every `onChange`. Each row: `Name · word-word-word · HH:MM` + text. **Use `textContent` only. Never `innerHTML` with any user data.** Preserve line breaks with CSS `white-space: pre-wrap`. Auto-scroll only if already at bottom. When nothing new: "You're all caught up."
+**Rendering:** `merge(feed.getAll())` on every `onChange`. Each row: `Name · word-word-word · HH:MM` + `body`. **Use `textContent` only. Never `innerHTML` with any user data.** Preserve line breaks with CSS `white-space: pre-wrap`. Auto-scroll only if already at bottom. When nothing new: "You're all caught up."
 
 **Composer:** `<textarea>`, Enter = send, Shift+Enter = newline, live counter `n/500`. Posting is allowed while the friend is offline (it syncs when they come online).
 
@@ -319,7 +333,7 @@ Wire it: the Trystero `validate` option calls `feed.validate(next, Date.now())`.
 
 - `src/channels.js`: a channel registry. A channel = `{ id, type, roomId, password, members: [userId], label }`. POC creates only `type: 'direct'`. Future types: `'group'`, `'topic'`. `room.js` joins/leaves channels and exposes per-channel `post`, `onTimeline`, `onPresence`.
 - Message `kind` field (§5.5) is the extension point for new content types.
-- `makeAction` namespaces are prefixed per feature (`pair:hello`, `pair:confirm`) so later features don't collide.
+- `makeAction` namespaces are prefixed per feature (`pair:hello`, `pair:confirm`) so later features don't collide. Check Trystero's action-name length limit in M2; if needed, use short wire names via a constants map in `room.js`.
 - `docs/FUTURE.md` (M5) — one paragraph each, no code: groups from contacts; friend-of-friend introductions (vouched, max 2 hops); offline encrypted mailbox (DHT, k replicas, 7-day TTL); topic posts where an upvote = "I carry a copy" so popular posts live longer and downvoted ones fade; local moderation (each person/circle chooses what to carry and show; no global delete). State the rule: **the global layer must never learn the social graph.**
 
 ---
@@ -398,6 +412,8 @@ export default defineConfig({
 
 ## 8. Hosting & deploy (Cloudflare Pages)
 
+Cloudflare Pages project name: **`campfire-app`**; production URL = `CANONICAL_ORIGIN` (whatever exact `*.pages.dev` URL Cloudflare assigned). Previews stay public.
+
 The repo stays **private** for now (published once built — see README "Going public later"). Cloudflare Pages works with private repos; the human connects the repo in the Cloudflare dashboard.
 
 - **Build:** command `npm run build`, output directory `dist`, Node **22** (from `.nvmrc`).
@@ -436,13 +452,13 @@ Second identity on one laptop: a **Private/Incognito window**.
 ## 10. Milestones (stop after each for review)
 
 ### M0 — Skeleton on both phones
-- [ ] Scaffold, config, CSP (meta + `_headers`), frame-bust, PWA plugin, icons, `.nvmrc`, CI workflow.
+- [ ] Scaffold, config (incl. `CANONICAL_ORIGIN`), CSP (meta + `_headers`), frame-bust, preview banner, PWA plugin, icons, `.nvmrc`, CI workflow.
 - [ ] App shows "Campfire" + install button. Deployed to Cloudflare Pages.
 - **Done when:** installs on Android from the `pages.dev` URL and opens in airplane mode.
 
 ### M1 — Identity
 - [ ] Welcome screen + name. `fingerprint.js` + `wordlist.js` + tests.
-- [ ] `crypto.js` (`derive`) + tests: deterministic, label-separated, a/b order sorted.
+- [ ] `crypto.js` (`derive`) + tests: fixed test vectors, deterministic, label-separated, `('a','bc') ≠ ('ab','c')`.
 - [ ] Temporarily join a throwaway room to display own userId + fingerprint.
 - **Done when:** fingerprint stable across restarts; Private window shows a different one.
 
@@ -525,6 +541,7 @@ Record: pass/fail, network type, time to connect, anything weird → GitHub issu
 3. Dev setup (`npm i`, `npm run dev`, `adb reverse`, Private window tip).
 4. How it works (three layers; static host → encrypted handshake via relays → direct WebRTC; per-friendship derived rooms; signed per-user slots; nothing stored but contacts).
 5. Lost/stolen phone: friend removes the old contact; re-pair in person with the new phone.
+   Identity and contacts are tied to the web address (`CANONICAL_ORIGIN`): previews and localhost are separate identities, and changing the address means everyone re-pairs. (Identity export/move: future, not now.)
 6. What depends on outside services (Cloudflare Pages, Nostr relays, STUN) and how to swap them; Cloudflare Pages setup (build command, output, Node 22, `_headers`).
 7. Known weaknesses (§13) and Field notes (results of §12).
 8. "Going public later": make the repo public; optionally move to GitHub Pages (would lose `_headers` → meta CSP + frame-bust only) or keep Cloudflare.

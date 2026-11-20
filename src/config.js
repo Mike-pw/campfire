@@ -3,6 +3,12 @@
 // Globally unique app ID. Every Campfire device shares it (the "global layer").
 export const APP_ID = 'campfire-poc.mike-pw'
 
+// The ONE real address. The browser stores identity keys and contacts per origin, so any other
+// origin (Cloudflare previews, localhost) is a separate identity, and changing this value
+// means everyone has to re-pair. Other origins show a "Preview build" banner.
+// TODO(human): confirm the exact URL Cloudflare assigned to the `campfire-app` project.
+export const CANONICAL_ORIGIN = 'https://campfire-app.pages.dev'
+
 // THE single list of signaling relays. Used for BOTH Trystero's relayConfig.urls and the
 // build-time Content-Security-Policy connect-src, so the two can never drift apart.
 // Changing relays = a new build (no user-editable relays: that would conflict with the CSP).
@@ -17,6 +23,7 @@ export const RELAYS = [
 ]
 
 export const MAX_TEXT = 500
+export const MAX_UNKNOWN_BODY = 2048 // bytes of JSON, per post of an unknown kind
 export const MAX_POSTS = 50
 export const TTL_MS = 24 * 60 * 60 * 1000
 export const MAX_FUTURE_MS = 5 * 60 * 1000

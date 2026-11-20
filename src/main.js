@@ -1,5 +1,6 @@
 import './styles.css'
 import { registerSW } from 'virtual:pwa-register'
+import { CANONICAL_ORIGIN } from './config.js'
 
 function boot() {
   // Frame-busting (defence in depth; production also sends frame-ancestors 'none').
@@ -11,6 +12,10 @@ function boot() {
     document.body.replaceChildren(p)
     return
   }
+
+  // Identity and contacts live per origin: warn on previews/localhost so nobody pairs there
+  // by mistake and then wonders where their contacts went.
+  document.getElementById('preview').hidden = location.origin === CANONICAL_ORIGIN
 
   setupInstallButton()
   setupServiceWorker()

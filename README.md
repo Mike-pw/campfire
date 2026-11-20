@@ -39,6 +39,7 @@ One-time setup in the Cloudflare dashboard (Workers & Pages → Create → Pages
 
 | Setting                | Value              |
 | ---------------------- | ------------------ |
+| Project name           | `campfire-app`     |
 | Production branch      | `main`             |
 | Build command          | `npm run build`    |
 | Build output directory | `dist`             |
@@ -60,6 +61,18 @@ fallback, and the app refuses to run inside a frame.
 Both are generated from the single `RELAYS` list in [src/config.js](src/config.js): the relays
 the app connects to are exactly the ones the CSP allows. Changing relays means a new build.
 Note that WebRTC/STUN traffic is not governed by CSP `connect-src`.
+
+## Your identity is tied to the web address
+
+Campfire keeps your identity key and your contacts in the browser's storage for one web address
+(`CANONICAL_ORIGIN` in [src/config.js](src/config.js)). That has two consequences:
+
+- **Previews and localhost are separate identities.** Any build not served from the real address
+  shows a "Preview build" banner. Don't pair with real friends there: those contacts exist only
+  on that preview address.
+- **Changing the address means everyone re-pairs.** Moving to a new domain (or a new
+  `*.pages.dev` name) starts everyone with a fresh identity and an empty contact list. Pick the
+  address once. (An identity export/move feature may come later.)
 
 ## Outside services
 
