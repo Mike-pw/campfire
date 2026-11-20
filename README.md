@@ -69,6 +69,23 @@ Both are generated from the single `RELAYS` list in [src/config.js](src/config.j
 the app connects to are exactly the ones the CSP allows. Changing relays means a new build.
 Note that WebRTC/STUN traffic is not governed by CSP `connect-src`.
 
+### TURN relay fallback (one-time setup)
+
+Some networks (mobile carriers, some home routers) can't make a direct device-to-device
+connection. Then the encrypted connection goes through a Cloudflare TURN relay, which only
+forwards encrypted packets. The Worker's `POST /api/turn` (code in [worker/](worker/)) hands the
+app short-lived credentials; the long-lived key never leaves Cloudflare.
+
+1. Cloudflare dashboard → **Realtime → TURN Server → Create**. Note the **Key ID** and **API token**.
+2. Workers & Pages → **campfire → Settings → Variables and Secrets** → add two **secrets**:
+   `TURN_KEY_ID` and `TURN_KEY_API_TOKEN`. (Never put them in code or chat.)
+3. Redeploy (or wait for the next push). **Connection details** should say
+   `TURN relay fallback: available`.
+
+Without the secrets the app still works, with direct connections only (`not configured`).
+To prove the relay works, set `localStorage['campfire.debug.relayOnly'] = '1'` in DevTools on both
+sides and reload: Connection details should show `relayed (TURN)`. Remove the key to go back.
+
 ## Your identity is tied to the web address
 
 Campfire keeps your identity key and your contacts in the browser's storage for one web address
@@ -87,6 +104,7 @@ Campfire keeps your identity key and your contacts in the browser's storage for 
 - **Nostr relays** (`RELAYS` in `src/config.js`): used by Trystero only to exchange encrypted
   connection offers; message content never passes through them.
 - **STUN** (Trystero defaults: Google and Cloudflare): helps devices find a direct route.
+- **Cloudflare TURN** (via `/api/turn`): relays encrypted traffic only when no direct route exists.
 
 ## Going public later
 

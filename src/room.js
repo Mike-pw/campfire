@@ -3,6 +3,7 @@
 import { getRelaySockets, joinRoom } from 'trystero'
 import { APP_ID, RELAYS, TURN_CONFIG } from './config.js'
 import { randomBase64url } from './crypto.js'
+import { read } from './store.js'
 
 const MAX_ERRORS = 10
 const rooms = new Map() // channel.id -> { room, channel }
@@ -10,11 +11,61 @@ const errors = [] // last MAX_ERRORS { at, code, channelId } — codes only, nev
 const errorListeners = new Set()
 let unexpectedPeers = 0
 
+// ---- TURN (relay fallback) ------------------------------------------------------------------
+
+// Short-lived TURN credentials from our Worker (worker/index.js). Direct connections are always
+// tried first; TURN only forwards end-to-end-encrypted packets when no direct path exists.
+let turn = { servers: TURN_CONFIG ?? [], fetchedAt: 0, status: 'not loaded' }
+const TURN_REFRESH_MS = 12 * 60 * 60 * 1000 // credentials last 24 h; refresh at half-life
+
+export async function ensureTurn() {
+  if (turn.fetchedAt && Date.now() - turn.fetchedAt < TURN_REFRESH_MS) return
+  try {
+    const res = await fetch('/api/turn', { method: 'POST', signal: AbortSignal.timeout(5000) })
+    if (!res.ok) throw new Error(String(res.status))
+    const { iceServers } = await res.json()
+    const servers = Array.isArray(iceServers) ? iceServers : []
+    turn = {
+      servers,
+      fetchedAt: Date.now(),
+      status: servers.length ? 'available' : 'not configured',
+    }
+  } catch {
+    // Offline, local dev (no Worker) or Worker error: carry on with direct connections only.
+    turn = { ...turn, status: 'unavailable' }
+  }
+}
+
+// Hidden test switch: localStorage 'campfire.debug.relayOnly' = '1' forces every connection
+// through TURN (proves the relay works; also hides your IP from the other device).
+const relayOnly = () => read('campfire.debug.relayOnly') === '1'
+
 function roomConfig(password, relays = RELAYS) {
   // maxUsers 2: every POC room (pairing or 1:1 chat) holds exactly two people.
   const config = { appId: APP_ID, password, maxUsers: 2, relayConfig: { urls: relays } }
-  if (TURN_CONFIG) config.turnConfig = TURN_CONFIG
+  if (turn.servers.length) config.turnConfig = turn.servers
+  if (relayOnly()) config.rtcConfig = { iceTransportPolicy: 'relay' }
   return config
+}
+
+// What WebRTC actually chose for this connection, from its own stats.
+async function pathType(connection) {
+  if (!connection) return 'unknown'
+  const stats = await connection.getStats().catch(() => null)
+  if (!stats) return 'unknown'
+  let pair = null
+  stats.forEach((s) => {
+    if (s.type === 'transport' && s.selectedCandidatePairId)
+      pair = stats.get(s.selectedCandidatePairId)
+  })
+  if (!pair) stats.forEach((s) => s.type === 'candidate-pair' && s.nominated && (pair ??= s))
+  if (!pair) return 'unknown'
+  const types = [stats.get(pair.localCandidateId), stats.get(pair.remoteCandidateId)].map(
+    (c) => c?.candidateType,
+  )
+  if (types.includes('relay')) return 'relayed (TURN)'
+  if (types.every((t) => t === 'host')) return 'direct (local network)'
+  return 'direct (through NAT)'
 }
 
 function recordError(code, channelId) {
@@ -96,8 +147,7 @@ export async function getNetInfo() {
       const peers = Object.entries(room.getPeers())
         .filter(([, info]) => info.userId === channel.peerUserId)
         .map(async ([peerId, info]) => ({
-          direct: info.direct,
-          hops: info.hops,
+          path: info.direct ? await pathType(info.connection) : `via ${info.hops} hops`,
           state: info.connection?.connectionState ?? 'relayed',
           pingMs: await room.ping(peerId).catch(() => null),
         }))
@@ -111,7 +161,8 @@ export async function getNetInfo() {
     const state = !socket ? 'not connected' : socket.readyState === 1 ? 'connected' : 'connecting'
     return { url, state }
   })
-  return { self, relays, channels, errors: [...errors], unexpectedPeers }
+  const turnStatus = relayOnly() ? `${turn.status} (relay-only test mode)` : turn.status
+  return { self, relays, turn: turnStatus, channels, errors: [...errors], unexpectedPeers }
 }
 
 // ---- Pairing -----------------------------------------------------------------------------

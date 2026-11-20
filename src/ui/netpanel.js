@@ -24,9 +24,7 @@ export function renderNetPanel(root, { onBack }) {
     const info = await getNetInfo()
     const rows = info.channels.map((ch) => {
       const p = ch.peers[0]
-      const detail = p
-        ? `here · ${p.direct ? 'direct' : `relayed (${p.hops} hops)`} · ${p.state} · ${p.pingMs ?? '?'} ms`
-        : 'away'
+      const detail = p ? `here · ${p.path} · ${p.state} · ${p.pingMs ?? '?'} ms` : 'away'
       return el('li', {}, el('strong', { text: ch.label }), ` — ${detail}`)
     })
     body.replaceChildren(
@@ -49,6 +47,7 @@ export function renderNetPanel(root, { onBack }) {
         { class: 'plain mono' },
         ...info.relays.map((r) => el('li', { text: `${r.url} — ${r.state}` })),
       ),
+      el('p', { text: `TURN relay fallback: ${info.turn}` }),
       el('h3', { text: 'Recent errors' }),
       info.errors.length
         ? el(
