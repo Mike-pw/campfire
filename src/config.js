@@ -6,8 +6,7 @@ export const APP_ID = 'campfire-poc.mike-pw'
 // The ONE real address. The browser stores identity keys and contacts per origin, so any other
 // origin (Cloudflare previews, localhost) is a separate identity, and changing this value
 // means everyone has to re-pair. Other origins show a "Preview build" banner.
-// TODO(human): confirm the exact URL Cloudflare assigned to the `campfire-app` project.
-export const CANONICAL_ORIGIN = 'https://campfire-app.pages.dev'
+export const CANONICAL_ORIGIN = 'https://campfire.mknoel88.workers.dev'
 
 // THE single list of signaling relays. Used for BOTH Trystero's relayConfig.urls and the
 // build-time Content-Security-Policy connect-src, so the two can never drift apart.

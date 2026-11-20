@@ -22,7 +22,7 @@ The model is not "independent campfire rooms." It is **one global network with p
 
 - Two friends on **Android phones (Chrome)** meet in person, **pair by QR**, compare fingerprints, then chat **1:1** **directly device-to-device** over WebRTC with end-to-end encryption.
 - Each friendship is its own private encrypted channel. A person can have up to **20 contacts** in the POC.
-- There is **no backend, no database, no accounts**. A static host (Cloudflare Pages) only serves the app files.
+- There is **no backend, no database, no accounts**. A static host (Cloudflare Workers static assets) only serves the app files.
 - **Messages live only in memory.** When both people close the app or reboot, the conversation is gone. This is the point, not a bug.
 - The goal of the product is to help people coordinate and **meet in real life**, not to keep them online. Calm UI, chronological, no algorithm.
 
@@ -123,7 +123,7 @@ Identity: every user gets a persistent, cryptographically verified `userId` (ECD
 campfire/
 ├─ index.html              # app shell + CSP <meta>
 ├─ vite.config.js          # base '/', vite-plugin-pwa config, build-time CSP meta + _headers
-├─ .nvmrc                  # 22 (Cloudflare Pages build)
+├─ .nvmrc                  # 22 (Cloudflare build)
 ├─ public/                 # icons (generated); _headers is generated at build from RELAYS
 ├─ src/
 │  ├─ main.js              # boot, frame-bust, screen routing, SW registration, install button
@@ -166,7 +166,7 @@ campfire/
 export const APP_ID = 'campfire-poc.mike-pw'           // globally unique
 // The ONE real address. Identity keys and contacts are stored per origin, so changing this
 // means everyone re-pairs. Any other origin (previews, localhost) shows a "Preview build" banner.
-export const CANONICAL_ORIGIN = 'https://campfire-app.pages.dev'  // exact URL Cloudflare assigned
+export const CANONICAL_ORIGIN = 'https://campfire.mknoel88.workers.dev'
 // THE single relay list (≥ 4). Used for Trystero relayConfig.urls AND the build-time CSP
 // connect-src, so they can't drift. Changing relays = a new build (no user-editable relays).
 export const RELAYS = [/* ≥ 4 wss:// URLs */]
@@ -219,7 +219,7 @@ Use it for every derived ID/password. Never concatenate secrets into IDs directl
 **Inviter (shows QR):**
 1. Generate `pairSecret` = 32 random bytes (`crypto.getRandomValues`), base64url.
 2. Store a **pending pairing** in memory only (not localStorage): `{ pairSecret, createdAt }`. Expires after **10 minutes** (`PAIR_TTL_MS`) or on first successful pairing (one-time use).
-3. QR/link: `https://<project>.pages.dev/#pair=<myUserId>.<pairSecret>`
+3. QR/link: `https://campfire.mknoel88.workers.dev/#pair=<myUserId>.<pairSecret>`
    - The `#` fragment is never sent to any server. Keep it that way: never put pairing data in the query string.
    - Generate the QR with `qrcode-generator` into a `<canvas>` or `<img src="data:...">` (CSP allows `data:` images). Show only on explicit tap.
 4. Join the **pairing room** with `maxUsers: 2`: `roomId = derive('campfire/pair-room/v1', pairSecret)`, `password = derive('campfire/pair-pw/v1', pairSecret)`.
@@ -410,16 +410,16 @@ export default defineConfig({
 
 ---
 
-## 8. Hosting & deploy (Cloudflare Pages)
+## 8. Hosting & deploy (Cloudflare Workers static assets)
 
-Cloudflare Pages project name: **`campfire-app`**; production URL = `CANONICAL_ORIGIN` (whatever exact `*.pages.dev` URL Cloudflare assigned). Previews stay public.
+Cloudflare **Worker** `campfire` (Workers Builds, Git-connected — created as a Worker rather than a Pages project; `_headers` works the same). Production URL = `CANONICAL_ORIGIN` = `https://campfire.mknoel88.workers.dev` (account subdomain; accepted for the POC). Previews stay public.
 
-The repo stays **private** for now (published once built — see README "Going public later"). Cloudflare Pages works with private repos; the human connects the repo in the Cloudflare dashboard.
+The repo stays **private** for now (published once built — see README "Going public later"). Workers Builds works with private repos; the human connects the repo in the Cloudflare dashboard.
 
 - **Build:** command `npm run build`, output directory `dist`, Node **22** (from `.nvmrc`).
-- **Deploys:** Cloudflare builds and deploys production on push to `main`, and gives every branch a preview URL (`https://<branch>.<project>.pages.dev`). No GitHub deploy workflow.
-- **Site root:** served at `https://<project>.pages.dev/`, so `base` is `'/'` everywhere.
-- **Security headers:** `public/_headers` (Cloudflare Pages format) applies to all routes (`/*`). Generated at build time from `RELAYS` so it can't drift from `config.js`:
+- **Deploys:** Cloudflare builds and deploys production on push to `main`, and can build preview URLs for other branches (Worker → Settings → Build → Branch control). No GitHub deploy workflow. Workers Builds deploys with `npx wrangler deploy` (Cloudflare's tool, unpinned — accepted for the POC).
+- **Site root:** served at the origin root, so `base` is `'/'` everywhere.
+- **Security headers:** `dist/_headers` (Cloudflare `_headers` format) applies to all routes (`/*`). Generated at build time from `RELAYS` so it can't drift from `config.js`:
   - `Content-Security-Policy`: same policy as the meta tag (explicit relay allowlist) **plus `frame-ancestors 'none'`**
   - `X-Content-Type-Options: nosniff`
   - `Referrer-Policy: no-referrer`
@@ -443,7 +443,7 @@ Human: enable 2FA on GitHub and Cloudflare; protect `main` (needs GitHub Pro whi
   adb reverse tcp:5173 tcp:5173
   ```
   Open `http://localhost:5173/` on the phone's Chrome. Debug from desktop Chrome at `chrome://inspect`.
-- **Cloudflare preview URL:** push the branch, open its `*.pages.dev` HTTPS preview. Production (`main`) is for testing with the friend.
+- **Cloudflare preview URL:** push the branch, open its Cloudflare HTTPS preview URL. Production (`main`) is for testing with the friend.
 
 Second identity on one laptop: a **Private/Incognito window**.
 
@@ -453,8 +453,8 @@ Second identity on one laptop: a **Private/Incognito window**.
 
 ### M0 — Skeleton on both phones
 - [ ] Scaffold, config (incl. `CANONICAL_ORIGIN`), CSP (meta + `_headers`), frame-bust, preview banner, PWA plugin, icons, `.nvmrc`, CI workflow.
-- [ ] App shows "Campfire" + install button. Deployed to Cloudflare Pages.
-- **Done when:** installs on Android from the `pages.dev` URL and opens in airplane mode.
+- [ ] App shows "Campfire" + install button. Deployed to Cloudflare.
+- **Done when:** installs on Android from `CANONICAL_ORIGIN` and opens in airplane mode.
 
 ### M1 — Identity
 - [ ] Welcome screen + name. `fingerprint.js` + `wordlist.js` + tests.
@@ -542,7 +542,7 @@ Record: pass/fail, network type, time to connect, anything weird → GitHub issu
 4. How it works (three layers; static host → encrypted handshake via relays → direct WebRTC; per-friendship derived rooms; signed per-user slots; nothing stored but contacts).
 5. Lost/stolen phone: friend removes the old contact; re-pair in person with the new phone.
    Identity and contacts are tied to the web address (`CANONICAL_ORIGIN`): previews and localhost are separate identities, and changing the address means everyone re-pairs. (Identity export/move: future, not now.)
-6. What depends on outside services (Cloudflare Pages, Nostr relays, STUN) and how to swap them; Cloudflare Pages setup (build command, output, Node 22, `_headers`).
+6. What depends on outside services (Cloudflare, Nostr relays, STUN) and how to swap them; Cloudflare setup (build command, output, Node 22, `_headers`).
 7. Known weaknesses (§13) and Field notes (results of §12).
 8. "Going public later": make the repo public; optionally move to GitHub Pages (would lose `_headers` → meta CSP + frame-bust only) or keep Cloudflare.
 

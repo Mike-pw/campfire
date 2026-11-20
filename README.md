@@ -31,28 +31,30 @@ adb reverse tcp:5173 tcp:5173
 and open `http://localhost:5173/` in the phone's Chrome. Debug from desktop Chrome at
 `chrome://inspect`. To simulate a second person on one laptop, use a Private/Incognito window.
 
-## Hosting: Cloudflare Pages
+## Hosting: Cloudflare (Workers static assets)
 
-The site is static and served from the root of `https://<project>.pages.dev/`.
+Production: **https://campfire.mknoel88.workers.dev/** (`CANONICAL_ORIGIN` in
+[src/config.js](src/config.js)). The site is static and served from the origin root.
 
-One-time setup in the Cloudflare dashboard (Workers & Pages → Create → Pages → Connect to Git):
+It's a Git-connected Cloudflare **Worker** named `campfire` (Workers Builds) serving `dist/` as
+static assets:
 
-| Setting                | Value              |
-| ---------------------- | ------------------ |
-| Project name           | `campfire-app`     |
-| Production branch      | `main`             |
-| Build command          | `npm run build`    |
-| Build output directory | `dist`             |
-| Node version           | from `.nvmrc` (22) |
+| Setting           | Value                                           |
+| ----------------- | ----------------------------------------------- |
+| Production branch | `main`                                          |
+| Build command     | `npm run build`                                 |
+| Deploy command    | `npx wrangler deploy` (Cloudflare default)      |
+| Assets directory  | `dist`                                          |
+| Node version      | from `.nvmrc` (22), backed by `NODE_VERSION=22` |
 
-- Pushing to `main` deploys production. Every other branch gets a preview URL
-  (`https://<branch>.<project>.pages.dev`). Merging a PR = deploying it.
+- Pushing to `main` deploys production. Merging a PR = deploying it.
+- Branch previews are optional: Worker → Settings → Build → Branch control.
 - GitHub Actions (`.github/workflows/ci.yml`) only runs tests, lint and a build on PRs; it never
   deploys.
 
 ### Security headers
 
-The build writes `dist/_headers` (Cloudflare Pages format) for all routes:
+The build writes `dist/_headers` (Cloudflare `_headers` format) for all routes:
 Content-Security-Policy (with `frame-ancestors 'none'`), `X-Content-Type-Options: nosniff`,
 `Referrer-Policy: no-referrer`, `Permissions-Policy`, and `Cross-Origin-Opener-Policy`. The same
 CSP (minus `frame-ancestors`, which meta tags ignore) is also injected into `index.html` as a
@@ -70,13 +72,13 @@ Campfire keeps your identity key and your contacts in the browser's storage for 
 - **Previews and localhost are separate identities.** Any build not served from the real address
   shows a "Preview build" banner. Don't pair with real friends there: those contacts exist only
   on that preview address.
-- **Changing the address means everyone re-pairs.** Moving to a new domain (or a new
-  `*.pages.dev` name) starts everyone with a fresh identity and an empty contact list. Pick the
+- **Changing the address means everyone re-pairs.** Moving to a new domain (or renaming
+  the `workers.dev` subdomain) starts everyone with a fresh identity and an empty contact list. Pick the
   address once. (An identity export/move feature may come later.)
 
 ## Outside services
 
-- **Cloudflare Pages:** serves the static files.
+- **Cloudflare (Workers static assets):** serves the static files.
 - **Nostr relays** (`RELAYS` in `src/config.js`): used by Trystero only to exchange encrypted
   connection offers; message content never passes through them.
 - **STUN** (Trystero defaults: Google and Cloudflare): helps devices find a direct route.
@@ -84,7 +86,7 @@ Campfire keeps your identity key and your contacts in the browser's storage for 
 ## Going public later
 
 1. Scan the history for secrets, then make the GitHub repo public.
-2. Either keep Cloudflare Pages (recommended: it can send the real security headers), or move to
+2. Either keep Cloudflare (recommended: it can send the real security headers), or move to
    GitHub Pages. GitHub Pages can't send headers, so you'd lose `_headers` and rely on the meta
    CSP + the frame-busting check only. You'd also need to set `base` to `/<repo>/` if not
    served from a domain root.
