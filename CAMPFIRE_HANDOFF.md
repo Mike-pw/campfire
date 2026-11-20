@@ -232,7 +232,7 @@ Use it for every derived ID/password. Never concatenate secrets into IDs directl
 3. Accept the peer only if its verified `userId === <inviterUserId from QR>`. Otherwise ignore and show "This code doesn't match."
 
 **Both:**
-4. When the peer appears, show a **confirm screen**: their fingerprint (3 words) large, plus a name field prefilled with the name they sent (send name via `makeAction('pair:hello')`). Text: "Compare these words out loud. Only tap Match if your friend's screen shows these SAME three words." Buttons: **They match — save** / **Cancel**.
+4. When the peer appears, show a **confirm screen** with **both** fingerprints in a fixed order — "Showed the code" (inviter) then "Scanned the code" (scanner), the local one marked "(you)" — so both phones show identical lines (field test showed that displaying only the partner's words makes the two screens always differ, which confused the comparison), plus a name field prefilled with the name they sent (send name via `makeAction('pair:hello')`). Text: "Read both lines out loud. Only tap Match if your friend's screen shows these SAME words." Buttons: **They match — save** / **Cancel**.
 5. Only when **both** confirm (exchange via `makeAction('pair:confirm')`), each saves the contact and leaves the pairing room.
 6. The scanner-side check (`userId` matches the QR) plus both fingerprints compared aloud = man-in-the-middle protection.
 

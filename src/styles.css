@@ -270,6 +270,10 @@ textarea {
   margin-top: 1rem;
 }
 
+.wordline + .wordline {
+  margin-top: 0.25rem;
+}
+
 .framed {
   padding: 2rem 1rem;
   text-align: center;
