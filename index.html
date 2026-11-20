@@ -20,10 +20,12 @@
       Preview build: identities here are separate from the real app.
     </p>
     <main id="app">
-      <img class="logo" src="/logo.svg" alt="" width="96" height="96" />
-      <h1>Campfire</h1>
-      <p class="tagline">A small fire that only burns while you're together.</p>
-      <button id="install" class="btn" type="button" hidden>Install Campfire</button>
+      <header class="top">
+        <img class="logo" src="/logo.svg" alt="" width="40" height="40" />
+        <h1>Campfire</h1>
+      </header>
+      <section id="screen" class="screen" aria-live="polite"></section>
+      <button id="install" class="btn btn-quiet" type="button" hidden>Install Campfire</button>
     </main>
     <div id="update" class="banner" role="status" hidden>
       <span>Update available</span>

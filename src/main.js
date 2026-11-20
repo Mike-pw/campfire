@@ -1,6 +1,9 @@
 import './styles.css'
 import { registerSW } from 'virtual:pwa-register'
 import { CANONICAL_ORIGIN } from './config.js'
+import { getName } from './store.js'
+import { renderMe } from './ui/me.js'
+import { renderWelcome } from './ui/welcome.js'
 
 function boot() {
   // Frame-busting (defence in depth; production also sends frame-ancestors 'none').
@@ -19,6 +22,21 @@ function boot() {
 
   setupInstallButton()
   setupServiceWorker()
+  route()
+}
+
+// Screen routing: no name yet → welcome; otherwise → you.
+function route() {
+  const root = document.getElementById('screen')
+  const name = getName()
+  if (!name) {
+    renderWelcome(root, { onDone: route })
+    return
+  }
+  renderMe(root, {
+    name,
+    onChangeName: () => renderWelcome(root, { initialName: name, onDone: route }),
+  })
 }
 
 // Custom install button: Chrome fires beforeinstallprompt when the PWA is installable.
