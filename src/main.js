@@ -5,7 +5,15 @@ import { CANONICAL_ORIGIN } from './config.js'
 import { listContacts } from './contacts.js'
 import { fingerprint } from './fingerprint.js'
 import { parsePairCode, takePairFragment } from './pairing.js'
-import { isOnline, joinChannel, leaveAll, leaveChannel, loadIdentity, onError } from './room.js'
+import {
+  ensureTurn,
+  isOnline,
+  joinChannel,
+  leaveAll,
+  leaveChannel,
+  loadIdentity,
+  onError,
+} from './room.js'
 import { getName } from './store.js'
 import { el } from './ui/dom.js'
 import { renderHome } from './ui/home.js'
@@ -125,7 +133,8 @@ function start(code) {
 async function afterName(code) {
   showMessage('Lighting the fire…')
   try {
-    app.me = await loadIdentity()
+    // TURN credentials load in parallel; without them we still try direct connections.
+    ;[app.me] = await Promise.all([loadIdentity(), ensureTurn()])
   } catch {
     return showMessage("Couldn't load your identity. Try reopening Campfire.")
   }
@@ -152,7 +161,8 @@ async function connect(contact) {
 // their own, then leave and rejoin any that still have no friend in them.
 function rejoinIfQuiet() {
   if (document.visibilityState !== 'visible') return
-  setTimeout(() => {
+  setTimeout(async () => {
+    await ensureTurn() // refresh credentials if they're getting old
     for (const channel of app.channels.values()) {
       if (isOnline(channel.id)) continue
       leaveChannel(channel.id).then(() => joinChannel(channel, { onPresence: refreshHome }))

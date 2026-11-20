@@ -36,9 +36,13 @@ Prove that:
 5. When **both** close the app (or reboot), the messages are gone (the contact remains).
 6. A friend of mine paired with me can't see or reach my other friends.
 
+### TURN relay fallback (added after field testing)
+
+Field test: phones on mobile data (carrier NAT) and some home routers can't open a direct WebRTC path. The Worker exposes `POST /api/turn`, which mints **short-lived Cloudflare TURN credentials** (24 h) from server-side secrets `TURN_KEY_ID` / `TURN_KEY_API_TOKEN`. The app appends them to its ICE servers; direct paths are still tried first, and TURN only forwards end-to-end-encrypted packets. Same-origin `Origin` check, POST only, `no-store`. Swappable later for a self-hosted `coturn` (same response shape). Hidden test switch: localStorage `campfire.debug.relayOnly = '1'` forces relay-only.
+
 ### Non-goals (do NOT build)
 
-iOS-specific polish · push notifications · background operation · images/files/voice · clickable links · events/RSVPs · group chat · public/topic posts · voting · introductions (friend-of-friend) · offline mailboxes · DHT · own relay / TURN server · native networking · message persistence of any kind · analytics/telemetry of any kind. (Design seams for the social features — §5.7 — but don't build them.)
+iOS-specific polish · push notifications · background operation · images/files/voice · clickable links · events/RSVPs · group chat · public/topic posts · voting · introductions (friend-of-friend) · offline mailboxes · DHT · native networking · message persistence of any kind · analytics/telemetry of any kind. (Design seams for the social features — §5.7 — but don't build them.)
 
 ---
 
@@ -363,7 +367,8 @@ Wire it: the Trystero `validate` option calls `feed.validate(next, Date.now())`.
 - Strip the pairing fragment immediately after reading it.
 - **Pending pairing secrets:** memory only, one-time, 10-minute expiry.
 - **Contact `pairSecret`s live in localStorage** (needed to reconnect). Document: a stolen unlocked phone exposes contacts until friends remove it; messages are not exposed (memory only).
-- `turnConfig`: optional value in `config.js`, default none, passed through by `room.js`. No TURN credentials in client code.
+- `turnConfig`: short-lived TURN credentials fetched from the Worker's `/api/turn` at runtime (static `TURN_CONFIG` in `config.js` stays as an optional fallback). **No long-lived TURN credentials in client code**; the TURN API token lives only in Worker secrets.
+- The Worker runs code **only** for `/api/*` (`run_worker_first`); its entry module exports only the default handler. It never sees messages, rooms or identities.
 - No third-party requests other than Trystero's signaling relays and STUN. No fonts, analytics, CDNs.
 - Dependencies pinned exactly; run `npm audit` at each milestone and report.
 
@@ -527,7 +532,7 @@ Record: pass/fail, network type, time to connect, anything weird → GitHub issu
 
 | Weakness | Notes |
 |---|---|
-| Mobile data / carrier-grade NAT may block direct connections | Most likely failure. Future fix: friend-device relay, then optional TURN (`turnConfig`). |
+| Mobile data / carrier-grade NAT may block direct connections | Confirmed in field test. Mitigated by Cloudflare TURN fallback (`/api/turn`). TURN sees both IPs and traffic volume, never content. Anyone who can load our site can mint credentials (Origin check only) — monitor usage; future: rate limit, self-hosted coturn, friend-device relay. |
 | Public Nostr relays can be flaky | Use redundancy; show relay errors in Net panel. |
 | Android drops WebRTC when screen off/app backgrounded | By design; rejoin on visibility. |
 | Trystero user-state semantics | **Verify in M3:** do departed users' slots stay held by others? Is anything besides identity written to IndexedDB? Report findings. |

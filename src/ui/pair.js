@@ -4,7 +4,7 @@ import { MAX_NAME, PAIR_TTL_MS } from '../config.js'
 import { addContact } from '../contacts.js'
 import { fingerprint } from '../fingerprint.js'
 import { createPending, isPendingUsable, pairLink, parsePairCode } from '../pairing.js'
-import { startPairing } from '../room.js'
+import { ensureTurn, startPairing } from '../room.js'
 import { el } from './dom.js'
 
 const SCAN_TIMEOUT_MS = 45 * 1000
@@ -108,7 +108,7 @@ function runPairing(area, { pairSecret, expectUserId, myUserId, myName, onSaved,
     )
   }
 
-  pairingChannel(pairSecret).then((channel) => {
+  Promise.all([pairingChannel(pairSecret), ensureTurn()]).then(([channel]) => {
     if (finished) return
     session = startPairing(channel, {
       expectUserId,

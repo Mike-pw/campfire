@@ -34,7 +34,7 @@ export default [
   },
   {
     // App code must not log at all: easiest way to guarantee secrets/messages never hit a log.
-    files: ['src/**/*.js'],
+    files: ['src/**/*.js', 'worker/**/*.js'],
     rules: { 'no-console': 'error' },
   },
 ]
