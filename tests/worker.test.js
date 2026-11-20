@@ -3,7 +3,7 @@ import worker from '../worker/index.js'
 import { onlyTurn, turnCredentials, TTL_SECONDS } from '../worker/turn.js'
 
 const ORIGIN = 'https://campfire.example.workers.dev'
-const env = { TURN_KEY_ID: 'key123', TURN_KEY_API_TOKEN: 'secret-token' }
+const env = { TURN_TOKEN_ID: 'key123', TURN_API_TOKEN: 'secret-token' }
 const post = (headers = { origin: ORIGIN }) =>
   new Request(`${ORIGIN}/api/turn`, { method: 'POST', headers })
 
