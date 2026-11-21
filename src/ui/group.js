@@ -2,7 +2,7 @@
 // Top / New switch, a post page with comments, a new-post page and group info.
 // All user text goes through textContent (el()).
 import { MAX_COMMENT, MAX_TITLE, MAX_TOPIC_TEXT, SEND_INTERVAL_MS } from '../config.js'
-import { appBar, avatar, composerBar, el, fab, icon, iconButton, page, row } from './dom.js'
+import { appBar, avatar, composerBar, el, fab, icon, iconButton, page, row, sheet } from './dom.js'
 
 const ago = (ts, now = Date.now()) => {
   const m = Math.round((now - ts) / 60000)
@@ -280,7 +280,21 @@ export function renderTopic(
 }
 
 // Members (with words, dot if here), invite in person, leave.
-export function renderGroupInfo(root, { group, members, onInvite, onLeave, onBack }) {
+export function renderGroupInfo(
+  root,
+  { group, members, note = '', friends = [], onInvite, onAddFriend, onLeave, onBack },
+) {
+  // Bring in friends you've met in person (your contacts) — a vouch, no new ceremony.
+  const addFriends = () =>
+    sheet(
+      friends.length
+        ? friends.map((f) => ({
+            text: f.name,
+            hint: 'Send an invite over your private 1:1 connection',
+            onclick: () => onAddFriend(f.userId),
+          }))
+        : [{ text: 'All your friends are already here', onclick: () => {} }],
+    )
   let armed = false
   const leaveBtn = el('button', { class: 'row-button danger', type: 'button', text: 'Leave group' })
   leaveBtn.addEventListener('click', () => {
@@ -311,15 +325,22 @@ export function renderGroupInfo(root, { group, members, onInvite, onLeave, onBac
       ),
       el('p', {
         class: 'section-note',
-        text: 'Words let you check it’s really them. New people join in person: show a new code and let them scan it.',
+        text: 'Words let you check it’s really them. You can add friends you’ve met in person; anyone new joins by scanning your code, together.',
       }),
+      note ? el('p', { class: 'card note', role: 'status', text: note }) : '',
       el(
         'div',
         { class: 'card' },
         el('button', {
           class: 'row-button',
           type: 'button',
-          text: 'Invite in person',
+          text: 'Add friends you’ve met',
+          onclick: addFriends,
+        }),
+        el('button', {
+          class: 'row-button',
+          type: 'button',
+          text: 'Meet someone new: show a code',
           onclick: onInvite,
         }),
         leaveBtn,

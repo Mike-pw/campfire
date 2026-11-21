@@ -4,7 +4,19 @@ import { appBar, avatar, el, fab, iconButton, page, row, sheet, shortTime } from
 // Unread = bold + accent dot. No notifications anywhere. "+" opens the ways to connect.
 export function renderHome(
   root,
-  { contacts, groups, onAdd, onScan, onSettings, onOpen, onStartGroup, onOpenGroup },
+  {
+    contacts,
+    groups,
+    invites = [],
+    onAdd,
+    onScan,
+    onSettings,
+    onOpen,
+    onStartGroup,
+    onOpenGroup,
+    onJoinInvite,
+    onDismissInvite,
+  },
 ) {
   const items = [
     ...contacts.map((c) => ({
@@ -58,13 +70,47 @@ export function renderHome(
     el('button', { class: 'link', type: 'button', text: 'Scan a code', onclick: onScan }),
   )
 
+  // Invites from friends you met in person: "Sam invited you to Hikers".
+  const inviteCards = invites.map((inv) =>
+    el(
+      'div',
+      { class: 'card invite' },
+      el(
+        'p',
+        {},
+        el('strong', { text: inv.fromName }),
+        ` invited you to `,
+        el('strong', { text: inv.groupName }),
+      ),
+      el(
+        'div',
+        { class: 'invite-actions' },
+        el('button', {
+          class: 'btn btn-small',
+          type: 'button',
+          text: 'Join',
+          onclick: () => onJoinInvite(inv.id),
+        }),
+        el('button', {
+          class: 'link',
+          type: 'button',
+          text: 'Not now',
+          onclick: () => onDismissInvite(inv.id),
+        }),
+      ),
+    ),
+  )
+
   root.replaceChildren(
     appBar({
       title: 'Campfire',
       lead: el('img', { class: 'brand', src: '/logo.svg', alt: '', width: '28', height: '28' }),
       actions: [iconButton('settings', 'Settings', onSettings)],
     }),
-    page(items.length ? el('ul', { class: 'list' }, ...items.map((i) => i.node)) : empty),
+    page(
+      ...inviteCards,
+      items.length ? el('ul', { class: 'list' }, ...items.map((i) => i.node)) : empty,
+    ),
     items.length ? fab('Add a friend, scan a code or start a group', connect) : '',
   )
 }

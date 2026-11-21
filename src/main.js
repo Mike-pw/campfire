@@ -24,7 +24,7 @@ import {
   topicList,
   validCarriedPost,
 } from './forum.js'
-import { getGroup, listGroups, removeGroup, saveGroup } from './groups.js'
+import { getGroup, inviteFor, listGroups, parseWelcome, removeGroup, saveGroup } from './groups.js'
 import { fingerprint } from './fingerprint.js'
 import { parsePairCode, takePairFragment } from './pairing.js'
 import {
@@ -105,6 +105,8 @@ const app = {
   postKey: null, // { privateKey (non-extractable), pub } for signing group posts (spec v4 D2)
   // group id -> { slots: Map userId -> latest slot, votes: Map userId -> {topicKey: ±1} }
   groups: new Map(),
+  // group id -> { from, fromName, group } : vouch invites from friends, not yet joined
+  invites: new Map(),
   cleanup: () => {}, // stops timers of the current screen
   refresh: () => {}, // redraws the current screen after a post or presence change
 }
@@ -259,6 +261,7 @@ async function afterName(code) {
   // This device's post-signing key (kept in the vault; a fresh one each session without it).
   app.postKey = app.vault?.postKey ?? (await newPostKey())
   await Promise.all([...listContacts().map(connect), ...listGroups().map(connectGroup)])
+  await scanInvites()
   setInterval(applyRetention, PRUNE_EVERY_MS)
   startUptimeLog(connectivity)
   const scanned = code || app.pendingCode
@@ -341,9 +344,77 @@ const channelHandlers = (channelId) => ({
     if (!fresh.length) return
     app.vault?.save(channelId, fresh).catch(() => {})
     notifyFresh(channelId, fresh)
+    if (fresh.some((p) => p.kind === 'invite')) scanInvites().then(() => app.refresh())
     app.refresh()
   },
 })
+
+// ---- Vouching: a friend you met in person brings you into a group ------------------------
+
+const DISMISSED_KEY = 'campfire.invites.dismissed.v1'
+const dismissed = () => {
+  try {
+    const list = JSON.parse(read(DISMISSED_KEY) ?? '[]')
+    return new Set(Array.isArray(list) ? list : [])
+  } catch {
+    return new Set()
+  }
+}
+const dismissInvite = (gid) => {
+  write(DISMISSED_KEY, JSON.stringify([...dismissed(), gid].slice(-50)))
+  app.invites.delete(gid)
+}
+
+// Invites only count from contacts (people you paired with in person), in your 1:1 room.
+async function scanInvites() {
+  const skip = dismissed()
+  for (const contact of listContacts()) {
+    for (const p of seenFor(`direct:${contact.userId}`).values()) {
+      if (p.kind !== 'invite' || p.userId !== contact.userId) continue
+      try {
+        const parsed = parseWelcome(p.body, { hostUserId: contact.userId, myUserId: app.me.userId })
+        const { id } = await groupKeys(parsed.secret)
+        if (getGroup(id) || skip.has(id) || app.invites.has(id)) continue
+        app.invites.set(id, {
+          from: contact.userId,
+          fromName: contact.name,
+          group: { id, ...parsed },
+        })
+      } catch {
+        // malformed invite: ignore
+      }
+    }
+  }
+}
+
+async function inviteToGroup(gid, contact) {
+  const group = getGroup(gid)
+  if (!group || group.members.includes(contact.userId)) return
+  if (group.members.length >= MAX_MEMBERS) throw new Error('Group full')
+  const body = inviteFor(group, contact.userId)
+  await postToChannel(
+    `direct:${contact.userId}`,
+    getName(),
+    { id: randomBase64url(9), kind: 'invite', ts: Date.now(), body },
+    getRetentionMs(),
+  )
+  // Vouch: list them as a member, so everyone else in the group recognises them.
+  const saved = saveGroup({
+    ...group,
+    members: body.members,
+    names: { ...group.names, [contact.userId]: contact.name },
+  })
+  syncMembers(gid, saved)
+}
+
+async function joinInvite(gid) {
+  const invite = app.invites.get(gid)
+  app.invites.delete(gid)
+  if (!invite || getGroup(gid)) return openGroup(gid)
+  const group = saveGroup(invite.group)
+  await connectGroup(group)
+  openGroup(group.id)
+}
 
 // Android app, nobody looking: one notification per conversation, created on the phone. Only
 // friends' posts newer than when you last read that conversation. Lock screen hides the text.
@@ -351,6 +422,12 @@ function notifyFresh(channelId, fresh) {
   if (!isAndroidApp() || !getNotify() || !inBackground()) return
   const since = getReadMarks()[channelId] ?? 0
   const theirs = fresh.filter((p) => p.userId !== app.me.userId && p.ts > since)
+  const invite = theirs.findLast((p) => p.kind === 'invite')
+  if (invite && channelId.startsWith('direct:')) {
+    const contact = getContact(channelId.slice(7))
+    const name = typeof invite.body?.name === 'string' ? invite.body.name.slice(0, 40) : 'a group'
+    if (contact) notifyNative(channelId, contact.name, `Invited you to join "${name}"`)
+  }
   const last = theirs.filter((p) => ['text', 'topic', 'comment'].includes(p.kind)).at(-1)
   if (!last) return
   const text =
@@ -452,6 +529,13 @@ function goHome() {
     renderHome(root, {
       contacts,
       groups,
+      invites: [...app.invites.entries()].map(([id, inv]) => ({
+        id,
+        groupName: inv.group.name,
+        fromName: inv.fromName,
+      })),
+      onJoinInvite: (id) => joinInvite(id).catch(() => goHome()),
+      onDismissInvite: (id) => (dismissInvite(id), goHome()),
       onStartGroup: () =>
         show((r) => renderStartGroup(r, { onCreate: createGroup, onBack: goHome })),
       onOpenGroup: openGroup,
@@ -958,7 +1042,7 @@ function openTopic(gid, key) {
   })
 }
 
-async function openGroupInfo(gid) {
+async function openGroupInfo(gid, note = '') {
   const group = getGroup(gid)
   const online = new Set(onlineMembers(gchan(gid)))
   const members = await Promise.all(
@@ -974,7 +1058,17 @@ async function openGroupInfo(gid) {
     renderGroupInfo(root, {
       group,
       members,
+      note,
       onInvite: () => openCeremonyHost(gid),
+      friends: listContacts()
+        .filter((c) => !group.members.includes(c.userId))
+        .map((c) => ({ userId: c.userId, name: c.name })),
+      onAddFriend: async (userId) => {
+        const contact = getContact(userId)
+        if (!contact) return
+        await inviteToGroup(gid, contact)
+        openGroupInfo(gid, `Invite sent. ${contact.name} joins when they open Campfire.`)
+      },
       onLeave: () => leaveGroup(gid),
       onBack: () => openGroup(gid),
     }),
@@ -983,6 +1077,7 @@ async function openGroupInfo(gid) {
 
 async function leaveGroup(gid) {
   const channelId = gchan(gid)
+  dismissInvite(gid)
   removeGroup(gid)
   app.channels.delete(channelId)
   app.seen.delete(channelId)
