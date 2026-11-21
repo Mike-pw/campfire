@@ -33,7 +33,7 @@ export function renderWelcome(root, { initialName = '', onDone }) {
   root.replaceChildren(
     el('p', {
       class: 'muted',
-      text: 'Talk to friends directly, phone to phone. Nothing is stored.',
+      text: "Private chat with people you've met in person. Messages go phone to phone, never through our servers.",
     }),
     form,
   )

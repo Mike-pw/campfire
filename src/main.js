@@ -2,7 +2,14 @@ import './styles.css'
 import { registerSW } from 'virtual:pwa-register'
 import { directChannel } from './channels.js'
 import { CANONICAL_ORIGIN } from './config.js'
-import { listContacts } from './contacts.js'
+import {
+  getContact,
+  listBlocked,
+  listContacts,
+  removeContact,
+  renameContact,
+  unblock,
+} from './contacts.js'
 import { absorb, timeline } from './feed.js'
 import { fingerprint } from './fingerprint.js'
 import { parsePairCode, takePairFragment } from './pairing.js'
@@ -17,14 +24,17 @@ import {
   postToChannel,
   pruneOwnSlots,
 } from './room.js'
-import { getName } from './store.js'
+import { forgetReadMark, getName, getReadMarks, markRead } from './store.js'
 import { el } from './ui/dom.js'
 import { renderChat } from './ui/chat.js'
+import { renderFriend } from './ui/friend.js'
 import { renderHome } from './ui/home.js'
 import { renderNetPanel } from './ui/netpanel.js'
 import { renderInvite, renderJoining, renderPaste } from './ui/pair.js'
+import { renderSettings } from './ui/settings.js'
 import { renderWelcome } from './ui/welcome.js'
 
+const VERSION = import.meta.env.CAMPFIRE_VERSION ?? 'dev'
 const REJOIN_AFTER_MS = 5000
 const PRUNE_EVERY_MS = 60 * 1000
 const FRIENDLY_ERRORS = {
@@ -120,6 +130,16 @@ function stepAside() {
 
 function start(code) {
   window.addEventListener('pagehide', leaveAll)
+  // A pairing link opened while Campfire is already open in this tab only changes the #hash.
+  window.addEventListener('hashchange', () => {
+    const fresh = takePairFragment()
+    if (!fresh || !app.me) return
+    try {
+      openJoining(parsePairCode(fresh))
+    } catch {
+      // never echo the code
+    }
+  })
   document.addEventListener('visibilitychange', rejoinIfQuiet)
   const banner = document.getElementById('status')
   const showBanner = (errCode) => {
@@ -195,48 +215,102 @@ function rejoinIfQuiet() {
   }, REJOIN_AFTER_MS)
 }
 
-// Last message with a friend, from memory only (shown under their name on the home screen).
-function preview(channelId) {
+// Last message with a friend (shown under their name on the home screen). Unread = the last
+// message is theirs and newer than when we last had the chat open. No notifications, ever.
+function preview(channelId, marks) {
   const last = timeline(seenFor(channelId), Date.now()).at(-1)
-  if (!last) return ''
+  if (!last) return { preview: '', unread: false }
+  const mine = last.userId === app.me.userId
   const text = last.body.replace(/\s+/g, ' ')
-  return `${last.userId === app.me.userId ? 'You: ' : ''}${text.length > 60 ? `${text.slice(0, 60)}…` : text}`
+  return {
+    preview: `${mine ? 'You: ' : ''}${text.length > 60 ? `${text.slice(0, 60)}…` : text}`,
+    unread: !mine && last.ts > (marks[channelId] ?? 0),
+  }
 }
 
 function goHome() {
   show((root) => {
     app.refresh = goHome
+    const marks = getReadMarks()
     const contacts = listContacts().map((c) => ({
       ...c,
-      words: app.wordsById.get(c.userId) ?? '',
       online: isOnline(`direct:${c.userId}`),
-      preview: preview(`direct:${c.userId}`),
+      ...preview(`direct:${c.userId}`, marks),
     }))
     renderHome(root, {
-      name: getName(),
-      words: app.words,
       contacts,
       onAdd: () =>
         show((r) =>
           renderInvite(r, { me: app.me, myName: getName(), onSaved: paired, onBack: goHome }),
         ),
       onScan: () => show((r) => renderPaste(r, { onCode: openJoining, onBack: goHome })),
-      onChangeName: () => show((r) => renderWelcome(r, { initialName: getName(), onDone: goHome })),
-      onNet: () => show((r) => renderNetPanel(r, { onBack: goHome })),
+      onSettings: openSettings,
       onOpen: openChat,
     })
   })
+}
+
+async function openSettings() {
+  const blocked = await Promise.all(
+    listBlocked().map(async (userId) => ({ userId, words: await fingerprint(userId) })),
+  )
+  show((root) =>
+    renderSettings(root, {
+      name: getName(),
+      words: app.words,
+      blocked,
+      version: VERSION,
+      onChangeName: () =>
+        show((r) => renderWelcome(r, { initialName: getName(), onDone: openSettings })),
+      onUnblock: (userId) => (unblock(userId), openSettings()),
+      onNet: () => show((r) => renderNetPanel(r, { onBack: openSettings })),
+      onBack: goHome,
+    }),
+  )
+}
+
+function openFriend(contact) {
+  show((root) =>
+    renderFriend(root, {
+      friend: contact,
+      myWords: app.words,
+      theirWords: app.wordsById.get(contact.userId) ?? '',
+      onRename: (name) => {
+        renameContact(contact.userId, name)
+        openChat(getContact(contact.userId))
+      },
+      onRemove: () => forget(contact),
+      onBack: () => openChat(contact),
+    }),
+  )
+}
+
+// Remove = delete the contact + its secret, leave its room, drop the conversation, block.
+async function forget(contact) {
+  const channelId = `direct:${contact.userId}`
+  removeContact(contact.userId)
+  app.channels.delete(channelId)
+  app.seen.delete(channelId)
+  app.wordsById.delete(contact.userId)
+  forgetReadMark(channelId)
+  await leaveChannel(channelId)
+  goHome()
 }
 
 function openChat(contact) {
   const channelId = `direct:${contact.userId}`
   show((root) => {
     app.refresh = renderChat(root, {
-      me: { userId: app.me.userId, words: app.words },
-      friend: { name: contact.name, words: app.wordsById.get(contact.userId) ?? '' },
-      getTimeline: () => timeline(seenFor(channelId), Date.now()),
+      me: { userId: app.me.userId },
+      friend: { name: contact.name },
+      getTimeline: () => {
+        const posts = timeline(seenFor(channelId), Date.now())
+        if (posts.length) markRead(channelId, posts.at(-1).ts) // on screen = read
+        return posts
+      },
       isOnline: () => isOnline(channelId),
       onSend: (post) => postToChannel(channelId, getName(), post),
+      onInfo: () => openFriend(contact),
       onBack: goHome,
     })
   })

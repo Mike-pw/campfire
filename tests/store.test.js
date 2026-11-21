@@ -28,3 +28,30 @@ describe('normalizeName', () => {
     expect(normalizeName('سامي')).toBe('سامي')
   })
 })
+
+describe('read marks', () => {
+  const mem = new Map()
+  globalThis.localStorage = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, String(v)),
+  }
+
+  it('only moves forward and keeps timestamps, not text', async () => {
+    const { getReadMarks, markRead, forgetReadMark } = await import('../src/store.js')
+    markRead('direct:a', 100)
+    markRead('direct:a', 50) // older: ignored
+    markRead('direct:b', 7)
+    expect(getReadMarks()).toEqual({ 'direct:a': 100, 'direct:b': 7 })
+    markRead('direct:a', 'x') // not a timestamp: ignored
+    forgetReadMark('direct:b')
+    expect(getReadMarks()).toEqual({ 'direct:a': 100 })
+  })
+
+  it('survives garbage in storage', async () => {
+    const { getReadMarks } = await import('../src/store.js')
+    mem.set('campfire.read.v1', '[1,2]')
+    expect(getReadMarks()).toEqual({})
+    mem.set('campfire.read.v1', '{bad')
+    expect(getReadMarks()).toEqual({})
+  })
+})

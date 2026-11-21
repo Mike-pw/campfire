@@ -22,8 +22,12 @@ function securityHeaders() {
   }
 }
 
+// Shown in Settings. Workers Builds sets WORKERS_CI_COMMIT_SHA; local builds say 'dev'.
+const VERSION = process.env.WORKERS_CI_COMMIT_SHA?.slice(0, 7) ?? 'dev'
+
 export default defineConfig({
   base: '/',
+  define: { 'import.meta.env.CAMPFIRE_VERSION': JSON.stringify(VERSION) },
   plugins: [
     securityHeaders(),
     VitePWA({
@@ -37,7 +41,7 @@ export default defineConfig({
       manifest: {
         name: 'Campfire',
         short_name: 'Campfire',
-        description: "Tiny peer-to-peer chat that only exists while you're together.",
+        description: "Private chat with people you've met in person, phone to phone.",
         start_url: '/',
         scope: '/',
         display: 'standalone',

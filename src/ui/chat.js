@@ -7,7 +7,7 @@ const chars = (s) => [...s].length
 
 // 1:1 chat. `getTimeline()` returns the merged posts; `refresh` is called by main.js whenever
 // something changes (new post, presence). User text only ever goes through textContent.
-export function renderChat(root, { me, friend, getTimeline, isOnline, onSend, onBack }) {
+export function renderChat(root, { me, friend, getTimeline, isOnline, onSend, onInfo, onBack }) {
   const status = el('p', { class: 'muted small' })
   const list = el('ol', { class: 'timeline', 'aria-live': 'polite' })
   const caughtUp = el('p', { class: 'muted small caught-up', text: "You're all caught up." })
@@ -48,7 +48,7 @@ export function renderChat(root, { me, friend, getTimeline, isOnline, onSend, on
           { class: mine ? 'msg mine' : 'msg' },
           el('p', {
             class: 'meta muted small',
-            text: `${mine ? 'You' : friend.name} · ${mine ? me.words : friend.words} · ${hhmm(p.ts)}`,
+            text: `${mine ? 'You' : friend.name} · ${hhmm(p.ts)}`,
           }),
           el('p', { class: 'body', text: p.body }),
         )
@@ -111,8 +111,18 @@ export function renderChat(root, { me, friend, getTimeline, isOnline, onSend, on
       el(
         'div',
         {},
-        el('p', { class: 'name', text: friend.name }),
-        el('p', { class: 'muted small', text: friend.words }),
+        el(
+          'p',
+          { class: 'name' },
+          friend.name,
+          el('button', {
+            class: 'info',
+            type: 'button',
+            text: 'ⓘ',
+            'aria-label': `About ${friend.name}: verify, rename, remove`,
+            onclick: onInfo,
+          }),
+        ),
         status,
       ),
     ),
