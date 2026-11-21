@@ -163,7 +163,10 @@ export function renderNewTopic(root, { groupName, onPost, onBack }) {
           'Title needed': 'Give it a title.',
           'Title too long': `Titles are up to ${MAX_TITLE} characters.`,
           'Text too long': `Details are up to ${MAX_TOPIC_TEXT} characters.`,
-        }[err.message] ?? "Couldn't post. Try again."
+        }[err.message] ??
+        (navigator.onLine
+          ? "Couldn't post that just now. Try again in a moment."
+          : "You're offline. Your text is still here: post it when you're back online.")
       postBtn.disabled = false
     }
   })
@@ -255,7 +258,9 @@ export function renderTopic(
           ? `Max ${MAX_COMMENT} characters.`
           : err.message === 'Empty comment'
             ? ''
-            : "Couldn't post. Try again."
+            : navigator.onLine
+              ? "Couldn't post that just now. Try again in a moment."
+              : "You're offline. Try again when you're back online."
     } finally {
       box.send.disabled = false
     }

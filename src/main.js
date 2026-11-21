@@ -77,10 +77,14 @@ import { openVault } from './vault.js'
 const VERSION = import.meta.env.CAMPFIRE_VERSION ?? 'dev'
 const REJOIN_AFTER_MS = 5000
 const PRUNE_EVERY_MS = 60 * 1000
+// Plain-language messages: what happened, and what happens next. Never error codes.
 const FRIENDLY_ERRORS = {
-  'relay-failed': 'Having trouble finding friends — retrying.',
-  'peer-connect-failed': "Couldn't connect directly to a friend. Try Wi-Fi.",
+  'relay-failed': 'The fire is flickering: having trouble finding your friends. Still trying…',
+  'peer-connect-failed':
+    "Couldn't reach a friend's phone just now. Still trying; switching between Wi-Fi and mobile data can help.",
 }
+const OFFLINE =
+  'The fire went out: you’re offline. Your messages wait safely on this phone and go out when you’re back online.'
 
 const app = {
   me: null, // { userId, peerId, persistence }
@@ -183,11 +187,29 @@ function start(code) {
   })
   document.addEventListener('visibilitychange', rejoinIfQuiet)
   const banner = document.getElementById('status')
+  let hideTimer = null
   const showBanner = (errCode) => {
+    if (!navigator.onLine) return // the offline message already explains it
     banner.textContent = FRIENDLY_ERRORS[errCode]
     banner.hidden = false
-    setTimeout(() => (banner.hidden = true), 6000)
+    clearTimeout(hideTimer)
+    hideTimer = setTimeout(() => (banner.hidden = true), 6000)
   }
+  // Offline: stays up until the connection is back (then a short "back" note).
+  const showOnline = () => {
+    clearTimeout(hideTimer)
+    if (!navigator.onLine) {
+      banner.textContent = OFFLINE
+      banner.hidden = false
+      return
+    }
+    if (banner.textContent !== OFFLINE) return
+    banner.textContent = 'The fire’s back: you’re online again.'
+    hideTimer = setTimeout(() => (banner.hidden = true), 4000)
+  }
+  window.addEventListener('offline', showOnline)
+  window.addEventListener('online', showOnline)
+  showOnline()
   onError((errCode, channelId) => {
     if (!FRIENDLY_ERRORS[errCode]) return // other codes: net panel only
     if (errCode !== 'peer-connect-failed') return showBanner(errCode)
