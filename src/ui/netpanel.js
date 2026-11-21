@@ -1,4 +1,5 @@
 import { getNetInfo, testRelays } from '../room.js'
+import { loadLog, summarize } from '../uptime.js'
 import { appBar, el, page } from './dom.js'
 
 const short = (id) => (id ? `${id.slice(0, 8)}…` : '—')
@@ -60,6 +61,8 @@ export function renderNetPanel(root, { onBack }) {
         onclick: runProbe,
       }),
       el('p', { text: `TURN relay fallback: ${info.turn}` }),
+      el('h3', { text: 'Uptime (last 8 hours)' }),
+      uptimeView(),
       el('h3', { text: 'Recent errors' }),
       info.errors.length
         ? el(
@@ -74,4 +77,19 @@ export function renderNetPanel(root, { onBack }) {
   const timer = setInterval(draw, 5000)
   const stop = () => clearInterval(timer)
   return stop
+}
+
+// How much of the time this app was actually alive (also in the background), with signaling
+// up, and with someone reachable. The overnight Android test reads this.
+function uptimeView() {
+  const s = summarize(loadLog())
+  if (!s) return el('p', { class: 'muted', text: 'Not enough data yet.' })
+  return el(
+    'ul',
+    { class: 'plain' },
+    el('li', { text: `Since ${time(s.since)} (${s.minutes} min)` }),
+    el('li', { text: `App alive: ${s.alive}% (${s.background} min in the background)` }),
+    el('li', { text: `Relays reachable: ${s.signaling}%` }),
+    el('li', { text: `A friend reachable: ${s.reachable}%` }),
+  )
 }
