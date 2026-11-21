@@ -240,7 +240,6 @@ export function renderInvite(root, { me, myName, onSaved, onBack }) {
     area.replaceChildren(
       inviteMethods({
         img,
-        tapText: 'Your friend unlocks their phone and touches its back to yours.',
         qrText:
           "Ask your friend to scan this with their phone's camera. The code keeps changing: it only works live.",
       }),
@@ -258,7 +257,7 @@ export function renderInvite(root, { me, myName, onSaved, onBack }) {
       const left = Math.max(0, PAIR_TTL_MS - (Date.now() - pending.createdAt))
       const m = Math.floor(left / 60000)
       const s = String(Math.floor((left % 60000) / 1000)).padStart(2, '0')
-      countdown.textContent = `Waiting for scan… code expires in ${m}:${s}`
+      countdown.textContent = `Waiting for your friend… code expires in ${m}:${s}`
     }
     tick()
     ticker = setInterval(tick, 1000)

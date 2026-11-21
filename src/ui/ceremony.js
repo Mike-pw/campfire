@@ -81,7 +81,6 @@ export function renderCeremonyHost(root, { me, myName, getGroup, admit, onDone }
     { class: 'stack' },
     inviteMethods({
       img,
-      tapText: 'Everyone here takes a turn: unlock your phone and touch its back to this one.',
       qrText: 'Everyone here: scan this with your phone camera.',
     }),
     countdown,
