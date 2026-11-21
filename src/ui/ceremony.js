@@ -11,7 +11,8 @@ import { parseWelcome, welcomeFor } from '../groups.js'
 import { frameCounter, isFreshFrame, joinLink, makeFrame } from '../pairing.js'
 import { ensureTurn, startCeremony } from '../room.js'
 import { normalizeName } from '../store.js'
-import { isAndroidApp, offerOverNfc, stopOfferingOverNfc } from '../native.js'
+import { offerOverNfc, stopOfferingOverNfc } from '../native.js'
+import { inviteMethods } from './invite.js'
 import { appBar, el, page } from './dom.js'
 
 const SCAN_TIMEOUT_MS = 45 * 1000
@@ -75,7 +76,16 @@ export function renderCeremonyHost(root, { me, myName, getGroup, admit, onDone }
   const people = new Map() // userId -> { name, words, hostOk, theirOk, admitted, row }
   const list = el('ul', { class: 'plain stack' })
   const countdown = el('p', { class: 'muted small' })
-  const qrArea = el('div', { class: 'stack' }, img, countdown)
+  const qrArea = el(
+    'div',
+    { class: 'stack' },
+    inviteMethods({
+      img,
+      tapText: 'Everyone here takes a turn: unlock your phone and touch its back to this one.',
+      qrText: 'Everyone here: scan this with your phone camera.',
+    }),
+    countdown,
+  )
   let session = null
   let stopped = false
 
@@ -166,11 +176,6 @@ export function renderCeremonyHost(root, { me, myName, getGroup, admit, onDone }
       el(
         'div',
         { class: 'flow' },
-        el('p', {
-          text: isAndroidApp()
-            ? 'Everyone here: tap the back of your phone to this one, or scan the code.'
-            : 'Everyone here: scan this with your phone camera.',
-        }),
         qrArea,
         copy,
         el('p', { class: 'muted small', text: 'Your words (they check these)' }),
