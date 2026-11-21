@@ -64,3 +64,26 @@ describe('welcome', () => {
     expect(() => parseWelcome(null, { hostUserId: HOST, myUserId: ME })).toThrow()
   })
 })
+
+describe('vouch invites', () => {
+  it('include the invitee and parse like a ceremony welcome (inviter = host)', async () => {
+    const { inviteFor } = await import('../src/groups.js')
+    const FRIEND = 'F'.repeat(22)
+    const invite = inviteFor(group(), FRIEND)
+    expect(invite.members).toContain(FRIEND)
+    const parsed = parseWelcome(invite, { hostUserId: ME, myUserId: FRIEND })
+    expect(parsed.members).toEqual([HOST, ME, FRIEND])
+  })
+
+  it('stay under the 2 KB post limit even for a full group', async () => {
+    const { inviteFor } = await import('../src/groups.js')
+    const many = Array.from(
+      { length: 19 },
+      (_, i) => `${String(i).padStart(2, '0')}${'m'.repeat(20)}`,
+    )
+    const names = Object.fromEntries(many.map((id) => [id, 'A very long name indeed!!']))
+    const big = group({ members: [HOST, ...many.slice(0, 18)], names })
+    const invite = inviteFor(big, 'Z'.repeat(22))
+    expect(new TextEncoder().encode(JSON.stringify(invite)).length).toBeLessThanOrEqual(2048)
+  })
+})

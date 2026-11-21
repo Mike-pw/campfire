@@ -1151,3 +1151,19 @@ a.btn {
   margin: 1rem 0 0;
   text-align: left;
 }
+
+/* Group invite from a friend, on the home screen. */
+.invite {
+  margin: 0.75rem 1rem 0.25rem;
+  padding: 0.9rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  text-align: left;
+}
+
+.invite-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
