@@ -1,7 +1,10 @@
 import { el } from './dom.js'
 
 // Contacts (home): who you are, your friends with an online dot, and the pairing buttons.
-export function renderHome(root, { name, words, contacts, onAdd, onScan, onChangeName, onNet }) {
+export function renderHome(
+  root,
+  { name, words, contacts, onAdd, onScan, onChangeName, onNet, onOpen },
+) {
   const list = contacts.length
     ? el(
         'ul',
@@ -9,13 +12,20 @@ export function renderHome(root, { name, words, contacts, onAdd, onScan, onChang
         ...contacts.map((c) =>
           el(
             'li',
-            { class: 'contact' },
+            {
+              class: 'contact',
+              role: 'button',
+              tabindex: '0',
+              onclick: () => onOpen(c),
+              onkeydown: (e) => (e.key === 'Enter' || e.key === ' ') && onOpen(c),
+            },
             el('span', { class: c.online ? 'dot on' : 'dot', 'aria-hidden': 'true' }),
             el(
               'div',
               { class: 'who' },
               el('p', { class: 'name', text: c.name }),
               el('p', { class: 'muted small', text: c.words }),
+              c.preview ? el('p', { class: 'preview small', text: c.preview }) : '',
             ),
             el('span', { class: 'muted small', text: c.online ? 'here' : 'away' }),
           ),

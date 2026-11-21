@@ -274,6 +274,100 @@ textarea {
   margin-top: 0.25rem;
 }
 
+.contact {
+  cursor: pointer;
+}
+
+.contact:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.preview {
+  margin-top: 0.15rem;
+  color: var(--text);
+  opacity: 0.8;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.chat-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  text-align: left;
+}
+
+.chat-head .link {
+  padding-left: 0;
+}
+
+/* The timeline scrolls; the composer stays visible. */
+.scroller {
+  max-height: calc(100dvh - 19rem);
+  min-height: 8rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  text-align: left;
+}
+
+.timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.msg {
+  max-width: 85%;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.9rem;
+  background: var(--surface);
+  align-self: flex-start;
+}
+
+.msg.mine {
+  align-self: flex-end;
+}
+
+/* Keep the sender's line breaks; wrap long words; never interpret text as HTML. */
+.msg .body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+}
+
+.caught-up {
+  text-align: center;
+  padding: 0.75rem 0 0.25rem;
+}
+
+.composer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.composer textarea {
+  width: 100%;
+  unicode-bidi: plaintext;
+}
+
+.composer-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.composer-row .btn {
+  margin-left: auto;
+  padding: 0.5rem 1.2rem;
+  min-height: 40px;
+}
+
 .framed {
   padding: 2rem 1rem;
   text-align: center;

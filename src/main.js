@@ -3,6 +3,7 @@ import { registerSW } from 'virtual:pwa-register'
 import { directChannel } from './channels.js'
 import { CANONICAL_ORIGIN } from './config.js'
 import { listContacts } from './contacts.js'
+import { absorb, timeline } from './feed.js'
 import { fingerprint } from './fingerprint.js'
 import { parsePairCode, takePairFragment } from './pairing.js'
 import {
@@ -13,15 +14,19 @@ import {
   leaveChannel,
   loadIdentity,
   onError,
+  postToChannel,
+  pruneOwnSlots,
 } from './room.js'
 import { getName } from './store.js'
 import { el } from './ui/dom.js'
+import { renderChat } from './ui/chat.js'
 import { renderHome } from './ui/home.js'
 import { renderNetPanel } from './ui/netpanel.js'
 import { renderInvite, renderJoining, renderPaste } from './ui/pair.js'
 import { renderWelcome } from './ui/welcome.js'
 
 const REJOIN_AFTER_MS = 5000
+const PRUNE_EVERY_MS = 60 * 1000
 const FRIENDLY_ERRORS = {
   'relay-failed': 'Having trouble finding friends — retrying.',
   'peer-connect-failed': "Couldn't connect directly to a friend. Try Wi-Fi.",
@@ -32,12 +37,17 @@ const app = {
   words: '',
   channels: new Map(), // channel.id -> channel (1:1 rooms we're in)
   wordsById: new Map(), // contact userId -> 'word-word-word'
+  // channel.id -> Map of every post seen this session. MEMORY ONLY: never written anywhere.
+  // Keeps a friend's messages on screen after they go offline (Trystero drops their slot).
+  seen: new Map(),
   cleanup: () => {}, // stops timers of the current screen
+  refresh: () => {}, // redraws the current screen after a post or presence change
 }
 const screen = () => document.getElementById('screen')
 
 function show(render) {
   app.cleanup()
+  app.refresh = () => {}
   app.cleanup = render(screen()) || (() => {})
 }
 
@@ -140,6 +150,7 @@ async function afterName(code) {
   }
   app.words = await fingerprint(app.me.userId)
   await Promise.all(listContacts().map(connect))
+  setInterval(pruneOwnSlots, PRUNE_EVERY_MS)
   if (code) {
     try {
       return openJoining(parsePairCode(code))
@@ -150,11 +161,25 @@ async function afterName(code) {
   goHome()
 }
 
+const seenFor = (channelId) => {
+  if (!app.seen.has(channelId)) app.seen.set(channelId, new Map())
+  return app.seen.get(channelId)
+}
+
+// A friend arriving/leaving or a new post redraws whatever is on screen.
+const channelHandlers = (channelId) => ({
+  onPresence: () => app.refresh(),
+  onFeed: (userId, slot) => {
+    absorb(seenFor(channelId), userId, slot)
+    app.refresh()
+  },
+})
+
 async function connect(contact) {
   app.wordsById.set(contact.userId, await fingerprint(contact.userId))
   const channel = await directChannel(app.me.userId, contact)
   app.channels.set(channel.id, channel)
-  joinChannel(channel, { onPresence: refreshHome })
+  joinChannel(channel, channelHandlers(channel.id))
 }
 
 // Android drops WebRTC in the background. When we come back, give rooms 5 s to recover on
@@ -165,23 +190,27 @@ function rejoinIfQuiet() {
     await ensureTurn() // refresh credentials if they're getting old
     for (const channel of app.channels.values()) {
       if (isOnline(channel.id)) continue
-      leaveChannel(channel.id).then(() => joinChannel(channel, { onPresence: refreshHome }))
+      leaveChannel(channel.id).then(() => joinChannel(channel, channelHandlers(channel.id)))
     }
   }, REJOIN_AFTER_MS)
 }
 
-let onHome = false
-function refreshHome() {
-  if (onHome) goHome()
+// Last message with a friend, from memory only (shown under their name on the home screen).
+function preview(channelId) {
+  const last = timeline(seenFor(channelId), Date.now()).at(-1)
+  if (!last) return ''
+  const text = last.body.replace(/\s+/g, ' ')
+  return `${last.userId === app.me.userId ? 'You: ' : ''}${text.length > 60 ? `${text.slice(0, 60)}…` : text}`
 }
 
 function goHome() {
   show((root) => {
-    onHome = true
+    app.refresh = goHome
     const contacts = listContacts().map((c) => ({
       ...c,
       words: app.wordsById.get(c.userId) ?? '',
       online: isOnline(`direct:${c.userId}`),
+      preview: preview(`direct:${c.userId}`),
     }))
     renderHome(root, {
       name: getName(),
@@ -194,8 +223,22 @@ function goHome() {
       onScan: () => show((r) => renderPaste(r, { onCode: openJoining, onBack: goHome })),
       onChangeName: () => show((r) => renderWelcome(r, { initialName: getName(), onDone: goHome })),
       onNet: () => show((r) => renderNetPanel(r, { onBack: goHome })),
+      onOpen: openChat,
     })
-    return () => (onHome = false)
+  })
+}
+
+function openChat(contact) {
+  const channelId = `direct:${contact.userId}`
+  show((root) => {
+    app.refresh = renderChat(root, {
+      me: { userId: app.me.userId, words: app.words },
+      friend: { name: contact.name, words: app.wordsById.get(contact.userId) ?? '' },
+      getTimeline: () => timeline(seenFor(channelId), Date.now()),
+      isOnline: () => isOnline(channelId),
+      onSend: (post) => postToChannel(channelId, getName(), post),
+      onBack: goHome,
+    })
   })
 }
 
