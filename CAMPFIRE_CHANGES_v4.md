@@ -44,14 +44,47 @@
   takes several seconds). A forwarded
   screenshot goes stale before it's useful: you have to be looking at the screen.
 
-## D5. Native Android (next)
-- Capacitor shell around the same web code + a small **own** Kotlin foreground service (no
-  extra dependency) so Android phones keep relaying/carrying in the background. Quiet,
-  permanent status line ("Keeping the fire going"), no alerts. Overnight uptime + battery
-  test on a real phone decides whether the web view can do the background work or a native
-  relay core is needed.
-- Later: NFC tap-to-pair (Android host card emulation), "Give Campfire to a friend"
-  (app file over Wi-Fi, NFC starts it), nearby sync without internet.
+## D0. Principle: the users are the infrastructure (decided 2026-11-21)
+- Not Big Tech, and not Campfire the project either: every person running Campfire is part
+  of the network. Using Campfire means contributing (relaying and carrying for friends), like
+  seeding a torrent. The only alternative is routing everything through Google's push servers.
+- So relaying is **on by default**, explained once at setup ("Campfire passes encrypted
+  messages along for your friends"), with an off switch in Settings. Ask for as few
+  permissions as possible and keep battery cost low: nobody should regret installing it.
+
+## D5. Native Android (findings 2026-11-21, emulator + Galaxy S22 / Android 16)
+- **Shell:** Capacitor around the same web code (one codebase). Own Java foreground service
+  `KeepFireService` (specialUse, partial wake lock). No cloud backup of app data.
+- **Finding:** a web view that leaves the screen pauses its page within ~5 minutes (timers
+  and network events stop), even with the foreground service, wake lock, Doze exemption and
+  resumed timers. Android does not freeze the process: Chromium pauses hidden pages. A
+  native "pulse" only runs sync code and fakes liveness (rejected).
+- **Fix (verified):** when the app leaves the screen, move the web view onto a small private
+  virtual display (own content only, no extra permission); the page stays "visible" and keeps
+  relaying. Verified after 8+ min screen-off on the emulator (deep Doze) and the S22
+  (plugged in): timers fire, messages arrive instantly. Pending: S22 unplugged ~1 h + battery.
+- **Rejected:** Node.js on Android (nodejs-mobile is stuck on Node 18, out of security
+  support since 2025-04); overlay windows (scary permission, Play policy). Fallback if the
+  virtual display fails somewhere: a small native Kotlin relay core (Google's WebRTC library).
+- **Next (A2):**
+  1. **Survive swiping the app away:** the page must live in the background service, not in
+     the app window (today closing the window tears the page down; the service survives).
+     The service owns the web view on the virtual display; the app window just shows it.
+  2. **Notifications like a normal app (reverses v3 D2 for Android):** new messages create a
+     notification **on the phone itself** (from the background service; no push server, no
+     Google). Per-conversation, tap opens the chat. Off switch in Settings.
+  3. **The permanent status line:** lowest importance (no status-bar icon on most phones,
+     collapsed at the bottom), proper small campfire icon, and useful text
+     ("2 friends nearby · carrying 3 messages"). Users may deny it or swipe it away; Campfire
+     keeps running. Android requires it to exist for background work.
+  4. **Fewest permissions:** re-test without the battery-optimisation exemption; drop the
+     prompt if the foreground service alone keeps the network in deep sleep.
+  5. App icon and name (Campfire logo instead of Capacitor's), signed release build.
+- **Later:** NFC tap-to-pair (host card emulation), "Give Campfire to a friend" (app file over
+  Wi-Fi, NFC starts it; Google developer verification likely needed), nearby sync without
+  internet (Bluetooth / Wi-Fi Direct), opening scanned Campfire QR links straight in the app
+  (Android App Links).
+- **iPhone / computers:** stay on the PWA; they benefit from Android phones carrying for them.
 
 ## Milestones
 - **M8 — Groups relay and carry:** D1 + D2 (+ setting), tests (signatures, key vouching,
@@ -60,6 +93,8 @@
 - **M9 — Living QR:** D4 for pairing and ceremony, tests (tag freshness).
 - **A1 — Android shell (test build):** D5 shell + foreground service + uptime probe; PR stays
   open until the overnight phone test.
+- **A2 — Android for real:** D5 next steps 1–5 (survive swipe-away, local notifications,
+  quiet status line, fewest permissions, icon + signed build).
 - **M10 — 1:1 carried envelopes:** D3.
 
 ## Model (for expectations, see chat 2026-11-20)
