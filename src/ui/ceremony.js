@@ -11,7 +11,7 @@ import { parseWelcome, welcomeFor } from '../groups.js'
 import { joinLink } from '../pairing.js'
 import { ensureTurn, startCeremony } from '../room.js'
 import { normalizeName } from '../store.js'
-import { el } from './dom.js'
+import { backButton, el } from './dom.js'
 
 const SCAN_TIMEOUT_MS = 45 * 1000
 const cleanName = (raw) => normalizeName(String(raw).slice(0, MAX_NAME * 2)) ?? 'Someone'
@@ -34,7 +34,7 @@ export function renderStartGroup(root, { onCreate, onBack }) {
     onCreate(normalizeName(input.value))
   })
   root.replaceChildren(
-    el('button', { class: 'link back', type: 'button', text: '← Back', onclick: onBack }),
+    backButton(onBack),
     el('h2', { text: 'Start a group' }),
     el('p', {
       text: 'Everyone who joins must be here with you: they scan your code and compare words with you.',
@@ -247,12 +247,7 @@ export function renderCeremonyJoin(root, { me, myName, code, onJoined, onBack })
   root.replaceChildren(
     el('h2', { text: 'Joining a group' }),
     area,
-    el('button', {
-      class: 'link',
-      type: 'button',
-      text: 'Back',
-      onclick: () => (fail(''), onBack()),
-    }),
+    backButton(() => (fail(''), onBack())),
   )
 
   if (code.inviterId === me.userId) {

@@ -50,6 +50,7 @@ body {
 }
 
 main {
+  position: relative;
   max-width: 32rem;
   margin: 0 auto;
   padding: 0.75rem 1rem 3rem;
@@ -273,6 +274,10 @@ textarea {
   margin-top: 1rem;
 }
 
+.screen > .back + * {
+  margin-top: 0;
+}
+
 .wordline + .wordline {
   margin-top: 0.25rem;
 }
@@ -407,9 +412,24 @@ textarea {
 }
 
 .back {
-  align-self: flex-start;
-  padding-left: 0;
-  display: block;
+  /* Pinned top-left next to the small header: takes no row of its own. */
+  position: absolute;
+  top: 0.25rem;
+  left: 0.25rem;
+  width: 44px;
+  height: 44px;
+  font: inherit;
+  font-size: 1.4rem;
+  line-height: 1;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.back:focus-visible {
+  outline: 2px solid var(--accent);
 }
 
 .row {

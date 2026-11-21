@@ -1,5 +1,5 @@
 import { RETENTION_DAYS } from '../config.js'
-import { el } from './dom.js'
+import { backButton, el } from './dom.js'
 
 const dayLabel = (d) => (d === 1 ? '1 day' : `${d} days`)
 
@@ -74,7 +74,7 @@ export function renderSettings(
     : el('p', { class: 'muted small', text: 'Nobody.' })
 
   root.replaceChildren(
-    el('button', { class: 'link back', type: 'button', text: '← Back', onclick: onBack }),
+    backButton(onBack),
     el('h2', { text: 'Settings' }),
     el(
       'section',
