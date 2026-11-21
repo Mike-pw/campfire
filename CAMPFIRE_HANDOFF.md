@@ -2,6 +2,8 @@
 
 > Put this file in the repo root. Instruction to the agent: **read this whole file first, then do ONE milestone at a time (M0 → M5) and stop for human review after each.** Do not skip ahead. Do not add features that are not listed.
 >
+> **Read `CAMPFIRE_CHANGES_v3.md` too: it overrides this file where they differ** (messages kept on device for 7 days, no notifications, words behind ⓘ, groups; new milestones M4–M7).
+>
 > This file is the single source of truth. It incorporates `CAMPFIRE_CHANGES_v2.md` (kept for history); where they ever disagree, v2 was applied and this file wins.
 
 ---
