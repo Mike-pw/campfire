@@ -4,4 +4,5 @@
     <string name="title_activity_main">Campfire</string>
     <string name="package_name">app.campfire.poc</string>
     <string name="custom_url_scheme">app.campfire.poc</string>
+    <string name="nfc_service_description">Campfire tap-to-pair</string>
 </resources>

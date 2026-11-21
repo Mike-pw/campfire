@@ -31,6 +31,13 @@
                 <data android:scheme="https" android:host="campfire.mknoel88.workers.dev" android:path="/" />
             </intent-filter>
 
+            <!-- A Campfire link read from another phone over NFC opens straight in the app. -->
+            <intent-filter>
+                <action android:name="android.nfc.action.NDEF_DISCOVERED" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="https" android:host="campfire.mknoel88.workers.dev" android:path="/" />
+            </intent-filter>
+
         </activity>
 
         <!-- Keeps Campfire passing messages on for friends in the background (spec v4 D5). -->
@@ -41,6 +48,19 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Peer-to-peer relay: forwards end-to-end encrypted messages between the user's own contacts" />
+        </service>
+
+        <!-- Tap-to-pair: acts as an NFC tag holding the current one-time pairing link. -->
+        <service
+            android:name=".NfcLinkService"
+            android:exported="true"
+            android:permission="android.permission.BIND_NFC_SERVICE">
+            <intent-filter>
+                <action android:name="android.nfc.cardemulation.action.HOST_APDU_SERVICE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.nfc.cardemulation.host_apdu_service"
+                android:resource="@xml/nfc_link_service" />
         </service>
 
         <provider
@@ -61,4 +81,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
+    <uses-feature android:name="android.hardware.nfc.hce" android:required="false" />
 </manifest>

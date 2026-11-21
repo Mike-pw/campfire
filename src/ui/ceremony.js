@@ -11,6 +11,7 @@ import { parseWelcome, welcomeFor } from '../groups.js'
 import { frameCounter, isFreshFrame, joinLink, makeFrame } from '../pairing.js'
 import { ensureTurn, startCeremony } from '../room.js'
 import { normalizeName } from '../store.js'
+import { isAndroidApp, offerOverNfc, stopOfferingOverNfc } from '../native.js'
 import { appBar, el, page } from './dom.js'
 
 const SCAN_TIMEOUT_MS = 45 * 1000
@@ -63,6 +64,7 @@ export function renderCeremonyHost(root, { me, myName, getGroup, admit, onDone }
     if (frame.c === shownFrame) return
     shownFrame = frame.c
     link = joinLink(location.origin, me.userId, code, frame)
+    offerOverNfc(link) // Android app: everyone can also just tap phones
     const qr = qrcode(0, 'M')
     qr.addData(link)
     qr.make()
@@ -128,6 +130,7 @@ export function renderCeremonyHost(root, { me, myName, getGroup, admit, onDone }
     if (stopped) return
     stopped = true
     clearInterval(ticker)
+    stopOfferingOverNfc()
     session?.leave()
   }
 
@@ -136,6 +139,7 @@ export function renderCeremonyHost(root, { me, myName, getGroup, admit, onDone }
     if (left <= 0) {
       session?.leave()
       session = null
+      stopOfferingOverNfc()
       qrArea.replaceChildren(el('p', { class: 'muted', text: 'This code expired.' }))
       return clearInterval(ticker)
     }
@@ -162,7 +166,11 @@ export function renderCeremonyHost(root, { me, myName, getGroup, admit, onDone }
       el(
         'div',
         { class: 'flow' },
-        el('p', { text: 'Everyone here: scan this with your phone camera.' }),
+        el('p', {
+          text: isAndroidApp()
+            ? 'Everyone here: tap the back of your phone to this one, or scan the code.'
+            : 'Everyone here: scan this with your phone camera.',
+        }),
         qrArea,
         copy,
         el('p', { class: 'muted small', text: 'Your words (they check these)' }),
