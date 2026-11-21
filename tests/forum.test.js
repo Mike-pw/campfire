@@ -173,3 +173,40 @@ describe('topics, votes, comments', () => {
     expect(list.map((t) => t.body.title)).toEqual(['Newest'])
   })
 })
+
+describe('slot v2 (spec v4)', () => {
+  const topic = makeTopic('Hike', '', NOW)
+  it('accepts signed posts, keys, vote signature; still accepts v1 slots', () => {
+    const v2 = {
+      ...emptyGroupSlot('Sam'),
+      keys: { [A]: 'k'.repeat(87) },
+      vt: NOW,
+      vsig: 's'.repeat(86),
+      posts: [{ ...topic, sig: 's'.repeat(86) }],
+    }
+    expect(validateGroupSlot(v2, NOW)).toBe(true)
+    const v1 = { v: 1, name: 'Sam', admitted: [], votes: {}, posts: [topic] }
+    expect(validateGroupSlot(v1, NOW)).toBe(true)
+  })
+
+  it('rejects bad signatures, keys and vote times', () => {
+    const base = emptyGroupSlot('Sam')
+    expect(validateGroupSlot({ ...base, posts: [{ ...topic, sig: 'short' }] }, NOW)).toBe(false)
+    expect(validateGroupSlot({ ...base, keys: { [A]: 'short' } }, NOW)).toBe(false)
+    expect(validateGroupSlot({ ...base, keys: { nope: 'k'.repeat(87) } }, NOW)).toBe(false)
+    expect(validateGroupSlot({ ...base, vt: NOW + 60 * 60 * 1000 }, NOW)).toBe(false)
+    expect(validateGroupSlot({ ...base, vsig: 'x' }, NOW)).toBe(false)
+    expect(
+      validateGroupSlot({ v: 1, name: 'Sam', admitted: [], votes: {}, posts: [], keys: {} }, NOW),
+    ).toBe(false)
+  })
+
+  it('carried posts must be signed topics or comments', async () => {
+    const { validCarriedPost } = await import('../src/forum.js')
+    expect(validCarriedPost({ ...topic, sig: 's'.repeat(86) }, NOW)).toBe(true)
+    expect(validCarriedPost(topic, NOW)).toBe(false)
+    expect(validCarriedPost({ ...topic, kind: 'poll', body: {}, sig: 's'.repeat(86) }, NOW)).toBe(
+      false,
+    )
+  })
+})

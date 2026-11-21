@@ -25,6 +25,7 @@ import {
 } from './config.js'
 import { randomBase64url } from './crypto.js'
 import { USER_ID_RE } from './pairing.js'
+import { POST_KEY_RE, SIG_RE } from './signing.js'
 
 const ID_RE = /^[A-Za-z0-9_-]{12}$/
 const KIND_RE = /^[a-z0-9-]{1,16}$/
@@ -90,8 +91,16 @@ function validBody(post) {
   return body !== undefined && jsonBytes(body) <= MAX_UNKNOWN_BODY
 }
 
+// v1 posts: { id, kind, ts, body }. v2 posts add the author's signature `sig` (spec v4 D2).
 function validPost(post, now) {
-  if (!isPlainObject(post) || !hasExactly(post, ['id', 'kind', 'ts', 'body'])) return false
+  if (!isPlainObject(post)) return false
+  const signed = Object.hasOwn(post, 'sig')
+  if (
+    !hasExactly(post, signed ? ['id', 'kind', 'ts', 'body', 'sig'] : ['id', 'kind', 'ts', 'body'])
+  ) {
+    return false
+  }
+  if (signed && (typeof post.sig !== 'string' || !SIG_RE.test(post.sig))) return false
   if (typeof post.id !== 'string' || !ID_RE.test(post.id)) return false
   if (typeof post.kind !== 'string' || !KIND_RE.test(post.kind)) return false
   if (!Number.isSafeInteger(post.ts)) return false
@@ -99,11 +108,33 @@ function validPost(post, now) {
   return validBody(post)
 }
 
+// A carried post (arrives without its author's slot): known kinds only, signed.
+export const validCarriedPost = (post, now) =>
+  ['topic', 'comment'].includes(post?.kind) && typeof post?.sig === 'string' && validPost(post, now)
+
+const V1_KEYS = ['v', 'name', 'admitted', 'votes', 'posts']
+const V2_KEYS = [...V1_KEYS, 'keys', 'vt', 'vsig']
+
+// keys: { userId: postKey } for members this person knows (spec v4 D2).
+const validKeys = (keys) =>
+  isPlainObject(keys) &&
+  Object.keys(keys).length <= MAX_MEMBERS &&
+  Object.entries(keys).every(
+    ([id, pub]) => USER_ID_RE.test(id) && typeof pub === 'string' && POST_KEY_RE.test(pub),
+  )
+
 export function validateGroupSlot(value, now) {
-  if (!isPlainObject(value) || !hasExactly(value, ['v', 'name', 'admitted', 'votes', 'posts'])) {
+  if (!isPlainObject(value)) return false
+  if (value.v === 2) {
+    if (!hasExactly(value, V2_KEYS) || !validKeys(value.keys)) return false
+    if (!Number.isSafeInteger(value.vt) || value.vt < 0 || value.vt > now + MAX_FUTURE_MS)
+      return false
+    if (typeof value.vsig !== 'string' || !(value.vsig === '' || SIG_RE.test(value.vsig)))
+      return false
+  } else if (value.v !== 1 || !hasExactly(value, V1_KEYS)) {
     return false
   }
-  if (value.v !== 1 || typeof value.name !== 'string') return false
+  if (typeof value.name !== 'string') return false
   if (!textOk(value.name.trim(), 1, MAX_NAME)) return false
   const { admitted, votes, posts } = value
   if (!Array.isArray(admitted) || admitted.length > MAX_MEMBERS) return false
@@ -125,7 +156,16 @@ export function validateGroupSlot(value, now) {
 
 // ---- Building our own slot -----------------------------------------------------------------
 
-export const emptyGroupSlot = (name) => ({ v: 1, name, admitted: [], votes: {}, posts: [] })
+export const emptyGroupSlot = (name) => ({
+  v: 2,
+  name,
+  admitted: [],
+  keys: {},
+  votes: {},
+  vt: 0,
+  vsig: '',
+  posts: [],
+})
 
 // Keep posts within retention, the newest MAX_POSTS, and the whole slot under budget
 // (oldest go first). Votes: at most MAX_VOTES, only for topics still visible to us.

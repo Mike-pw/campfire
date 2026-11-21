@@ -1,6 +1,6 @@
 // The ONLY module that imports Trystero. Everything else uses the small interface below,
 // so the networking library stays swappable.
-import { getRelaySockets, joinRoom } from 'trystero'
+import { getRelaySockets, joinRoom, scale } from 'trystero'
 import { APP_ID, MAX_MEMBERS, MAX_SLOT_BYTES, RELAYS, TURN_CONFIG } from './config.js'
 import { randomBase64url } from './crypto.js'
 import { prune, validate } from './feed.js'
@@ -42,9 +42,12 @@ export async function ensureTurn() {
 // through TURN (proves the relay works; also hides your IP from the other device).
 const relayOnly = () => read('campfire.debug.relayOnly') === '1'
 
-function roomConfig(password, relays = RELAYS, maxUsers = 2) {
+function roomConfig(password, relays = RELAYS, maxUsers = 2, relayThroughPeers = false) {
   // maxUsers 2 for pairing and 1:1 chats; groups and ceremonies allow up to MAX_MEMBERS.
   const config = { appId: APP_ID, password, maxUsers, relayConfig: { urls: relays } }
+  // Groups: members who can't connect directly reach each other through members who can
+  // (Trystero scale(): multi-hop, still signed + encrypted end to end). Spec v4 D1.
+  if (relayThroughPeers) config.use = [scale()]
   if (turn.servers.length) config.turnConfig = turn.servers
   if (relayOnly()) config.rtcConfig = { iceTransportPolicy: 'relay' }
   return config
@@ -105,13 +108,20 @@ export function loadIdentity() {
 // secret is ignored and counted (net panel "unexpected peers seen"). Group rooms: slots are
 // shape-checked here; main.js only shows posts from members (membership can grow while a slot
 // is already here, so the member filter can't be a one-time gate).
-export function joinChannel(channel, { onPresence, onFeed }) {
+export function joinChannel(channel, { onPresence, onFeed, onCarryHave, onCarryGive }) {
   if (rooms.has(channel.id)) return
   const isGroup = channel.type === 'group'
   const room = joinRoom(
-    roomConfig(channel.password, RELAYS, isGroup ? MAX_MEMBERS : 2),
+    roomConfig(channel.password, RELAYS, isGroup ? MAX_MEMBERS : 2, isGroup),
     channel.roomId,
   )
+  // Carrying copies (spec v4 D2): inventories and missing posts, member to member.
+  let carry = null
+  if (isGroup) {
+    carry = { have: room.makeAction('carry:have'), give: room.makeAction('carry:give') }
+    carry.have.onMessage((data, { userId }) => onCarryHave?.(userId, data))
+    carry.give.onMessage((data, { userId }) => onCarryGive?.(userId, data))
+  }
   // One signed slot per person in this room. Initial value null = "nothing written yet": it is
   // never broadcast, so a fresh start can't overwrite anything. We only write on a real send.
   // Trystero 0.27 drops a user's slot when they go offline, and never hands your own old slot
@@ -131,11 +141,11 @@ export function joinChannel(channel, { onPresence, onFeed }) {
     },
     { replay: true },
   )
-  rooms.set(channel.id, { room, channel, feed })
+  rooms.set(channel.id, { room, channel, feed, carry })
   room.onUserJoin(({ userId }) => {
     if (isGroup) {
       if (!channel.members.includes(userId)) unexpectedPeers++ // may be a brand-new member
-      return onPresence(true)
+      return onPresence(true, userId)
     }
     if (userId !== channel.peerUserId) {
       unexpectedPeers++
@@ -179,11 +189,19 @@ export async function seedOwnSlot(channelId, name, posts, keepMs) {
   }))
 }
 
-// Group slots: build the next version of our own slot from the current one.
-export async function updateOwnSlot(channelId, fn) {
+// Send a carry message ('have' | 'give') to one member in a group room.
+export async function sendCarry(channelId, kind, userId, data) {
+  const entry = rooms.get(channelId)
+  const target = entry?.room.getUsers()[userId]?.peerIds
+  if (!entry?.carry || !target?.length) return
+  await entry.carry[kind].send(data, { target })
+}
+
+// Group slots: replace our own slot (callers build + sign it first).
+export async function setOwnSlot(channelId, value) {
   const entry = rooms.get(channelId)
   if (!entry) throw new Error('Not connected')
-  await entry.feed.set((prev) => fn(prev))
+  await entry.feed.set(value)
 }
 
 export const ownSlot = (channelId) => rooms.get(channelId)?.feed.get() ?? null

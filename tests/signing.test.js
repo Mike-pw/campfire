@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest'
+import { newPostKey, postBytes, sign, verify, votesBytes } from '../src/signing.js'
+
+const G = 'abcdefghijklmnop'
+const A = 'A'.repeat(22)
+const B = 'B'.repeat(22)
+const topic = {
+  id: 'post00000001',
+  kind: 'topic',
+  ts: 1_800_000_000_000,
+  body: { title: 'Hike', text: '9am' },
+}
+
+describe('post signatures', () => {
+  it('a signed post verifies with the author key', async () => {
+    const k = await newPostKey()
+    const sig = await sign(k.privateKey, postBytes(G, A, topic))
+    expect(await verify(k.pub, postBytes(G, A, topic), sig)).toBe(true)
+  })
+
+  it('the private key never leaves the browser', async () => {
+    const k = await newPostKey()
+    expect(k.privateKey.extractable).toBe(false)
+    expect(k.pub).toMatch(/^[A-Za-z0-9_-]{87}$/)
+  })
+
+  it('any change breaks it: text, author, group, time, or another key', async () => {
+    const k = await newPostKey()
+    const other = await newPostKey()
+    const sig = await sign(k.privateKey, postBytes(G, A, topic))
+    const edited = { ...topic, body: { ...topic.body, text: '10am' } }
+    expect(await verify(k.pub, postBytes(G, A, edited), sig)).toBe(false)
+    expect(await verify(k.pub, postBytes(G, B, topic), sig)).toBe(false)
+    expect(await verify(k.pub, postBytes('zzzzzzzzzzzzzzzz', A, topic), sig)).toBe(false)
+    expect(await verify(k.pub, postBytes(G, A, { ...topic, ts: topic.ts + 1 }), sig)).toBe(false)
+    expect(await verify(other.pub, postBytes(G, A, topic), sig)).toBe(false)
+  })
+
+  it('body field order does not matter; unknown kinds cannot be signed', () => {
+    const reordered = { ...topic, body: { text: '9am', title: 'Hike' } }
+    expect(postBytes(G, A, reordered)).toEqual(postBytes(G, A, topic))
+    expect(() => postBytes(G, A, { ...topic, kind: 'poll' })).toThrow()
+  })
+
+  it('votes signature covers every vote and the time, in any key order', async () => {
+    const k = await newPostKey()
+    const votes = { [`${A}:aaaaaaaaaaaa`]: 1, [`${B}:bbbbbbbbbbbb`]: -1 }
+    const sig = await sign(k.privateKey, votesBytes(G, A, 5, votes))
+    const reordered = { [`${B}:bbbbbbbbbbbb`]: -1, [`${A}:aaaaaaaaaaaa`]: 1 }
+    expect(await verify(k.pub, votesBytes(G, A, 5, reordered), sig)).toBe(true)
+    expect(await verify(k.pub, votesBytes(G, A, 6, votes), sig)).toBe(false)
+    expect(
+      await verify(k.pub, votesBytes(G, A, 5, { ...votes, [`${B}:bbbbbbbbbbbb`]: 1 }), sig),
+    ).toBe(false)
+  })
+
+  it('rejects garbage keys and signatures without throwing', async () => {
+    expect(await verify('nope', new Uint8Array(1), 'x')).toBe(false)
+  })
+})
