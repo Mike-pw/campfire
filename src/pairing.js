@@ -9,7 +9,7 @@ export const SECRET_RE = /^[A-Za-z0-9_-]{43}$/
 // pair = add a friend; join = a group ceremony. Same shape: who is showing it + a one-time secret.
 // Optional living-QR frame (spec v4 D4): `.counter.tag`.
 const CODE_RE =
-  /^(pair|join)=([0-9A-Za-z]{22})\.([A-Za-z0-9_-]{43})(?:\.(\d{1,12})\.([A-Za-z0-9_-]{16}))?$/
+  /^(pair|join|vault)=([0-9A-Za-z]{22})\.([A-Za-z0-9_-]{43})(?:\.(\d{1,12})\.([A-Za-z0-9_-]{16}))?$/
 
 const invalid = () => new Error('Invalid pairing code') // never includes the input
 
@@ -31,6 +31,11 @@ export function pairLink(origin, userId, pairSecret, frame = null) {
 
 export function joinLink(origin, userId, code, frame = null) {
   return `${origin}/#join=${userId}.${code}${withFrame(frame)}`
+}
+
+// Opening a vault together: the opener's living code (session secret + frame).
+export function vaultLink(origin, userId, sessionSecret, frame = null) {
+  return `${origin}/#vault=${userId}.${sessionSecret}${withFrame(frame)}`
 }
 
 // ---- Living QR (spec v4 D4) ----------------------------------------------------------------
@@ -70,7 +75,7 @@ export function parsePairCode(input) {
 // Reads a pairing code from the URL fragment and strips it from the address bar and history
 // immediately, so it can't be shared, bookmarked or synced by accident.
 export function takePairFragment(loc = location, hist = history) {
-  if (!/^#(pair|join)=/.test(loc.hash)) return null
+  if (!/^#(pair|join|vault)=/.test(loc.hash)) return null
   const code = loc.hash
   hist.replaceState(null, '', loc.pathname)
   return code

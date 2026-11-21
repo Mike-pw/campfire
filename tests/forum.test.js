@@ -281,3 +281,34 @@ describe('close circle', () => {
     expect(closeCircleMembers(A, new Map([[X, [A, X]]]))).toEqual([A])
   })
 })
+
+describe('vault records', () => {
+  it('vaultdef and vaultnote validate; malformed ones do not', () => {
+    const iv = 'a'.repeat(16)
+    const def = {
+      id: 'vdef00000001',
+      kind: 'vaultdef',
+      ts: NOW,
+      body: { vault: 'vault0000001', holders: [A, B], iv, ct: 'c'.repeat(40) },
+    }
+    const note = {
+      id: 'note00000001',
+      kind: 'vaultnote',
+      ts: NOW,
+      body: { vault: 'vault0000001', iv, ct: 'c'.repeat(100) },
+    }
+    expect(validateGroupSlot(slot({ posts: [def, note] }), NOW)).toBe(true)
+    expect(
+      validateGroupSlot(slot({ posts: [{ ...def, body: { ...def.body, holders: [] } }] }), NOW),
+    ).toBe(false)
+    expect(
+      validateGroupSlot(slot({ posts: [{ ...note, body: { ...note.body, iv: 'short' } }] }), NOW),
+    ).toBe(false)
+    expect(
+      validateGroupSlot(
+        slot({ posts: [{ ...note, body: { ...note.body, ct: 'x'.repeat(4000) } }] }),
+        NOW,
+      ),
+    ).toBe(false)
+  })
+})

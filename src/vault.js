@@ -95,7 +95,7 @@ export async function openVault() {
     }
     // Ask the browser not to evict our data under storage pressure (silent in Chrome).
     navigator.storage?.persist?.().catch(() => {})
-    return { ...makeVault(db, key), postKey }
+    return { ...makeVault(db, key), ...makeShareStore(db, key), postKey }
   } catch {
     return null
   }
@@ -164,6 +164,33 @@ function makeVault(db, key) {
       const { tx, posts: os } = store('readwrite')
       os.clear()
       await finished(tx)
+    },
+  }
+}
+
+// This device's pieces of group vault keys (one per vault it holds a piece of). Encrypted with
+// the device key like messages, kept apart from them: never pruned by retention, never part of
+// anything shared. Removed when the vault's group is removed.
+function makeShareStore(db, key) {
+  const id = (vaultId) => `share:${vaultId}`
+  return {
+    async saveShare(vaultId, share) {
+      const record = await sealPost(key, 'vault-share', {
+        userId: 'local',
+        id: vaultId,
+        kind: 'share',
+        ts: 0,
+        body: share,
+      })
+      await done(db.transaction('keys', 'readwrite').objectStore('keys').put(record, id(vaultId)))
+    },
+    async getShare(vaultId) {
+      const record = await done(db.transaction('keys').objectStore('keys').get(id(vaultId)))
+      if (!record) return null
+      return (await openRecord(key, record)).body
+    },
+    async forgetShare(vaultId) {
+      await done(db.transaction('keys', 'readwrite').objectStore('keys').delete(id(vaultId)))
     },
   }
 }

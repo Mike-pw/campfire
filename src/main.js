@@ -13,6 +13,19 @@ import {
 } from './contacts.js'
 import { inventory, learnKeys, missingFor, validGive, validInventory } from './carry.js'
 import { randomBase64url } from './crypto.js'
+import qrcode from 'qrcode-generator'
+import {
+  combineShares,
+  keyFits,
+  makeCheck,
+  newVaultId,
+  newVaultKey,
+  openNote,
+  openShare,
+  sealNote,
+  sealShare,
+  splitKey,
+} from './safe.js'
 import { absorb, timeline } from './feed.js'
 import {
   closeMembership,
@@ -31,7 +44,7 @@ import {
 } from './forum.js'
 import { getGroup, inviteFor, listGroups, parseWelcome, removeGroup, saveGroup } from './groups.js'
 import { fingerprint } from './fingerprint.js'
-import { parsePairCode, takePairFragment } from './pairing.js'
+import { isFreshFrame, makeFrame, parsePairCode, takePairFragment, vaultLink } from './pairing.js'
 import {
   ensureTurn,
   isOnline,
@@ -67,11 +80,12 @@ import {
   setRetentionDays,
   write,
 } from './store.js'
-import { el } from './ui/dom.js'
+import { el, shortTime } from './ui/dom.js'
 import { renderCeremonyHost, renderCeremonyJoin, renderStartGroup } from './ui/ceremony.js'
 import { renderChat } from './ui/chat.js'
 import { renderFriend } from './ui/friend.js'
 import { renderGroup, renderGroupInfo, renderNewTopic, renderTopic } from './ui/group.js'
+import { renderVault } from './ui/vaultui.js'
 import { USER_ID_RE } from './pairing.js'
 import { renderHome } from './ui/home.js'
 import { renderNetPanel } from './ui/netpanel.js'
@@ -291,8 +305,17 @@ function openCode(raw) {
   } catch {
     return false
   }
+  return routeCode(code)
+}
+
+// A parsed code: friend pairing, group ceremony, or helping open a vault.
+function routeCode(code) {
   if (code.type === 'join') openCeremonyJoin(code)
-  else openJoining(code)
+  else if (code.type === 'vault') {
+    const group = listGroups().find((g) => vaultOf(g.id)?.holders.includes(code.inviterId))
+    if (group) helpOpenScreen(code, group.id)
+    else goHome()
+  } else openJoining(code)
   return true
 }
 
@@ -573,7 +596,7 @@ function goHome() {
       onScan: () =>
         show((r) =>
           renderScan(r, {
-            onCode: (code) => (code.type === 'join' ? openCeremonyJoin(code) : openJoining(code)),
+            onCode: routeCode,
             onBack: goHome,
           }),
         ),
@@ -765,6 +788,8 @@ async function connectGroup(group) {
     onFeed: (userId, slot) => groupFeed(group.id, userId, slot),
     onCarryHave: (userId, inv) => answerInventory(group.id, userId, inv),
     onCarryGive: (userId, give) => receiveCarried(group.id, userId, give).catch(() => {}),
+    onVaultShare: (userId, data) => receiveVaultShare(group.id, userId, data).catch(() => {}),
+    onVaultGive: (userId, data) => receiveVaultGive(group.id, userId, data).catch(() => {}),
   }
   channel.reseed = () => seedGroupSlot(group.id)
   app.channels.set(channel.id, channel)
@@ -940,6 +965,276 @@ function checkEnded(gid) {
     votes: {},
     posts: slot.posts.filter((p) => ENDED_KINDS.includes(p.kind)),
   })).catch(() => {})
+}
+
+// ---- The campfire vault -----------------------------------------------------------------------
+
+// The group's vault, if any: the earliest valid definition from a member.
+function vaultOf(gid) {
+  const group = getGroup(gid)
+  if (!group) return null
+  let def = null
+  for (const p of seenFor(gchan(gid)).values()) {
+    if (p.kind !== 'vaultdef' || !group.members.includes(p.userId)) continue
+    if (!def || p.ts < def.ts || (p.ts === def.ts && p.id < def.id)) def = p
+  }
+  return def
+    ? { vaultId: def.body.vault, holders: def.body.holders, check: def.body, by: def.userId }
+    : null
+}
+
+// Pieces received at creation, kept until saved (if this browser can't store).
+const memoryShares = new Map()
+const getShare = async (vaultId) =>
+  memoryShares.get(vaultId) ?? (await app.vault?.getShare(vaultId).catch(() => null)) ?? null
+
+async function createVault(gid) {
+  const group = getGroup(gid)
+  if (!group || vaultOf(gid)) return
+  const online = new Set(onlineMembers(gchan(gid)))
+  const others = group.members.filter((id) => id !== app.me.userId)
+  if (others.some((id) => !online.has(id))) throw new Error('Not everyone is here')
+  const holders = [app.me.userId, ...others]
+  const key = newVaultKey()
+  const vaultId = newVaultId()
+  const shares = splitKey(key, holders.length)
+  // Each piece goes privately to its holder (pairwise-encrypted, never to the whole group).
+  for (let i = 1; i < holders.length; i++) {
+    await sendCarry(gchan(gid), 'vshare', holders[i], { vault: vaultId, share: shares[i] })
+  }
+  memoryShares.set(vaultId, shares[0])
+  await app.vault?.saveShare(vaultId, shares[0]).catch(() => {})
+  const check = await makeCheck(key, vaultId)
+  key.fill(0) // the whole key is never kept anywhere
+  await postToGroup(gid, {
+    id: randomBase64url(9),
+    kind: 'vaultdef',
+    ts: Date.now(),
+    body: { vault: vaultId, holders, iv: check.iv, ct: check.ct },
+  })
+}
+
+// A piece arriving at creation time, from a member of the group.
+async function receiveVaultShare(gid, fromUserId, data) {
+  const group = getGroup(gid)
+  if (!group?.members.includes(fromUserId)) return
+  if (typeof data?.vault !== 'string' || !/^[A-Za-z0-9_-]{12}$/.test(data.vault)) return
+  if (typeof data?.share !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(data.share)) return
+  if (memoryShares.has(data.vault)) return
+  memoryShares.set(data.vault, data.share)
+  await app.vault?.saveShare(data.vault, data.share).catch(() => {})
+  app.refresh()
+}
+
+// Opening together. Only in memory, only while the vault screen is open.
+let opening = null // { gid, vaultId, holders, session, got: Map, key, shownFrame, img }
+
+async function startOpening(gid) {
+  const vault = vaultOf(gid)
+  const mine = vault && (await getShare(vault.vaultId))
+  if (!mine) return
+  opening = {
+    gid,
+    vaultId: vault.vaultId,
+    holders: vault.holders,
+    check: vault.check,
+    session: randomBase64url(32),
+    got: new Map([[app.me.userId, mine]]),
+    key: null,
+    shownFrame: -1,
+    img: el('img', { class: 'qr', alt: 'Vault opening code (changes every few seconds)' }),
+  }
+  await drawOpeningFrame()
+  await tryOpen()
+}
+
+async function drawOpeningFrame() {
+  if (!opening || opening.key) return
+  const frame = await makeFrame(opening.session)
+  if (frame.c === opening.shownFrame) return
+  opening.shownFrame = frame.c
+  const qr = qrcode(0, 'M')
+  qr.addData(vaultLink(location.origin, app.me.userId, opening.session, frame))
+  qr.make()
+  opening.img.src = qr.createDataURL(6, 2)
+}
+
+// Another holder scanned my code and sent their piece.
+async function receiveVaultGive(gid, fromUserId, data) {
+  if (!opening || opening.gid !== gid || opening.key) return
+  if (!opening.holders.includes(fromUserId) || data?.vault !== opening.vaultId) return
+  if (!(await isFreshFrame(opening.session, { c: data.c, t: data.t }))) return
+  try {
+    const share = await openShare(
+      opening.session,
+      { vaultId: opening.vaultId, opener: app.me.userId, giver: fromUserId },
+      { iv: data.iv, ct: data.ct },
+    )
+    if (!/^[A-Za-z0-9_-]{43}$/.test(share)) return
+    opening.got.set(fromUserId, share)
+  } catch {
+    return
+  }
+  await tryOpen()
+  app.refresh()
+}
+
+async function tryOpen() {
+  if (!opening || opening.holders.some((h) => !opening.got.has(h))) return
+  const key = combineShares(opening.holders.map((h) => opening.got.get(h)))
+  if (!(await keyFits(key, opening.vaultId, opening.check))) {
+    opening.failed = true
+    return
+  }
+  opening.key = key
+  opening.got.clear()
+}
+
+function lockVault() {
+  opening?.key?.fill(0)
+  opening = null
+}
+
+// I scanned someone's vault code: send my piece of every vault I share with them.
+async function helpOpen(code) {
+  let sent = 0
+  for (const group of listGroups()) {
+    const vault = vaultOf(group.id)
+    if (!vault?.holders.includes(code.inviterId) || !vault.holders.includes(app.me.userId)) continue
+    const share = await getShare(vault.vaultId)
+    if (!share || !code.frame) continue
+    const sealed = await sealShare(code.pairSecret, {
+      vaultId: vault.vaultId,
+      opener: code.inviterId,
+      giver: app.me.userId,
+      share,
+    })
+    await sendCarry(gchan(group.id), 'vgive', code.inviterId, {
+      vault: vault.vaultId,
+      ...sealed,
+      c: code.frame.c,
+      t: code.frame.t,
+    })
+    sent++
+  }
+  return sent
+}
+
+async function vaultState(gid) {
+  const group = getGroup(gid)
+  const vault = vaultOf(gid)
+  const nameOf = nameIn(group)
+  if (!vault) {
+    const online = new Set(onlineMembers(gchan(gid)))
+    const missing = group.members.filter((id) => id !== app.me.userId && !online.has(id))
+    return {
+      kind: 'none',
+      canCreate: missing.length === 0 && group.members.length >= 1,
+      missing: missing.map(nameOf),
+      memberCount: group.members.length,
+    }
+  }
+  if (!vault.holders.includes(app.me.userId)) {
+    return { kind: 'notHolder', holderCount: vault.holders.length }
+  }
+  if (opening?.gid === gid && opening.key) {
+    const notes = []
+    for (const p of seenFor(gchan(gid)).values()) {
+      if (p.kind !== 'vaultnote' || p.body.vault !== vault.vaultId) continue
+      if (!vault.holders.includes(p.userId)) continue
+      try {
+        notes.push({
+          ts: p.ts,
+          who: nameOf(p.userId),
+          when: shortTime(p.ts),
+          text: await openNote(opening.key, vault.vaultId, p.body),
+        })
+      } catch {
+        // not readable with this key: skip
+      }
+    }
+    notes.sort((a, b) => a.ts - b.ts)
+    return { kind: 'open', notes }
+  }
+  if (opening?.gid === gid && opening.failed) {
+    lockVault()
+    return {
+      kind: 'message',
+      text: 'The pieces didn’t fit together. Try opening again, all together.',
+    }
+  }
+  if (opening?.gid === gid) {
+    return {
+      kind: 'opening',
+      img: opening.img,
+      waitingFor: vault.holders.filter((h) => !opening.got.has(h)).map(nameOf),
+    }
+  }
+  return { kind: 'locked', holders: vault.holders.map(nameOf) }
+}
+
+function openVaultScreen(gid) {
+  const group = getGroup(gid)
+  if (!group) return goHome()
+  let state = { kind: 'message', text: 'Loading…' }
+  let ticker = null
+  show((root) => {
+    const refresh = renderVault(root, {
+      groupName: group.name,
+      getState: () => state,
+      onCreate: () => createVault(gid).then(update, () => update()),
+      onOpenTogether: () => startOpening(gid).then(update),
+      onHelpOpen: () =>
+        show((r) =>
+          renderScan(r, {
+            onCode: (code) => (code.type === 'vault' ? helpOpenScreen(code, gid) : routeCode(code)),
+            onBack: () => openVaultScreen(gid),
+          }),
+        ),
+      onAddNote: async (text) => {
+        const vault = vaultOf(gid)
+        if (!opening?.key || !vault) throw new Error('Locked')
+        const sealed = await sealNote(opening.key, vault.vaultId, text)
+        await postToGroup(gid, {
+          id: randomBase64url(9),
+          kind: 'vaultnote',
+          ts: Date.now(),
+          body: { vault: vault.vaultId, ...sealed },
+        })
+        update()
+      },
+      onLock: () => (lockVault(), update()),
+      onBack: () => openGroup(gid),
+    })
+    const update = async () => {
+      state = await vaultState(gid)
+      refresh()
+    }
+    app.refresh = update
+    ticker = setInterval(() => drawOpeningFrame().then(update), 1000)
+    update()
+    // Leaving the screen locks the vault.
+    return () => {
+      clearInterval(ticker)
+      lockVault()
+    }
+  })
+}
+
+async function helpOpenScreen(code, gid) {
+  const sent = await helpOpen(code).catch(() => 0)
+  show((root) =>
+    renderVault(root, {
+      groupName: getGroup(gid)?.name ?? '',
+      getState: () => ({
+        kind: 'message',
+        text: sent
+          ? 'Your key piece is on its way. The vault opens on their screen once everyone’s piece is in.'
+          : 'You don’t hold a piece of a vault with this person, or the code was too old. Scan again.',
+      }),
+      onBack: () => openVaultScreen(gid),
+    }),
+  )
 }
 
 // Ended circles disappear completely after a week.
@@ -1166,7 +1461,6 @@ function openGroup(gid) {
         return {
           type: g?.type ?? 'open',
           sealed: Boolean(circleOf(gid).sealed),
-          close: group.type === 'close',
           endedAt: g?.endedAt ?? null,
           endedBy: g?.endedBy ? nameIn(g)(g.endedBy) : null,
           isCreator: g?.createdBy === app.me.userId,
@@ -1245,6 +1539,8 @@ async function openGroupInfo(gid, note = '') {
       members,
       note,
       sealed: Boolean(circleOf(gid).sealed),
+      close: group.type === 'close',
+      onVault: () => openVaultScreen(gid),
       onInvite: () => openCeremonyHost(gid),
       friends: listContacts()
         .filter((c) => !group.members.includes(c.userId))
@@ -1277,6 +1573,11 @@ async function leaveGroup(gid) {
 
 async function removeLocally(gid) {
   const channelId = gchan(gid)
+  const vault = vaultOf(gid)
+  if (vault) {
+    memoryShares.delete(vault.vaultId)
+    app.vault?.forgetShare(vault.vaultId).catch(() => {})
+  }
   dismissInvite(gid)
   removeGroup(gid)
   app.channels.delete(channelId)
