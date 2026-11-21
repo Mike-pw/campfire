@@ -296,3 +296,38 @@ export function circleState(seen, group) {
   }
   return { sealed, ended }
 }
+
+// Close circle: membership must come out the same on every phone. Start from the creator and
+// add people in a fixed order (the order the creator lists them, then the rest sorted), each
+// only if they and every member so far have met (both "met" lists include each other).
+// `met`: Map userId -> list of people that person's app says it's paired with (remembered
+// from their slots, so a member being offline doesn't change the answer).
+export function closeCircleMembers(createdBy, met) {
+  const members = [createdBy]
+  const knows = (a, b) => (met.get(a) ?? []).includes(b)
+  const creatorOrder = met.get(createdBy) ?? []
+  const everyone = new Set(creatorOrder)
+  for (const list of met.values()) for (const id of list) everyone.add(id)
+  const rest = [...everyone].filter((id) => !creatorOrder.includes(id)).sort()
+  const order = [...creatorOrder, ...rest].filter((id) => id !== createdBy)
+  let grew = true
+  while (grew && members.length < MAX_MEMBERS) {
+    grew = false
+    for (const c of order) {
+      if (members.includes(c)) continue
+      if (members.every((m) => knows(m, c) && knows(c, m))) {
+        members.push(c)
+        grew = true
+        break
+      }
+    }
+  }
+  return members
+}
+
+// Who still has to meet a candidate (for "waiting" messages).
+export function notYetMet(candidate, members, met) {
+  return members.filter(
+    (m) => !(met.get(m) ?? []).includes(candidate) || !(met.get(candidate) ?? []).includes(m),
+  )
+}

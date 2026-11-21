@@ -4,6 +4,7 @@ import { directChannel, groupChannel, groupKeys } from './channels.js'
 import { CANONICAL_ORIGIN, isRealApp, MAX_MEMBERS } from './config.js'
 import {
   getContact,
+  isBlocked,
   listBlocked,
   listContacts,
   removeContact,
@@ -22,6 +23,8 @@ import {
   makeTopic,
   SIGNED_KINDS,
   circleState,
+  closeCircleMembers,
+  notYetMet,
   TOPIC_KEY_RE,
   topicList,
   validCarriedPost,
@@ -69,6 +72,7 @@ import { renderCeremonyHost, renderCeremonyJoin, renderStartGroup } from './ui/c
 import { renderChat } from './ui/chat.js'
 import { renderFriend } from './ui/friend.js'
 import { renderGroup, renderGroupInfo, renderNewTopic, renderTopic } from './ui/group.js'
+import { USER_ID_RE } from './pairing.js'
 import { renderHome } from './ui/home.js'
 import { renderNetPanel } from './ui/netpanel.js'
 import { renderInvite, renderJoining } from './ui/pair.js'
@@ -402,6 +406,13 @@ async function inviteToGroup(gid, contact) {
     { id: randomBase64url(9), kind: 'invite', ts: Date.now(), body },
     getRetentionMs(),
   )
+  // Close circle: they join only once everyone has met them — keep them pending; my slot
+  // lists them as "met" (they're my contact), the others' apps confirm on their own.
+  if (group.type === 'close') {
+    const pending = [...new Set([...(group.pending ?? []), contact.userId])]
+    const saved = saveGroup({ ...group, pending })
+    return syncMembers(gid, saved)
+  }
   // Vouch: list them as a member, so everyone else in the group recognises them.
   const saved = saveGroup({
     ...group,
@@ -415,7 +426,12 @@ async function joinInvite(gid) {
   const invite = app.invites.get(gid)
   app.invites.delete(gid)
   if (!invite || getGroup(gid)) return openGroup(gid)
-  const group = saveGroup(invite.group)
+  // Close circle: I'm not a member until everyone has met me.
+  const incoming =
+    invite.group.type === 'close'
+      ? { ...invite.group, members: invite.group.members.filter((id) => id !== app.me.userId) }
+      : invite.group
+  const group = saveGroup(incoming)
   await connectGroup(group)
   openGroup(group.id)
 }
@@ -666,7 +682,60 @@ function openJoining(code) {
 
 async function paired(contact) {
   await connect(contact)
+  // A new 1:1 pairing may complete a close circle: let my circles say I've met them now.
+  for (const g of listGroups()) if (g.type === 'close') writeGroupSlot(g.id).catch(() => {})
   goHome()
+}
+
+// ---- Close circles -------------------------------------------------------------------------
+
+// Close circle evidence: each person's "who I've met" list — remembered from their slots (so
+// an offline member doesn't change the answer), live slots on top, and my own list as of now.
+function metEvidence(gid) {
+  const group = getGroup(gid)
+  const st = gstate(gid)
+  const met = new Map(
+    Object.entries(group.met ?? {}).filter(
+      ([id, list]) => USER_ID_RE.test(id) && Array.isArray(list) && list.length <= MAX_MEMBERS + 1,
+    ),
+  )
+  for (const [id, s] of st.slots) if (Array.isArray(s.admitted)) met.set(id, s.admitted)
+  met.set(app.me.userId, metInCircle(gid))
+  return met
+}
+
+// Who my slot says I've met in a close circle: everyone involved that I'm paired with 1:1.
+function metInCircle(gid) {
+  const group = getGroup(gid)
+  const st = gstate(gid)
+  const involved = new Set([group.createdBy, ...group.members, ...(group.pending ?? [])])
+  for (const s of st.slots.values()) for (const id of s.admitted ?? []) involved.add(id)
+  return [...involved].filter((id) => id === app.me.userId || (getContact(id) && !isBlocked(id)))
+}
+
+// For the group screen: am I still waiting to join, and who else is waiting (and for whom).
+function closeCircleInfo(gid) {
+  const group = getGroup(gid)
+  const st = gstate(gid)
+  const met = metEvidence(gid)
+  const nameOf = (id) =>
+    id === app.me.userId
+      ? 'you'
+      : (getContact(id)?.name ?? group.names[id] ?? st.slots.get(id)?.name ?? 'someone')
+  const members = group.members
+  const candidates = new Set(group.pending ?? [])
+  for (const list of met.values()) for (const id of list) candidates.add(id)
+  candidates.add(app.me.userId)
+  const waiting = [...candidates]
+    .filter((c) => !members.includes(c))
+    .map((c) => ({
+      id: c,
+      me: c === app.me.userId,
+      name: nameOf(c),
+      opened: met.has(c), // their app has joined the circle's room at least once
+      needs: notYetMet(c, members, met).map(nameOf),
+    }))
+  return { meWaiting: !members.includes(app.me.userId), waiting }
 }
 
 // ---- Groups (spec v3 D4) -------------------------------------------------------------------
@@ -720,7 +789,7 @@ function writeGroupSlot(gid, change = (slot) => slot) {
       change({
         ...base,
         name: getName(),
-        admitted: group.members,
+        admitted: group.type === 'close' ? metInCircle(gid) : group.members,
         keys: { ...group.keys, [me]: app.postKey.pub },
       }),
       Date.now(),
@@ -779,7 +848,10 @@ function groupFeed(gid, userId, slot) {
     if (fresh.length) app.vault?.save(gchan(gid), fresh).catch(() => {})
     return app.refresh()
   }
-  let members = closeMembership(group.members, st.slots)
+  let members =
+    group.type === 'close'
+      ? closeCircleMembers(group.createdBy, metEvidence(gid))
+      : closeMembership(group.members, st.slots)
   // Sealed circle: once sealed, exactly the sealed members — nobody else, ever.
   const circle = circleState(seenFor(gchan(gid)), group)
   if (circle.sealed) members = circle.sealed
@@ -794,8 +866,13 @@ function groupFeed(gid, userId, slot) {
   const changed =
     JSON.stringify(names) !== JSON.stringify(group.names) ||
     JSON.stringify(keys) !== JSON.stringify(group.keys ?? {})
-  if (grew || changed) {
-    group = saveGroup({ ...group, members, names, keys })
+  const met = group.type === 'close' ? Object.fromEntries(metEvidence(gid)) : group.met
+  const metChanged = JSON.stringify(met ?? {}) !== JSON.stringify(group.met ?? {})
+  const membersChanged =
+    members.length !== group.members.length || members.some((id) => !group.members.includes(id))
+  if (membersChanged || changed || metChanged) {
+    const pending = (group.pending ?? []).filter((id) => !members.includes(id))
+    group = saveGroup({ ...group, members, names, keys, pending, met })
     syncMembers(gid, group)
   }
   const channelId = gchan(gid)
@@ -811,6 +888,12 @@ function groupFeed(gid, userId, slot) {
     setVotes(gid, id, s.votes, s.v === 2 ? { vt: s.vt, vsig: s.vsig } : null)
   }
   checkEnded(gid)
+  // Close circle: someone new appeared that I've met → say so in my slot (auto-confirm).
+  if (group.type === 'close') {
+    const mine = ownSlot(gchan(gid))?.admitted ?? []
+    const met = metInCircle(gid)
+    if (met.some((id) => !mine.includes(id))) writeGroupSlot(gid).catch(() => {})
+  }
   app.refresh()
 }
 
@@ -1083,9 +1166,11 @@ function openGroup(gid) {
         return {
           type: g?.type ?? 'open',
           sealed: Boolean(circleOf(gid).sealed),
+          close: group.type === 'close',
           endedAt: g?.endedAt ?? null,
           endedBy: g?.endedBy ? nameIn(g)(g.endedBy) : null,
           isCreator: g?.createdBy === app.me.userId,
+          close: g?.type === 'close' ? closeCircleInfo(gid) : null,
         }
       },
       onSeal: () => sealCircle(gid).catch(() => {}),

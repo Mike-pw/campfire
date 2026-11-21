@@ -244,3 +244,40 @@ describe('circles (sealed)', () => {
     expect(circleState(seenOf(seal, left), { ...group, type: 'open' }).sealed).toBeNull()
   })
 })
+
+describe('close circle', () => {
+  it('joins only when everyone has met everyone', async () => {
+    const { closeCircleMembers, notYetMet } = await import('../src/forum.js')
+    // A created it and invited B then C. B hasn't met C.
+    const met = new Map([
+      [A, [A, B, C]],
+      [B, [A, B]],
+      [C, [A, C]],
+    ])
+    expect(closeCircleMembers(A, met)).toEqual([A, B])
+    expect(notYetMet(C, [A, B], met)).toEqual([B])
+    // B and C pair: both apps now list each other.
+    met.set(B, [A, B, C])
+    met.set(C, [A, B, C])
+    expect(closeCircleMembers(A, met)).toEqual([A, B, C])
+  })
+
+  it('every phone reaches the same answer, whatever it saw first', async () => {
+    const { closeCircleMembers } = await import('../src/forum.js')
+    const evidence = [
+      [A, [A, B, C]],
+      [B, [A, B]],
+      [C, [A, C]],
+    ]
+    const forward = closeCircleMembers(A, new Map(evidence))
+    const backward = closeCircleMembers(A, new Map([...evidence].reverse()))
+    expect(forward).toEqual(backward)
+    expect(forward).toEqual([A, B]) // the creator invited B first
+  })
+
+  it('the newcomer must have met everyone too; unknown people never get in', async () => {
+    const { closeCircleMembers } = await import('../src/forum.js')
+    expect(closeCircleMembers(A, new Map([[A, [A, B]]]))).toEqual([A]) // B's app hasn't said
+    expect(closeCircleMembers(A, new Map([[X, [A, X]]]))).toEqual([A])
+  })
+})

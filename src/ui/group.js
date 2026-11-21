@@ -109,30 +109,55 @@ export function renderGroup(
       return
     }
     content.replaceChildren(tabs, list)
-    fabBtn.hidden = false
-    banner.replaceChildren(
-      ...(circle.type === 'sealed' && !circle.sealed
-        ? [
-            el(
-              'div',
-              { class: 'card note' },
+    fabBtn.hidden = Boolean(circle.close?.meWaiting)
+    if (circle.close) {
+      const { meWaiting, waiting } = circle.close
+      const me = waiting.find((w) => w.me)
+      const others = waiting.filter((w) => !w.me)
+      banner.replaceChildren(
+        ...(meWaiting
+          ? [
               el('p', {
-                text: circle.isCreator
-                  ? 'When everyone’s in, seal the circle. After that nobody can be added, and if anyone leaves, it ends for everyone.'
-                  : 'This will become a sealed circle once its creator seals it: no one added after that, and if anyone leaves, it ends for everyone.',
+                class: 'card note',
+                text: `You’ll join once everyone here has met you in person.${
+                  me?.needs.length ? ` Still to pair 1:1 with: ${me.needs.join(', ')}.` : ''
+                }`,
               }),
-              circle.isCreator
-                ? el('button', {
-                    class: 'btn btn-small',
-                    type: 'button',
-                    text: `Seal the circle (${getMemberCount()} people)`,
-                    onclick: onSeal,
-                  })
-                : '',
-            ),
-          ]
-        : []),
-    )
+            ]
+          : []),
+        ...others.map((w) =>
+          el('p', {
+            class: 'card note',
+            text: !w.opened
+              ? `${w.name} is invited and hasn’t opened the invite yet.`
+              : `${w.name} is waiting to join${w.needs.length ? `: still needs to pair 1:1 with ${w.needs.join(', ')}` : ''}.`,
+          }),
+        ),
+      )
+    } else
+      banner.replaceChildren(
+        ...(circle.type === 'sealed' && !circle.sealed
+          ? [
+              el(
+                'div',
+                { class: 'card note' },
+                el('p', {
+                  text: circle.isCreator
+                    ? 'When everyone’s in, seal the circle. After that nobody can be added, and if anyone leaves, it ends for everyone.'
+                    : 'This will become a sealed circle once its creator seals it: no one added after that, and if anyone leaves, it ends for everyone.',
+                }),
+                circle.isCreator
+                  ? el('button', {
+                      class: 'btn btn-small',
+                      type: 'button',
+                      text: `Seal the circle (${getMemberCount()} people)`,
+                      onclick: onSeal,
+                    })
+                  : '',
+              ),
+            ]
+          : []),
+      )
     const here = getOnline().length
     const kindLabel =
       circle.type === 'sealed' && circle.sealed
@@ -350,6 +375,7 @@ export function renderGroupInfo(
     members,
     note = '',
     sealed = false,
+    close = false,
     friends = [],
     onInvite,
     onAddFriend,
@@ -406,7 +432,9 @@ export function renderGroupInfo(
         class: 'section-note',
         text: sealed
           ? 'Sealed: just these people, forever. Nobody can be added, and if anyone leaves, the circle ends for everyone.'
-          : 'Words let you check it’s really them. You can add friends you’ve met in person; anyone new joins by scanning your code, together.',
+          : close
+            ? 'Close circle: everyone has met everyone in person. A friend you add joins once they’ve paired 1:1 with every member.'
+            : 'Words let you check it’s really them. You can add friends you’ve met in person; anyone new joins by scanning your code, together.',
       }),
       note ? el('p', { class: 'card note', role: 'status', text: note }) : '',
       el(
@@ -420,7 +448,7 @@ export function renderGroupInfo(
               text: 'Add friends you’ve met',
               onclick: addFriends,
             }),
-        sealed
+        sealed || close
           ? ''
           : el('button', {
               class: 'row-button',
