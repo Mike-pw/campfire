@@ -83,7 +83,7 @@ app short-lived credentials; the long-lived key never leaves Cloudflare.
    `TURN_TOKEN_ID` (the TURN **Key ID**) and `TURN_API_TOKEN` (its **API token**). Use type
    **Secret**, not plain text: `wrangler deploy` removes plain-text dashboard variables on every
    deploy, while secrets persist (and are encrypted). Never put them in code or chat.
-3. Redeploy (or wait for the next push). **Connection details** should say
+3. Redeploy (or wait for the next push). **Settings → Connection details** should say
    `TURN relay fallback: available`.
 
 Without the secrets the app still works, with direct connections only (`not configured`).

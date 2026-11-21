@@ -1,10 +1,8 @@
 import { el } from './dom.js'
 
-// Contacts (home): who you are, your friends with an online dot, and the pairing buttons.
-export function renderHome(
-  root,
-  { name, words, contacts, onAdd, onScan, onChangeName, onNet, onOpen },
-) {
+// Home: your friends (online dot, last message, bold when unread) and the pairing buttons.
+// No fingerprint words here: they live behind ⓘ in each chat and in Settings.
+export function renderHome(root, { contacts, onAdd, onScan, onSettings, onOpen }) {
   const list = contacts.length
     ? el(
         'ul',
@@ -13,9 +11,10 @@ export function renderHome(
           el(
             'li',
             {
-              class: 'contact',
+              class: c.unread ? 'contact unread' : 'contact',
               role: 'button',
               tabindex: '0',
+              'aria-label': c.unread ? `${c.name}, unread` : c.name,
               onclick: () => onOpen(c),
               onkeydown: (e) => (e.key === 'Enter' || e.key === ' ') && onOpen(c),
             },
@@ -24,7 +23,6 @@ export function renderHome(
               'div',
               { class: 'who' },
               el('p', { class: 'name', text: c.name }),
-              el('p', { class: 'muted small', text: c.words }),
               c.preview ? el('p', { class: 'preview small', text: c.preview }) : '',
             ),
             el('span', { class: 'muted small', text: c.online ? 'here' : 'away' }),
@@ -34,14 +32,6 @@ export function renderHome(
     : el('p', { class: 'muted', text: 'No friends yet. Pairing happens in person.' })
 
   root.replaceChildren(
-    el(
-      'section',
-      { class: 'card stack' },
-      el('p', { class: 'muted small', text: 'You' }),
-      el('p', { class: 'name', text: name }),
-      el('p', { class: 'words', text: words }),
-      el('button', { class: 'link', type: 'button', text: 'Change name', onclick: onChangeName }),
-    ),
     list,
     el(
       'div',
@@ -59,6 +49,6 @@ export function renderHome(
         onclick: onScan,
       }),
     ),
-    el('button', { class: 'link', type: 'button', text: 'Connection details', onclick: onNet }),
+    el('button', { class: 'link', type: 'button', text: 'Settings', onclick: onSettings }),
   )
 }

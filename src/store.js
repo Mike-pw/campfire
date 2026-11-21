@@ -42,3 +42,28 @@ export function setName(raw) {
   write(NAME_KEY, name)
   return name
 }
+
+// When you last looked at each conversation (channelId -> post timestamp). Timestamps only,
+// never message text: used to show unread conversations in bold.
+const READ_KEY = 'campfire.read.v1'
+
+export function getReadMarks() {
+  try {
+    const marks = JSON.parse(read(READ_KEY) ?? '{}')
+    return marks && typeof marks === 'object' && !Array.isArray(marks) ? marks : {}
+  } catch {
+    return {}
+  }
+}
+
+export function markRead(channelId, ts) {
+  const marks = getReadMarks()
+  if (!Number.isSafeInteger(ts) || (marks[channelId] ?? 0) >= ts) return
+  write(READ_KEY, JSON.stringify({ ...marks, [channelId]: ts }))
+}
+
+export function forgetReadMark(channelId) {
+  const marks = getReadMarks()
+  delete marks[channelId]
+  write(READ_KEY, JSON.stringify(marks))
+}

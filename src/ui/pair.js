@@ -1,7 +1,7 @@
 import qrcode from 'qrcode-generator'
 import { pairingChannel } from '../channels.js'
 import { isRealApp, MAX_NAME, PAIR_TTL_MS } from '../config.js'
-import { addContact } from '../contacts.js'
+import { addContact, isBlocked } from '../contacts.js'
 import { fingerprint } from '../fingerprint.js'
 import { createPending, isPendingUsable, pairLink, parsePairCode } from '../pairing.js'
 import { ensureTurn, startPairing } from '../room.js'
@@ -12,6 +12,8 @@ const SCAN_TIMEOUT_MS = 45 * 1000
 const CONNECT_GRACE_MS = 10 * 1000
 const CANT_CONNECT =
   "Found your friend, but your devices couldn't connect directly. This often happens on the same Wi-Fi. Try putting one device on mobile data."
+
+const BLOCKED = 'You removed this person earlier. Unblock them in Settings to pair again.'
 
 const ERRORS = {
   'room-full': 'This code is already in use. Ask your friend to show a new code.',
@@ -47,7 +49,9 @@ function runPairing(area, { pairSecret, expectUserId, myUserId, myName, onSaved,
       onFail(
         err.message === 'Too many contacts'
           ? 'You already have 20 friends.'
-          : "Couldn't save this friend.",
+          : err.message === 'Blocked'
+            ? BLOCKED
+            : "Couldn't save this friend.",
       )
       return
     }
@@ -113,6 +117,7 @@ function runPairing(area, { pairSecret, expectUserId, myUserId, myName, onSaved,
     session = startPairing(channel, {
       expectUserId,
       onPartner: (userId) => {
+        if (isBlocked(userId)) return fail(BLOCKED)
         partnerId = userId
         session.sendHello(myName).catch(() => {})
         showConfirm()
