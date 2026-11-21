@@ -127,6 +127,27 @@ running, phone screen off, Mac awake. In the morning, Settings → Connection de
 shows how much of the night the phone app stayed alive and reachable; Android Settings →
 Battery shows its battery use.
 
+## Android release key (backup and restore)
+
+Release builds are signed with a key that lives only in `~/.campfire-release/` on the
+maintainer's Mac (`campfire-release.jks` + `keystore.properties`, never in this repo). Android
+only accepts updates signed with the same key, so **losing it means everyone has to uninstall
+and reinstall**. A text backup is kept in the maintainer's password manager (Secure Note).
+
+To restore on a new machine: create `~/.campfire-release/`, paste the `keystore.properties`
+section into `~/.campfire-release/keystore.properties` (fix `storeFile` to the new home
+folder path), and decode the key:
+
+```sh
+mkdir -p ~/.campfire-release && chmod 700 ~/.campfire-release
+# copy the base64 block from the note into the clipboard, then:
+pbpaste | base64 -d > ~/.campfire-release/campfire-release.jks
+chmod 600 ~/.campfire-release/*
+```
+
+Release build: `npm run build && npx cap sync android && (cd android && ./gradlew assembleRelease)`,
+then copy `android/app/build/outputs/apk/release/app-release.apk` to `public/campfire.apk`.
+
 ## Known limitations (POC)
 
 - **Friends carry for friends (groups):** any member's open Campfire passes group posts and
