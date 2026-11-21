@@ -5,6 +5,7 @@ import android.app.Presentation;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.nfc.NfcAdapter;
 import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
@@ -44,6 +45,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(CampfirePlugin.class);
         super.onCreate(savedInstanceState);
         // Android 13+: the quiet "keeping the fire going" status line needs this permission to
         // be visible. The service runs either way.
@@ -69,7 +71,9 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void takeCode(Intent intent) {
-        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) return;
+        if (intent == null) return;
+        String action = intent.getAction();
+        if (!Intent.ACTION_VIEW.equals(action) && !NfcAdapter.ACTION_NDEF_DISCOVERED.equals(action)) return;
         Uri uri = intent.getData();
         String fragment = uri != null ? uri.getFragment() : null;
         if (fragment == null || !CODE.matcher(fragment).matches()) return;
