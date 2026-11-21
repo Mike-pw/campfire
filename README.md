@@ -77,7 +77,9 @@ forwards encrypted packets. The Worker's `POST /api/turn` (code in [worker/](wor
 app short-lived credentials; the long-lived key never leaves Cloudflare.
 
 1. Cloudflare dashboard → **Realtime → TURN Server → Create**. Note the **Key ID** and **API token**.
-2. Workers & Pages → **campfire → Settings → Variables and Secrets** → add two **secrets**:
+2. Add two **secrets** — easiest from a terminal, which always creates real secrets:
+   `npx wrangler secret put TURN_TOKEN_ID` and `npx wrangler secret put TURN_API_TOKEN`.
+   Or Workers & Pages → **campfire → Settings → Variables and Secrets** → add two **secrets**:
    `TURN_TOKEN_ID` (the TURN **Key ID**) and `TURN_API_TOKEN` (its **API token**). Use type
    **Secret**, not plain text: `wrangler deploy` removes plain-text dashboard variables on every
    deploy, while secrets persist (and are encrypted). Never put them in code or chat.
