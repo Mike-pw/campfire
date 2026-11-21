@@ -1,0 +1,12 @@
+{
+	"appId": "app.campfire.poc",
+	"appName": "Campfire",
+	"webDir": "dist",
+	"server": {
+		"url": "https://campfire.mknoel88.workers.dev",
+		"cleartext": false
+	},
+	"android": {
+		"allowMixedContent": false
+	}
+}
