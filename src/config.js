@@ -7,6 +7,9 @@ export const APP_ID = 'campfire-poc.mike-pw'
 // origin (Cloudflare previews, localhost) is a separate identity, and changing this value
 // means everyone has to re-pair. Other origins show a "Preview build" banner.
 export const CANONICAL_ORIGIN = 'https://campfire.mknoel88.workers.dev'
+// On the real app, pairing is QR-only (no copy/paste of links), to keep "meet in person" the
+// path of least resistance. Previews and localhost keep copy/paste for testing.
+export const isRealApp = () => globalThis.location?.origin === CANONICAL_ORIGIN
 
 // THE single list of signaling relays. Used for BOTH Trystero's relayConfig.urls and the
 // build-time Content-Security-Policy connect-src, so the two can never drift apart.

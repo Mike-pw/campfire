@@ -246,7 +246,9 @@ Use it for every derived ID/password. Never concatenate secrets into IDs directl
 
 **Scanner timeout:** if no inviter appears within 45 s: "Couldn't find your friend. Their code may have expired or been used. Ask them to show a new code." (Expired and reused codes are rejected by absence: the inviter has left that room.)
 
-**Join with code (paste)** stays as the fallback: a text field accepting either the full pairing link or the `pair=...` fragment. Same validation. Invalid, expired or reused codes show a friendly error and **never echo the secret**.
+**QR-only on the real app (decided after M3):** on `CANONICAL_ORIGIN` there is no "Copy link" and no paste box — the code can only be scanned, to keep meeting in person the path of least resistance (this is a norm, not proof of proximity: no web API can prove co-location; a native NFC/Bluetooth tap could later). Preview/localhost builds keep copy + paste for testing.
+
+**Join with code (paste)** — test builds only: a text field accepting either the full pairing link or the `pair=...` fragment. Same validation. Invalid, expired or reused codes show a friendly error and **never echo the secret**.
 
 ### 5.3 Contacts — `src/contacts.js`
 

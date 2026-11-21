@@ -55,7 +55,7 @@ export function renderHome(
       el('button', {
         class: 'btn btn-quiet',
         type: 'button',
-        text: 'Scan / paste code',
+        text: 'Scan a code',
         onclick: onScan,
       }),
     ),

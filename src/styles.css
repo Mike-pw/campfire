@@ -368,6 +368,16 @@ textarea {
   min-height: 40px;
 }
 
+.steps {
+  margin: 0;
+  padding-left: 1.25rem;
+  text-align: left;
+}
+
+.steps li + li {
+  margin-top: 0.4rem;
+}
+
 .framed {
   padding: 2rem 1rem;
   text-align: center;
