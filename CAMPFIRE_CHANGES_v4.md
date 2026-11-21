@@ -90,6 +90,28 @@
   connect, with an in-app Scan button; NFC tap is an optional Android extra; message
   notifications are created on the phone (no push server); release signing key kept off the repo.
 
+## State at end of 2026-11-21 (ready for the in-person demo)
+- Live: web app (computers), Android app 0.3.0 at /campfire.apk (release-signed; key in
+  ~/.campfire-release/, backup in the maintainer's password manager), phone browsers get the
+  "get the app" page. In-app Scan (QR main, NFC tap optional on Android), living QR, message
+  notifications on Android (created on the phone), vouch invites to groups (first-degree,
+  in-person contacts only), "how it works" on welcome + download pages, plain-language errors.
+- Tested on a Galaxy S22: background relaying with the screen off (27/27 min unplugged),
+  ~0.4% battery over 95 min, QR → app links, install from the website, scan, notifications.
+- Not yet tested: a fresh install on a second phone (friend), NFC tap between two phones.
+
+## Next session (proposed order)
+1. **Demo feedback** from Mike's wife and friend; fix whatever got in the way.
+2. **Distribution decision — open.** The APK download feels sketchy without the Play Store
+   (Android warns for every sideloaded app). Recommended: **B — PWA first, Android app as an
+   optional upgrade** for people who want to relay in the background and get notifications
+   ("volunteers hold the flame"); C — Play Store internal testing — stays an option later
+   (Google only distributes the app; messages never touch it). Not doing C for now.
+3. If B: **one you across devices** (link your PWA and app, or Mac and phone, in person) so
+   upgrading doesn't mean re-pairing. Then relax the Android-browser "get the app" page to
+   "use here, or get the app for more".
+4. "Hold the flame" opt-in (keep relaying after swipe-away); release-build checklist.
+
 ## Future (TODO, not scheduled)
 - **Social recovery:** lose your phone without losing your friends. A few chosen friends each
   hold a piece of a recovery secret; meeting enough of them in person restores your identity
