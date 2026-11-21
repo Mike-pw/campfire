@@ -133,7 +133,9 @@ function claimLock(options, code) {
 }
 
 function showMessage(text, ...extra) {
-  screen().replaceChildren(el('p', { class: 'muted', text }), ...extra)
+  screen().replaceChildren(
+    el('div', { class: 'empty' }, el('p', { class: 'muted', text }), ...extra),
+  )
 }
 
 function showOtherTab() {
@@ -318,6 +320,7 @@ function preview(channelId, marks) {
   const mine = last.userId === app.me.userId
   const text = last.body.replace(/\s+/g, ' ')
   return {
+    ts: last.ts,
     preview: `${mine ? 'You: ' : ''}${text.length > 60 ? `${text.slice(0, 60)}…` : text}`,
     unread: !mine && last.ts > (marks[channelId] ?? 0),
   }
@@ -431,7 +434,7 @@ function openChat(contact) {
   show((root) => {
     app.refresh = renderChat(root, {
       me: { userId: app.me.userId },
-      friend: { name: contact.name },
+      friend: { name: contact.name, userId: contact.userId },
       getTimeline: () => {
         const posts = timeline(seenFor(channelId), Date.now(), getRetentionMs())
         if (posts.length) markRead(channelId, posts.at(-1).ts) // on screen = read
@@ -572,6 +575,7 @@ function groupPreview(group, marks) {
   if (!last) return { preview: '', unread: false }
   const text = (last.kind === 'topic' ? last.body.title : last.body.text).replace(/\s+/g, ' ')
   return {
+    ts: last.ts,
     preview: `${nameIn(group)(last.userId)}: ${text.length > 60 ? `${text.slice(0, 60)}…` : text}`,
     unread: last.userId !== app.me.userId && last.ts > (marks[gchan(group.id)] ?? 0),
   }
@@ -670,6 +674,8 @@ function openGroup(gid) {
       sort: getSort(),
       getTopics: () => groupTopics(gid, getSort()),
       getOnline: () => onlineMembers(gchan(gid)),
+      myVote: (key) => gstate(gid).votes.get(app.me.userId)?.[key] ?? 0,
+      onVote: (key, v) => vote(gid, key, v).catch(() => {}),
       nameOf: (id) => nameIn(getGroup(gid))(id),
       onSort: (sort) => (write(SORT_KEY, sort), openGroup(gid)),
       onNewTopic: () => openNewTopic(gid),
@@ -685,6 +691,7 @@ function openGroup(gid) {
 function openNewTopic(gid) {
   show((root) =>
     renderNewTopic(root, {
+      groupName: getGroup(gid)?.name ?? '',
       onPost: async (title, text) => {
         await postToGroup(gid, makeTopic(title, text, Date.now()))
         openGroup(gid)
@@ -702,6 +709,7 @@ function openTopic(gid, key) {
       keepMs: getRetentionMs(),
     })
     app.refresh = renderTopic(root, {
+      groupName: getGroup(gid)?.name ?? '',
       getTopic: () => groupTopics(gid).find((t) => t.key === key),
       getComments: () => commentsFor(seenFor(gchan(gid)), key, opts()),
       myVote: () => gstate(gid).votes.get(app.me.userId)?.[key] ?? 0,
@@ -723,6 +731,7 @@ async function openGroupInfo(gid) {
       words: await fingerprint(id),
       online: online.has(id),
       isMe: id === app.me.userId,
+      userId: id,
     })),
   )
   show((root) =>

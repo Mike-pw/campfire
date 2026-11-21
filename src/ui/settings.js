@@ -1,5 +1,5 @@
 import { RETENTION_DAYS } from '../config.js'
-import { backButton, el } from './dom.js'
+import { appBar, avatar, el, page, row } from './dom.js'
 
 const dayLabel = (d) => (d === 1 ? '1 day' : `${d} days`)
 
@@ -25,7 +25,7 @@ export function renderSettings(
 ) {
   const select = el(
     'select',
-    { id: 'retention' },
+    { id: 'retention', class: 'row-select' },
     ...RETENTION_DAYS.map((d) => el('option', { value: String(d), text: dayLabel(d) })),
   )
   select.value = String(retentionDays)
@@ -34,11 +34,11 @@ export function renderSettings(
   // Two taps, like Remove: no browser confirm() dialogs.
   let armed = false
   const forgetBtn = el('button', {
-    class: 'btn btn-quiet danger',
+    class: 'row-button danger',
     type: 'button',
     text: 'Forget all messages',
   })
-  const forgetNote = el('p', { class: 'muted small', role: 'status' })
+  const forgetNote = el('p', { class: 'section-note', role: 'status' })
   forgetBtn.addEventListener('click', async () => {
     if (!armed) {
       armed = true
@@ -56,12 +56,12 @@ export function renderSettings(
   const blockedList = blocked.length
     ? el(
         'ul',
-        { class: 'plain' },
+        { class: 'list card' },
         ...blocked.map((b) =>
           el(
             'li',
             { class: 'row' },
-            el('span', { class: 'mono', text: b.words }),
+            el('div', { class: 'row-main' }, el('p', { class: 'row-title mono', text: b.words })),
             el('button', {
               class: 'link',
               type: 'button',
@@ -71,46 +71,59 @@ export function renderSettings(
           ),
         ),
       )
-    : el('p', { class: 'muted small', text: 'Nobody.' })
+    : el('div', { class: 'card' }, el('p', { class: 'row-empty', text: 'Nobody' }))
 
   root.replaceChildren(
-    backButton(onBack),
-    el('h2', { text: 'Settings' }),
-    el(
-      'section',
-      { class: 'card stack' },
-      el('p', { class: 'muted small', text: 'You' }),
-      el('p', { class: 'name', text: name }),
-      el('button', { class: 'link', type: 'button', text: 'Change name', onclick: onChangeName }),
-      el('p', { class: 'muted small', text: 'Your words' }),
-      el('p', { class: 'words', text: words }),
+    appBar({ title: 'Settings', onBack }),
+    page(
+      el(
+        'ul',
+        { class: 'list card' },
+        row({
+          lead: avatar(name, name),
+          title: name,
+          subtitle: 'Tap to change your name',
+          onclick: onChangeName,
+        }),
+      ),
+      el('p', { class: 'section-label', text: 'Your words' }),
+      el('div', { class: 'card verify' }, el('p', { class: 'words', text: words })),
       el('p', {
-        class: 'small',
+        class: 'section-note',
         text: 'Friends see these words for you. Compare them out loud when you pair.',
       }),
-    ),
-    el(
-      'section',
-      { class: 'stack' },
-      el('h3', { text: 'Messages' }),
-      el('label', { for: 'retention', text: 'Keep messages on this device for' }),
-      select,
-      el('p', {
-        class: 'muted small',
-        text: canStore
-          ? 'Messages are kept only on your device and your friends’ devices, encrypted. Never on a server. Older ones are deleted automatically.'
-          : 'This browser can’t store messages, so they disappear when you close Campfire.',
-      }),
-      forgetBtn,
+      el('p', { class: 'section-label', text: 'Messages' }),
+      el(
+        'div',
+        { class: 'card' },
+        el(
+          'label',
+          { class: 'row', for: 'retention' },
+          el('span', { class: 'row-main row-title', text: 'Keep messages for' }),
+          select,
+        ),
+        forgetBtn,
+      ),
       forgetNote,
       el('p', {
-        class: 'muted small',
-        text: 'Your friends keep their own copies until their own setting deletes them.',
+        class: 'section-note',
+        text: canStore
+          ? 'Messages are kept only on your device and your friends’ devices, encrypted. Never on a server. Your friends keep their own copies until their own setting deletes them.'
+          : 'This browser can’t store messages, so they disappear when you close Campfire.',
       }),
+      el('p', { class: 'section-label', text: 'Blocked' }),
+      blockedList,
+      el('p', { class: 'section-label', text: 'About' }),
+      el(
+        'ul',
+        { class: 'list card' },
+        row({
+          title: 'Connection details',
+          subtitle: 'Relays, TURN, direct or relayed',
+          onclick: onNet,
+        }),
+        row({ title: 'Version', meta: version }),
+      ),
     ),
-    el('h3', { text: 'Blocked' }),
-    blockedList,
-    el('button', { class: 'link', type: 'button', text: 'Connection details', onclick: onNet }),
-    el('p', { class: 'muted small', text: `Campfire ${version}` }),
   )
 }

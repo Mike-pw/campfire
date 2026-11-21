@@ -12,6 +12,184 @@ export function el(tag, props = {}, ...children) {
   return node
 }
 
-// The one back control: a small ← pinned top-left (styles.css .back), so it takes no row.
-export const backButton = (onBack) =>
-  el('button', { class: 'back', type: 'button', text: '←', 'aria-label': 'Back', onclick: onBack })
+// ---- Icons: inline SVG built with DOM calls (no HTML strings; paths are constants) ---------
+const PATHS = {
+  back: 'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z',
+  send: 'M2.01 21 23 12 2.01 3 2 10l15 2-15 2z',
+  plus: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z',
+  info: 'M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z',
+  settings:
+    'M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.47.47 0 0 0-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87a.47.47 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z',
+  up: 'M4 14h4v6h8v-6h4l-8-9z',
+  down: 'M4 10h4V4h8v6h4l-8 9z',
+  comment:
+    'M21.99 4c0-1.1-.89-2-1.99-2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h14l4 4-.01-18zM18 14H6v-2h12v2zm0-3H6V9h12v2zm0-3H6V6h12v2z',
+}
+const SVG = 'http://www.w3.org/2000/svg'
+
+export function icon(name) {
+  const svg = document.createElementNS(SVG, 'svg')
+  svg.setAttribute('viewBox', '0 0 24 24')
+  svg.setAttribute('aria-hidden', 'true')
+  svg.setAttribute('class', 'icon')
+  const path = document.createElementNS(SVG, 'path')
+  path.setAttribute('d', PATHS[name])
+  path.setAttribute('fill', 'currentColor')
+  svg.append(path)
+  return svg
+}
+
+export const iconButton = (name, label, onclick, extra = '') =>
+  el(
+    'button',
+    { class: `icon-btn ${extra}`.trim(), type: 'button', 'aria-label': label, onclick },
+    icon(name),
+  )
+
+// ---- Layout pieces shared by every screen --------------------------------------------------
+
+// Top bar: [←] [avatar] Title / subtitle ............ [actions]
+// `subtitle` may be a string or an element (so a screen can update it live).
+export function appBar({ title, subtitle = '', onBack, lead = null, actions = [] }) {
+  const sub =
+    typeof subtitle === 'string' ? el('p', { class: 'appbar-sub', text: subtitle }) : subtitle
+  if (sub) sub.classList.add('appbar-sub')
+  return el(
+    'header',
+    { class: 'appbar' },
+    onBack ? iconButton('back', 'Back', onBack) : '',
+    lead ?? '',
+    el('div', { class: 'appbar-titles' }, el('h1', { class: 'appbar-title', text: title }), sub),
+    ...actions,
+  )
+}
+
+// Scrollable content area under the top bar.
+export const page = (...children) => el('div', { class: 'page' }, ...children)
+
+// Round initial, coloured per person (stable), with an optional "here" dot.
+const HUES = ['#e07a3f', '#c9a227', '#5f9e6e', '#4f8fb8', '#9a6fb0', '#c0566b', '#7c8a3a']
+export function avatar(name, key = name, { online = false, square = false, small = false } = {}) {
+  let h = 0
+  for (const ch of String(key)) h = (h * 31 + ch.codePointAt(0)) >>> 0
+  const initial = ([...String(name).trim()][0] ?? '?').toUpperCase()
+  const node = el('span', {
+    class: `avatar${square ? ' square' : ''}${small ? ' small' : ''}`,
+    'data-hue': String(h % HUES.length),
+    'aria-hidden': 'true',
+    text: initial,
+  })
+  if (online) node.append(el('span', { class: 'presence' }))
+  return node
+}
+
+// Short time for lists: 14:05 today, "Mon" this week, else "12 Nov".
+export function shortTime(ts, now = Date.now()) {
+  const d = new Date(ts)
+  const today = new Date(now)
+  if (d.toDateString() === today.toDateString()) {
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  }
+  if (now - ts < 6 * 24 * 60 * 60 * 1000) return d.toLocaleDateString([], { weekday: 'short' })
+  return d.toLocaleDateString([], { day: 'numeric', month: 'short' })
+}
+
+// A full-width tappable row (lists of chats, members, settings).
+export function row({ lead, title, subtitle, meta, unread = false, onclick, label }) {
+  const props = { class: unread ? 'row unread' : 'row' }
+  if (onclick) {
+    Object.assign(props, {
+      role: 'button',
+      tabindex: '0',
+      onclick,
+      onkeydown: (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onclick()),
+    })
+  }
+  if (label) props['aria-label'] = label
+  return el(
+    'li',
+    props,
+    lead ?? '',
+    el(
+      'div',
+      { class: 'row-main' },
+      el('p', { class: 'row-title', text: title }),
+      subtitle ? el('p', { class: 'row-sub', text: subtitle }) : '',
+    ),
+    meta || unread
+      ? el(
+          'div',
+          { class: 'row-meta' },
+          meta ? el('span', { text: meta }) : '',
+          unread ? el('span', { class: 'unread-dot', 'aria-hidden': 'true' }) : '',
+        )
+      : '',
+  )
+}
+
+// Floating "+" button, bottom-right.
+export const fab = (label, onclick) =>
+  el('button', { class: 'fab', type: 'button', 'aria-label': label, onclick }, icon('plus'))
+
+// Bottom sheet with a list of choices; tap outside or Cancel to close.
+export function sheet(choices) {
+  const close = () => overlay.remove()
+  const overlay = el(
+    'div',
+    { class: 'sheet-overlay', onclick: (e) => e.target === overlay && close() },
+    el(
+      'div',
+      { class: 'sheet', role: 'dialog', 'aria-modal': 'true' },
+      ...choices.map(({ text, hint, onclick }) =>
+        el(
+          'button',
+          { class: 'sheet-item', type: 'button', onclick: () => (close(), onclick()) },
+          el('span', { class: 'sheet-text', text }),
+          hint ? el('span', { class: 'sheet-hint', text: hint }) : '',
+        ),
+      ),
+      el('button', { class: 'sheet-item cancel', type: 'button', text: 'Cancel', onclick: close }),
+    ),
+  )
+  document.body.append(overlay)
+  overlay.querySelector('button')?.focus()
+}
+
+// Message box pinned to the bottom: auto-growing text + round send button.
+export function composerBar({ id, placeholder, label, onSend }) {
+  const input = el('textarea', { id, rows: '1', placeholder, 'aria-label': label })
+  const send = el(
+    'button',
+    { class: 'send-btn', type: 'submit', 'aria-label': 'Send' },
+    icon('send'),
+  )
+  const note = el('p', { class: 'composer-note', role: 'alert' })
+  const form = el(
+    'form',
+    { class: 'composer-bar' },
+    note,
+    el('div', { class: 'composer-row' }, input, send),
+  )
+  const grow = () => {
+    input.style.height = 'auto'
+    input.style.height = `${Math.min(input.scrollHeight, 140)}px`
+  }
+  input.addEventListener('input', grow)
+  input.addEventListener('keydown', (event) => {
+    // Enter sends on desktop; on phones the keyboard's return key adds a line (familiar).
+    if (
+      event.key === 'Enter' &&
+      !event.shiftKey &&
+      !event.isComposing &&
+      matchMedia('(pointer: fine)').matches
+    ) {
+      event.preventDefault()
+      form.requestSubmit()
+    }
+  })
+  form.addEventListener('submit', (event) => {
+    event.preventDefault()
+    onSend()
+  })
+  return { form, input, send, note, grow }
+}

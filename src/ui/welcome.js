@@ -1,6 +1,6 @@
 import { MAX_NAME } from '../config.js'
 import { normalizeName, setName } from '../store.js'
-import { el } from './dom.js'
+import { appBar, el, page } from './dom.js'
 
 // First run (and "Change name"): ask for a display name.
 export function renderWelcome(root, { initialName = '', onDone }) {
@@ -31,11 +31,23 @@ export function renderWelcome(root, { initialName = '', onDone }) {
     onDone(setName(input.value))
   })
   root.replaceChildren(
-    el('p', {
-      class: 'muted',
-      text: "Private chat with people you've met in person. Messages go phone to phone, never through our servers.",
+    appBar({
+      title: 'Campfire',
+      lead: el('img', { class: 'brand', src: '/logo.svg', alt: '', width: '28', height: '28' }),
     }),
-    form,
+    page(
+      el(
+        'div',
+        { class: 'empty' },
+        el('img', { class: 'hero-logo', src: '/logo.svg', alt: '', width: '72', height: '72' }),
+        el('p', { class: 'empty-title', text: 'Welcome' }),
+        el('p', {
+          class: 'muted',
+          text: "Private chat with people you've met in person. Messages go phone to phone, never through our servers.",
+        }),
+      ),
+      form,
+    ),
   )
   input.focus()
 }

@@ -1,5 +1,5 @@
 import { getNetInfo, testRelays } from '../room.js'
-import { backButton, el } from './dom.js'
+import { appBar, el, page } from './dom.js'
 
 const short = (id) => (id ? `${id.slice(0, 8)}…` : '—')
 const time = (ms) =>
@@ -10,9 +10,8 @@ const time = (ms) =>
 export function renderNetPanel(root, { onBack }) {
   const body = el('div', { class: 'stack' }, el('p', { class: 'muted', text: 'Loading…' }))
   root.replaceChildren(
-    el('h2', { text: 'Connection details' }),
-    body,
-    backButton(() => (stop(), onBack())),
+    appBar({ title: 'Connection details', onBack: () => (stop(), onBack()) }),
+    page(body),
   )
 
   let probe = null // url -> result of the last "Test relays"
