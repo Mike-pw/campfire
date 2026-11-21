@@ -85,6 +85,21 @@
   internet (Bluetooth / Wi-Fi Direct), opening scanned Campfire QR links straight in the app
   (Android App Links).
 - **iPhone / computers:** stay on the PWA; they benefit from Android phones carrying for them.
+- **Decided 2026-11-21 (done):** one app per platform (Android: APK; iPhone: Home Screen web
+  app; computers: web app; phone browsers get the "get the app" page); QR is the main way to
+  connect, with an in-app Scan button; NFC tap is an optional Android extra; message
+  notifications are created on the phone (no push server); release signing key kept off the repo.
+
+## Future (TODO, not scheduled)
+- **Social recovery:** lose your phone without losing your friends. A few chosen friends each
+  hold a piece of a recovery secret; meeting enough of them in person restores your identity
+  and contacts on a new phone. (Mike loves this idea.)
+- **One you across devices (merging identities):** today your Mac and your phone are two
+  separate contacts. Link them in person (scan between your own devices) so friends see one
+  "you", messages reach all your devices, and the browser-era identity can move into the app.
+- **"Hold the flame":** optional setting to keep relaying after the app is swiped away.
+- **1:1 messages carried by friends** (D3 / M10).
+
 
 ## Milestones
 - **M8 — Groups relay and carry:** D1 + D2 (+ setting), tests (signatures, key vouching,
