@@ -10,7 +10,6 @@ import {
   isPendingUsable,
   makeFrame,
   pairLink,
-  parsePairCode,
 } from '../pairing.js'
 import { ensureTurn, startPairing } from '../room.js'
 import { offerOverNfc, stopOfferingOverNfc } from '../native.js'
@@ -327,58 +326,4 @@ export function renderJoining(root, { me, myName, code, onSaved, onBack }) {
     clearTimeout(timer)
     flow.cancel()
   }
-}
-
-// "Scan a code": scanning happens in the phone's own camera app (the QR is a link; our
-// Permissions-Policy blocks in-app camera use). The real app is QR-only; test builds also offer
-// a paste box so pairing can be tested from a laptop.
-export function renderPaste(root, { onCode, onBack }) {
-  const steps = el(
-    'ol',
-    { class: 'steps' },
-    el('li', { text: "Open your phone's camera app." }),
-    el('li', { text: "Point it at your friend's QR code and tap the link." }),
-    el('li', {
-      text: 'If it opens inside the Google app, use its menu to open it in Chrome instead.',
-    }),
-  )
-  if (isRealApp()) {
-    root.replaceChildren(
-      appBar({ title: 'Scan a code', onBack }),
-      page(
-        el(
-          'div',
-          { class: 'flow' },
-          steps,
-          el('p', {
-            class: 'muted small',
-            text: 'Pair with your friend right next to you, then compare the words out loud.',
-          }),
-        ),
-      ),
-    )
-    return
-  }
-  const input = el('textarea', { rows: '3', autocomplete: 'off', spellcheck: 'false' })
-  const error = el('p', { class: 'error', role: 'alert' })
-  const form = el(
-    'form',
-    { class: 'stack' },
-    el('label', { text: 'Test builds only: paste a pairing link' }),
-    input,
-    error,
-    el('button', { class: 'btn', type: 'submit', text: 'Join' }),
-  )
-  form.addEventListener('submit', (event) => {
-    event.preventDefault()
-    try {
-      onCode(parsePairCode(input.value))
-    } catch {
-      error.textContent = "That doesn't look like a Campfire code." // never echo what was pasted
-    }
-  })
-  root.replaceChildren(
-    appBar({ title: 'Scan a code', onBack }),
-    page(el('div', { class: 'flow' }, steps, form)),
-  )
 }

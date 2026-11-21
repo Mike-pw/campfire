@@ -67,7 +67,8 @@ import { renderFriend } from './ui/friend.js'
 import { renderGroup, renderGroupInfo, renderNewTopic, renderTopic } from './ui/group.js'
 import { renderHome } from './ui/home.js'
 import { renderNetPanel } from './ui/netpanel.js'
-import { renderInvite, renderJoining, renderPaste } from './ui/pair.js'
+import { renderInvite, renderJoining } from './ui/pair.js'
+import { renderScan } from './ui/scan.js'
 import { renderSettings } from './ui/settings.js'
 import { renderWelcome } from './ui/welcome.js'
 import { newPostKey, postBytes, sign, verify, votesBytes } from './signing.js'
@@ -400,7 +401,7 @@ function goHome() {
         ),
       onScan: () =>
         show((r) =>
-          renderPaste(r, {
+          renderScan(r, {
             onCode: (code) => (code.type === 'join' ? openCeremonyJoin(code) : openJoining(code)),
             onBack: goHome,
           }),

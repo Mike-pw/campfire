@@ -69,7 +69,7 @@ describe('buildHeaders', () => {
     expect(headers).toContain('X-Content-Type-Options: nosniff')
     expect(headers).toContain('Referrer-Policy: no-referrer')
     expect(headers).toContain(
-      'Permissions-Policy: camera=(), microphone=(), geolocation=(), interest-cohort=()',
+      'Permissions-Policy: camera=(self), microphone=(), geolocation=(), interest-cohort=()',
     )
     expect(headers).toContain('Cross-Origin-Opener-Policy: same-origin')
   })

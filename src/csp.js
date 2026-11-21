@@ -31,7 +31,7 @@ export function buildHeaders(relays) {
     `  Content-Security-Policy: ${buildCsp(relays, { header: true })}`,
     '  X-Content-Type-Options: nosniff',
     '  Referrer-Policy: no-referrer',
-    '  Permissions-Policy: camera=(), microphone=(), geolocation=(), interest-cohort=()',
+    '  Permissions-Policy: camera=(self), microphone=(), geolocation=(), interest-cohort=()',
     '  Cross-Origin-Opener-Policy: same-origin',
     '',
   ].join('\n')
