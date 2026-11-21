@@ -100,6 +100,16 @@ Campfire keeps your identity key and your contacts in the browser's storage for 
   the `workers.dev` subdomain) starts everyone with a fresh identity and an empty contact list. Pick the
   address once. (An identity export/move feature may come later.)
 
+## Known limitations (POC)
+
+- **Messages live only in memory.** When both of you close the app, the conversation is gone.
+  Each phone keeps what it has seen while it stays open, so a friend going offline doesn't wipe
+  their messages from your screen.
+- **Your own earlier messages after you reopen:** your friend still sees them, but your phone
+  won't show them again (Trystero never hands your own signed history back, and we don't accept
+  unsigned "restores" that a friend could forge). Planned fix: per-post signatures.
+- See the spec (§13) for the full list.
+
 ## Outside services
 
 - **Cloudflare (Workers static assets):** serves the static files.
