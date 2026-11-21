@@ -210,3 +210,37 @@ describe('slot v2 (spec v4)', () => {
     )
   })
 })
+
+describe('circles (sealed)', () => {
+  it('seal and dissolve posts validate; malformed ones do not', async () => {
+    const seal = { id: 'seal00000001', kind: 'seal', ts: NOW, body: { members: [A, B] } }
+    const dissolve = { id: 'diss00000001', kind: 'dissolve', ts: NOW, body: {} }
+    expect(validateGroupSlot(slot({ posts: [seal, dissolve] }), NOW)).toBe(true)
+    expect(validateGroupSlot(slot({ posts: [{ ...seal, body: { members: ['x'] } }] }), NOW)).toBe(
+      false,
+    )
+    expect(validateGroupSlot(slot({ posts: [{ ...dissolve, body: { why: 1 } }] }), NOW)).toBe(false)
+  })
+
+  it('only the creator seals; the first sealed member to leave afterwards ends it', async () => {
+    const { circleState } = await import('../src/forum.js')
+    const group = { type: 'sealed', createdBy: A }
+    const fake = by(B, { id: 'seal0000000b', kind: 'seal', ts: NOW, body: { members: [B, X] } })
+    const seal = by(A, {
+      id: 'seal0000000a',
+      kind: 'seal',
+      ts: NOW + 1,
+      body: { members: [A, B, C] },
+    })
+    const early = by(C, { id: 'diss0000000c', kind: 'dissolve', ts: NOW, body: {} })
+    const outsider = by(X, { id: 'diss0000000x', kind: 'dissolve', ts: NOW + 5, body: {} })
+    const left = by(B, { id: 'diss0000000b', kind: 'dissolve', ts: NOW + 9, body: {} })
+    expect(circleState(seenOf(fake), group)).toEqual({ sealed: null, ended: null })
+    expect(circleState(seenOf(fake, seal, early, outsider), group)).toEqual({
+      sealed: [A, B, C],
+      ended: null,
+    })
+    expect(circleState(seenOf(seal, left), group).ended).toEqual({ by: B, ts: NOW + 9 })
+    expect(circleState(seenOf(seal, left), { ...group, type: 'open' }).sealed).toBeNull()
+  })
+})

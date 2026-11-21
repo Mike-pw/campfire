@@ -43,6 +43,9 @@ export const PAIR_TTL_MS = 10 * 60 * 1000
 
 // Groups (spec v3 D4): formed in person ("campfire ceremony"), forum-style topics.
 export const MAX_MEMBERS = 20
+// Group types (2026-11-21): 'open' = Group (default), 'close' = Close circle (everyone has met
+// everyone), 'sealed' = Sealed circle (fixed members once sealed; anyone leaving ends it).
+export const GROUP_TYPES = ['open', 'close', 'sealed']
 export const MAX_GROUPS = 10
 export const MAX_TITLE = 120
 export const MAX_TOPIC_TEXT = 2000

@@ -58,3 +58,18 @@ describe('post signatures', () => {
     expect(await verify('nope', new Uint8Array(1), 'x')).toBe(false)
   })
 })
+
+describe('circle records are signed too', () => {
+  it('seal covers the member list (any order); dissolve is signable', async () => {
+    const k = await newPostKey()
+    const seal = { id: 'seal00000001', kind: 'seal', ts: 1, body: { members: [B, A] } }
+    const sig = await sign(k.privateKey, postBytes(G, A, seal))
+    expect(await verify(k.pub, postBytes(G, A, { ...seal, body: { members: [A, B] } }), sig)).toBe(
+      true,
+    )
+    expect(await verify(k.pub, postBytes(G, A, { ...seal, body: { members: [A] } }), sig)).toBe(
+      false,
+    )
+    expect(() => postBytes(G, A, { id: 'd', kind: 'dissolve', ts: 1, body: {} })).not.toThrow()
+  })
+})

@@ -87,3 +87,17 @@ describe('vouch invites', () => {
     expect(new TextEncoder().encode(JSON.stringify(invite)).length).toBeLessThanOrEqual(2048)
   })
 })
+
+describe('group types', () => {
+  it('default to open; type travels in welcomes and invites', async () => {
+    const { inviteFor } = await import('../src/groups.js')
+    expect(saveGroup(group()).type).toBe('open')
+    const sealed = saveGroup(group({ type: 'sealed' }))
+    expect(parseWelcome(welcomeFor(sealed), { hostUserId: HOST, myUserId: ME }).type).toBe('sealed')
+    expect(inviteFor(sealed, OTHER).type).toBe('sealed')
+    expect(
+      parseWelcome({ ...welcomeFor(sealed), type: 'weird' }, { hostUserId: HOST, myUserId: ME })
+        .type,
+    ).toBe('open')
+  })
+})
