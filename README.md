@@ -115,3 +115,23 @@ Campfire keeps your identity key and your contacts in the browser's storage for 
    GitHub Pages. GitHub Pages can't send headers, so you'd lose `_headers` and rely on the meta
    CSP + the frame-busting check only. You'd also need to set `base` to `/<repo>/` if not
    served from a domain root.
+
+## Field notes
+
+Real-device results (spec §12). Path = what Connection details reports.
+
+| Date       | Devices                                  | Networks                                   | Result                                                                                                    |
+| ---------- | ---------------------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| 2026-11-20 | Android phone ↔ desktop Chrome (2 sites) | different networks                         | Paired; words shown both sides                                                                            |
+| 2026-11-20 | Android phone ↔ MacBook (Chrome)         | same home Wi-Fi                            | **Fail before TURN**: found each other, `peer-connect-failed` (no direct path)                            |
+| 2026-11-20 | Android phone ↔ MacBook (Chrome)         | phone on mobile data, laptop on home Wi-Fi | **Fail before TURN**: same `peer-connect-failed` (carrier NAT)                                            |
+| 2026-11-20 | Android phone ↔ MacBook (Chrome)         | phone on mobile data, laptop on home Wi-Fi | **Pass with Cloudflare TURN**: paired, both see here/away; contacts persist and reconnect after reopening |
+
+Lessons:
+
+- Camera-opened links can land in a different browser (e.g. the Google app), which has separate
+  storage; pasting the link into the installed app avoids that.
+- Handing a pairing code to a backgrounded installed app doesn't work on Android (it's frozen),
+  so the tab that opens the link now pairs itself.
+- Direct WebRTC fails on both carrier NAT and some home routers; a TURN fallback is required for
+  this to work for normal people.
