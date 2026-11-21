@@ -16,10 +16,13 @@
     "icons": "pwa-assets-generator"
   },
   "dependencies": {
+    "@capacitor/android": "8.6.0",
+    "@capacitor/core": "8.6.0",
     "qrcode-generator": "2.0.4",
     "trystero": "0.27.0"
   },
   "devDependencies": {
+    "@capacitor/cli": "8.6.0",
     "@vite-pwa/assets-generator": "2.0.0",
     "eslint": "10.15.0",
     "prettier": "3.10.1",

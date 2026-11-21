@@ -1,7 +1,7 @@
 // Flat config with no extra plugins. The restricted-* rules enforce the security rules (§6)
 // mechanically, so a grep audit isn't the only line of defence.
 export default [
-  { ignores: ['dist/', 'dev-dist/', 'node_modules/'] },
+  { ignores: ['dist/', 'dev-dist/', 'node_modules/', 'android/'] },
   {
     files: ['**/*.js'],
     languageOptions: { ecmaVersion: 'latest', sourceType: 'module' },
