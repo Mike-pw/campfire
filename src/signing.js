@@ -23,6 +23,8 @@ export function postBytes(groupId, userId, post) {
   let fields
   if (kind === 'topic') fields = [body.title, body.text]
   else if (kind === 'comment') fields = [body.on, body.text]
+  else if (kind === 'seal') fields = [JSON.stringify([...body.members].sort())]
+  else if (kind === 'dissolve') fields = []
   else throw new Error('Unsignable kind')
   return encoder.encode(
     JSON.stringify(['campfire/post/v1', groupId, userId, id, kind, ts, ...fields]),

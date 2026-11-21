@@ -68,6 +68,9 @@ export function makeComment(on, text, now) {
 
 // ---- Validation (Trystero `validate` hook for group rooms) ---------------------------------
 
+// Posts that are signed by their author and can be carried by other members.
+export const SIGNED_KINDS = ['topic', 'comment', 'seal', 'dissolve']
+
 function validBody(post) {
   const { kind, body } = post
   if (kind === 'topic') {
@@ -78,6 +81,18 @@ function validBody(post) {
       textOk(body.text, 0, MAX_TOPIC_TEXT)
     )
   }
+  // Sealed circle: the creator fixes the member list; a member leaving ends the circle.
+  if (kind === 'seal') {
+    return (
+      isPlainObject(body) &&
+      hasExactly(body, ['members']) &&
+      Array.isArray(body.members) &&
+      body.members.length >= 1 &&
+      body.members.length <= MAX_MEMBERS &&
+      body.members.every((id) => typeof id === 'string' && USER_ID_RE.test(id))
+    )
+  }
+  if (kind === 'dissolve') return isPlainObject(body) && hasExactly(body, [])
   if (kind === 'comment') {
     return (
       isPlainObject(body) &&
@@ -110,7 +125,7 @@ function validPost(post, now) {
 
 // A carried post (arrives without its author's slot): known kinds only, signed.
 export const validCarriedPost = (post, now) =>
-  ['topic', 'comment'].includes(post?.kind) && typeof post?.sig === 'string' && validPost(post, now)
+  SIGNED_KINDS.includes(post?.kind) && typeof post?.sig === 'string' && validPost(post, now)
 
 const V1_KEYS = ['v', 'name', 'admitted', 'votes', 'posts']
 const V2_KEYS = [...V1_KEYS, 'keys', 'vt', 'vsig']
@@ -260,4 +275,24 @@ export function commentsFor(seen, key, { members, now, keepMs = TTL_MS }) {
         p.kind === 'comment' && p.body.on === key && memberSet.has(p.userId) && p.ts >= keepFrom,
     )
     .sort((a, b) => a.ts - b.ts || (a.id < b.id ? -1 : 1))
+}
+
+// ---- Circles (2026-11-21) ----------------------------------------------------------------
+
+// Sealed circle state from the posts we hold: sealed = the member list the creator fixed
+// (latest seal), ended = the first member of that list who left after sealing.
+export function circleState(seen, group) {
+  if (group?.type !== 'sealed') return { sealed: null, ended: null }
+  let seal = null
+  for (const p of seen.values()) {
+    if (p.kind === 'seal' && p.userId === group.createdBy && (!seal || p.ts > seal.ts)) seal = p
+  }
+  if (!seal) return { sealed: null, ended: null }
+  const sealed = [...new Set(seal.body.members)]
+  let ended = null
+  for (const p of seen.values()) {
+    if (p.kind !== 'dissolve' || !sealed.includes(p.userId) || p.ts < seal.ts) continue
+    if (!ended || p.ts < ended.ts) ended = { by: p.userId, ts: p.ts }
+  }
+  return { sealed, ended }
 }

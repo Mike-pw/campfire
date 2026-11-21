@@ -1,6 +1,6 @@
 // Groups you belong to (localStorage), like contacts.js. Holds each group's secret (needed to
 // reach its room), its member userIds and their last-seen names. Never holds post text.
-import { MAX_GROUPS, MAX_MEMBERS } from './config.js'
+import { GROUP_TYPES, MAX_GROUPS, MAX_MEMBERS } from './config.js'
 import { SECRET_RE, USER_ID_RE } from './pairing.js'
 import { POST_KEY_RE } from './signing.js'
 import { normalizeName, read, write } from './store.js'
@@ -24,7 +24,8 @@ const isValidGroup = (g) =>
   g.members.includes(g.createdBy) &&
   g.names !== null &&
   typeof g.names === 'object' &&
-  Number.isSafeInteger(g.addedAt)
+  Number.isSafeInteger(g.addedAt) &&
+  (g.type === undefined || GROUP_TYPES.includes(g.type))
 
 function load() {
   try {
@@ -55,7 +56,12 @@ export function saveGroup(group) {
     const pub = group.keys?.[id]
     if (typeof pub === 'string' && POST_KEY_RE.test(pub)) keys[id] = pub
   }
-  const next = { ...group, names, keys }
+  const next = {
+    ...group,
+    names,
+    keys,
+    type: GROUP_TYPES.includes(group.type) ? group.type : 'open',
+  }
   if (!isValidGroup(next)) throw new Error('Invalid group')
   const others = load().filter((g) => g.id !== group.id)
   if (others.length >= MAX_GROUPS) throw new Error('Too many groups')
@@ -71,7 +77,7 @@ export function removeGroup(id) {
 // sender is a verified host, but their app could still be buggy or modified.
 export function parseWelcome(data, { hostUserId, myUserId }, now = Date.now()) {
   if (data === null || typeof data !== 'object' || data.v !== 1) throw new Error('Bad welcome')
-  const { name, secret, createdBy, members, names } = data
+  const { name, secret, createdBy, members, names, type } = data
   const clean = normalizeName(name)
   if (!clean || !SECRET_RE.test(secret) || !USER_ID_RE.test(createdBy)) {
     throw new Error('Bad welcome')
@@ -85,6 +91,7 @@ export function parseWelcome(data, { hostUserId, myUserId }, now = Date.now()) {
     createdBy,
     members: [...new Set(members)],
     names: names !== null && typeof names === 'object' ? names : {},
+    type: GROUP_TYPES.includes(type) ? type : 'open',
     addedAt: now,
   }
 }
@@ -96,6 +103,7 @@ export const welcomeFor = (group) => ({
   createdBy: group.createdBy,
   members: group.members,
   names: group.names,
+  type: group.type ?? 'open',
 })
 
 // ---- Vouching (2026-11-21): bring a friend you've met in person into a group --------------

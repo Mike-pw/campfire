@@ -5,6 +5,7 @@
 // answers with what's missing ("carry:give"). Everything received is verified by the caller
 // (signature with the author's vouched post key, member check, post rules) before use.
 import { USER_ID_RE } from './pairing.js'
+import { SIGNED_KINDS } from './forum.js'
 import { POST_KEY_RE, SIG_RE } from './signing.js'
 
 const ID_RE = /^[A-Za-z0-9_-]{12}$/
@@ -22,7 +23,7 @@ function held(seen, members, keepFrom) {
   const byAuthor = new Map()
   for (const p of seen.values()) {
     if (!memberSet.has(p.userId) || !p.sig || p.ts < keepFrom) continue
-    if (p.kind !== 'topic' && p.kind !== 'comment') continue
+    if (!SIGNED_KINDS.includes(p.kind)) continue
     if (!byAuthor.has(p.userId)) byAuthor.set(p.userId, [])
     byAuthor.get(p.userId).push(p)
   }

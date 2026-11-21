@@ -20,6 +20,8 @@ import {
   fitGroupSlot,
   makeComment,
   makeTopic,
+  SIGNED_KINDS,
+  circleState,
   TOPIC_KEY_RE,
   topicList,
   validCarriedPost,
@@ -262,6 +264,7 @@ async function afterName(code) {
   app.postKey = app.vault?.postKey ?? (await newPostKey())
   await Promise.all([...listContacts().map(connect), ...listGroups().map(connectGroup)])
   await scanInvites()
+  sweepEnded()
   setInterval(applyRetention, PRUNE_EVERY_MS)
   startUptimeLog(connectivity)
   const scanned = code || app.pendingCode
@@ -390,6 +393,7 @@ async function scanInvites() {
 async function inviteToGroup(gid, contact) {
   const group = getGroup(gid)
   if (!group || group.members.includes(contact.userId)) return
+  if (circleOf(gid).sealed || group.endedAt) throw new Error('Sealed')
   if (group.members.length >= MAX_MEMBERS) throw new Error('Group full')
   const body = inviteFor(group, contact.userId)
   await postToChannel(
@@ -540,8 +544,8 @@ function goHome() {
         show((r) =>
           renderStartGroup(r, {
             friends: listContacts().map((c) => ({ userId: c.userId, name: c.name })),
-            onCreate: (name, invitees, ceremony) =>
-              createGroup(name, invitees, ceremony).catch(() => goHome()),
+            onCreate: (name, invitees, ceremony, type) =>
+              createGroup(name, invitees, ceremony, type).catch(() => goHome()),
             onBack: goHome,
           }),
         ),
@@ -725,7 +729,7 @@ function writeGroupSlot(gid, change = (slot) => slot) {
     )
     next.posts = await Promise.all(
       next.posts.map(async (p) =>
-        p.sig || !['topic', 'comment'].includes(p.kind)
+        p.sig || !SIGNED_KINDS.includes(p.kind)
           ? p
           : { ...p, sig: await sign(app.postKey.privateKey, postBytes(gid, me, p)) },
       ),
@@ -747,7 +751,7 @@ function writeGroupSlot(gid, change = (slot) => slot) {
 function seedGroupSlot(gid) {
   const channelId = gchan(gid)
   const mine = [...seenFor(channelId).values()]
-    .filter((p) => p.userId === app.me.userId && ['topic', 'comment'].includes(p.kind))
+    .filter((p) => p.userId === app.me.userId && SIGNED_KINDS.includes(p.kind))
     .map(({ id, kind, ts, body, sig }) =>
       sig ? { id, kind, ts, body, sig } : { id, kind, ts, body },
     )
@@ -761,12 +765,24 @@ function seedGroupSlot(gid) {
 
 // A member's slot arrived. Learn new members, names and post keys, then take in posts and
 // votes from members only. Slots from people we don't know yet wait until someone vouches.
+const ENDED_KINDS = ['seal', 'dissolve']
+
 function groupFeed(gid, userId, slot) {
   const st = gstate(gid)
   st.slots.set(userId, slot)
   let group = getGroup(gid)
   if (!group) return
-  const members = closeMembership(group.members, st.slots)
+  // An ended circle takes in nothing but the seal and "ended" records (to pass them on).
+  if (group.endedAt) {
+    const only = { ...slot, posts: (slot.posts ?? []).filter((p) => ENDED_KINDS.includes(p.kind)) }
+    const fresh = absorb(seenFor(gchan(gid)), userId, only, 0)
+    if (fresh.length) app.vault?.save(gchan(gid), fresh).catch(() => {})
+    return app.refresh()
+  }
+  let members = closeMembership(group.members, st.slots)
+  // Sealed circle: once sealed, exactly the sealed members — nobody else, ever.
+  const circle = circleState(seenFor(gchan(gid)), group)
+  if (circle.sealed) members = circle.sealed
   const names = { ...group.names }
   let keys = { ...group.keys }
   for (const id of members) {
@@ -794,7 +810,60 @@ function groupFeed(gid, userId, slot) {
     }
     setVotes(gid, id, s.votes, s.v === 2 ? { vt: s.vt, vsig: s.vsig } : null)
   }
+  checkEnded(gid)
   app.refresh()
+}
+
+// ---- Sealed circles ------------------------------------------------------------------------
+
+const circleOf = (gid) => circleState(seenFor(gchan(gid)), getGroup(gid))
+
+async function sealCircle(gid) {
+  const group = getGroup(gid)
+  if (!group || group.type !== 'sealed' || group.createdBy !== app.me.userId) return
+  if (circleOf(gid).sealed) return
+  await postToGroup(gid, {
+    id: randomBase64url(9),
+    kind: 'seal',
+    ts: Date.now(),
+    body: { members: [...group.members] },
+  })
+}
+
+// A sealed member left: the circle is over. Everything in it goes from this device; only the
+// seal and the "ended" record stay for a week, so they can be passed on to members who were
+// away (then the circle disappears completely).
+const ENDED_KEEP_MS = 7 * 24 * 60 * 60 * 1000
+function checkEnded(gid) {
+  const group = getGroup(gid)
+  const { ended } = circleOf(gid)
+  if (!group || !ended || group.endedAt) return
+  saveGroup({ ...group, endedAt: ended.ts, endedBy: ended.by })
+  const channelId = gchan(gid)
+  const seen = seenFor(channelId)
+  const keep = [...seen.values()].filter((p) => p.kind === 'seal' || p.kind === 'dissolve')
+  seen.clear()
+  for (const p of keep) seen.set(`${p.userId}:${p.id}`, p)
+  gstate(gid).votes.clear()
+  gstate(gid).voteMeta.clear()
+  app.vault
+    ?.forgetChannel(channelId)
+    .then(() => app.vault.save(channelId, keep))
+    .catch(() => {})
+  forgetReadMark(channelId)
+  // Our own shared copy keeps only the seal and the "ended" record from now on.
+  writeGroupSlot(gid, (slot) => ({
+    ...slot,
+    votes: {},
+    posts: slot.posts.filter((p) => ENDED_KINDS.includes(p.kind)),
+  })).catch(() => {})
+}
+
+// Ended circles disappear completely after a week.
+function sweepEnded() {
+  for (const g of listGroups()) {
+    if (g.endedAt && Date.now() - g.endedAt > ENDED_KEEP_MS) removeLocally(g.id)
+  }
 }
 
 function setVotes(gid, userId, votes, meta) {
@@ -852,6 +921,9 @@ async function receiveCarried(gid, fromUserId, give) {
   const seen = seenFor(channelId)
   const now = Date.now()
   const { keepFrom } = carryOpts(gid)
+  if (group.endedAt) {
+    give = { p: give.p.filter((p) => ENDED_KINDS.includes(p.kind)), v: [] }
+  }
   const cutoff = forgetCutoff(channelId)
   const fresh = []
   for (const { a, ...post } of give.p) {
@@ -866,6 +938,7 @@ async function receiveCarried(gid, fromUserId, give) {
   if (fresh.length) {
     app.vault?.save(channelId, fresh).catch(() => {})
     notifyFresh(channelId, fresh)
+    checkEnded(gid) // a carried "ended" record counts too
   }
   for (const { a, vt, votes, vsig } of give.v) {
     const key = group.keys?.[a]
@@ -894,6 +967,7 @@ function groupTopics(gid, sort = 'top') {
 
 // Home row: latest topic or comment; bold if it's someone else's and newer than our last look.
 function groupPreview(group, marks) {
+  if (group.endedAt) return { preview: 'This circle has ended', unread: false, ts: group.endedAt }
   const keepFrom = Date.now() - getRetentionMs()
   const members = new Set(group.members)
   let last = null
@@ -930,7 +1004,7 @@ async function vote(gid, key, v) {
   })
 }
 
-async function createGroup(name, invitees = [], ceremony = true) {
+async function createGroup(name, invitees = [], ceremony = true, type = 'open') {
   const secret = randomBase64url(32)
   const { id } = await groupKeys(secret)
   const group = saveGroup({
@@ -941,6 +1015,7 @@ async function createGroup(name, invitees = [], ceremony = true) {
     members: [app.me.userId],
     names: { [app.me.userId]: getName() },
     addedAt: Date.now(),
+    type,
   })
   await connectGroup(group)
   // Friends picked on the start screen: invite each over your 1:1 connection (a vouch).
@@ -1003,6 +1078,18 @@ function openGroup(gid) {
   show((root) => {
     const refresh = renderGroup(root, {
       group,
+      getCircle: () => {
+        const g = getGroup(gid)
+        return {
+          type: g?.type ?? 'open',
+          sealed: Boolean(circleOf(gid).sealed),
+          endedAt: g?.endedAt ?? null,
+          endedBy: g?.endedBy ? nameIn(g)(g.endedBy) : null,
+          isCreator: g?.createdBy === app.me.userId,
+        }
+      },
+      onSeal: () => sealCircle(gid).catch(() => {}),
+      onRemoveEnded: () => removeLocally(gid).then(goHome),
       getMemberCount: () => getGroup(gid)?.members.length ?? 0,
       sort: getSort(),
       getTopics: () => groupTopics(gid, getSort()),
@@ -1072,6 +1159,7 @@ async function openGroupInfo(gid, note = '') {
       group,
       members,
       note,
+      sealed: Boolean(circleOf(gid).sealed),
       onInvite: () => openCeremonyHost(gid),
       friends: listContacts()
         .filter((c) => !group.members.includes(c.userId))
@@ -1089,6 +1177,20 @@ async function openGroupInfo(gid, note = '') {
 }
 
 async function leaveGroup(gid) {
+  const group = getGroup(gid)
+  const circle = circleOf(gid)
+  // Leaving a sealed circle ends it for everyone: say so (signed, carried to those away),
+  // give it a few seconds to reach whoever is online, then go.
+  if (group?.type === 'sealed' && circle.sealed && !circle.ended && !group.endedAt) {
+    await postToGroup(gid, { id: randomBase64url(9), kind: 'dissolve', ts: Date.now(), body: {} })
+      .then(() => new Promise((resolve) => setTimeout(resolve, 3000)))
+      .catch(() => {})
+  }
+  await removeLocally(gid)
+  goHome()
+}
+
+async function removeLocally(gid) {
   const channelId = gchan(gid)
   dismissInvite(gid)
   removeGroup(gid)
@@ -1098,7 +1200,6 @@ async function leaveGroup(gid) {
   forgetReadMark(channelId)
   app.vault?.forgetChannel(channelId).catch(() => {})
   await leaveChannel(channelId)
-  goHome()
 }
 
 // Custom install button: Chrome fires beforeinstallprompt when the PWA is installable.

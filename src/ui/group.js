@@ -45,6 +45,9 @@ export function renderGroup(
   root,
   {
     group,
+    getCircle = () => ({ type: 'open' }),
+    onSeal = () => {},
+    onRemoveEnded = () => {},
     getMemberCount,
     getTopics,
     getOnline,
@@ -61,6 +64,7 @@ export function renderGroup(
 ) {
   const status = el('p', {})
   const list = el('ol', { class: 'posts' })
+  const fabBtn = fab('New post', onNewTopic)
   const tabs = el(
     'div',
     { class: 'segmented', role: 'group', 'aria-label': 'Sort posts' },
@@ -75,9 +79,68 @@ export function renderGroup(
     ),
   )
 
+  // Sealed circle: before sealing, the creator sees "Seal the circle"; after a member left,
+  // the circle has ended and its contents are gone from this device.
+  const banner = el('div', {})
+  const content = el('div', {})
   const refresh = () => {
+    const circle = getCircle()
+    if (circle.endedAt) {
+      banner.replaceChildren()
+      content.replaceChildren(
+        el(
+          'div',
+          { class: 'empty' },
+          el('p', { class: 'empty-title', text: 'This circle has ended' }),
+          el('p', {
+            class: 'muted',
+            text: `${circle.endedBy ?? 'Someone'} left, so the circle ended for everyone. Everything in it has been deleted from this device.`,
+          }),
+          el('button', {
+            class: 'btn btn-quiet',
+            type: 'button',
+            text: 'Remove from this device',
+            onclick: onRemoveEnded,
+          }),
+        ),
+      )
+      fabBtn.hidden = true
+      status.textContent = 'Ended'
+      return
+    }
+    content.replaceChildren(tabs, list)
+    fabBtn.hidden = false
+    banner.replaceChildren(
+      ...(circle.type === 'sealed' && !circle.sealed
+        ? [
+            el(
+              'div',
+              { class: 'card note' },
+              el('p', {
+                text: circle.isCreator
+                  ? 'When everyone’s in, seal the circle. After that nobody can be added, and if anyone leaves, it ends for everyone.'
+                  : 'This will become a sealed circle once its creator seals it: no one added after that, and if anyone leaves, it ends for everyone.',
+              }),
+              circle.isCreator
+                ? el('button', {
+                    class: 'btn btn-small',
+                    type: 'button',
+                    text: `Seal the circle (${getMemberCount()} people)`,
+                    onclick: onSeal,
+                  })
+                : '',
+            ),
+          ]
+        : []),
+    )
     const here = getOnline().length
-    status.textContent = `${plural(getMemberCount(), 'member')}${here ? ` · ${here} here` : ''}`
+    const kindLabel =
+      circle.type === 'sealed' && circle.sealed
+        ? 'Sealed circle · '
+        : circle.type === 'close'
+          ? 'Close circle · '
+          : ''
+    status.textContent = `${kindLabel}${plural(getMemberCount(), 'member')}${here ? ` · ${here} here` : ''}`
     const topics = getTopics()
     list.replaceChildren(
       ...(topics.length
@@ -127,8 +190,8 @@ export function renderGroup(
       lead: avatar(group.name, group.id, { square: true }),
       actions: [iconButton('info', `About ${group.name}: members, invite, leave`, onInfo)],
     }),
-    page(tabs, list),
-    fab('New post', onNewTopic),
+    page(banner, content),
+    fabBtn,
   )
   refresh()
   return refresh
@@ -282,7 +345,17 @@ export function renderTopic(
 // Members (with words, dot if here), invite in person, leave.
 export function renderGroupInfo(
   root,
-  { group, members, note = '', friends = [], onInvite, onAddFriend, onLeave, onBack },
+  {
+    group,
+    members,
+    note = '',
+    sealed = false,
+    friends = [],
+    onInvite,
+    onAddFriend,
+    onLeave,
+    onBack,
+  },
 ) {
   // Bring in friends you've met in person (your contacts) — a vouch, no new ceremony.
   const addFriends = () =>
@@ -296,11 +369,17 @@ export function renderGroupInfo(
         : [{ text: 'All your friends are already here', onclick: () => {} }],
     )
   let armed = false
-  const leaveBtn = el('button', { class: 'row-button danger', type: 'button', text: 'Leave group' })
+  const leaveBtn = el('button', {
+    class: 'row-button danger',
+    type: 'button',
+    text: sealed ? 'Leave and end this circle' : 'Leave group',
+  })
   leaveBtn.addEventListener('click', () => {
     if (armed) return onLeave()
     armed = true
-    leaveBtn.textContent = 'Tap again to leave and delete it from this device'
+    leaveBtn.textContent = sealed
+      ? 'Tap again: the circle ends for everyone and is deleted'
+      : 'Tap again to leave and delete it from this device'
   })
   root.replaceChildren(
     appBar({ title: group.name, subtitle: plural(members.length, 'member'), onBack }),
@@ -325,24 +404,30 @@ export function renderGroupInfo(
       ),
       el('p', {
         class: 'section-note',
-        text: 'Words let you check it’s really them. You can add friends you’ve met in person; anyone new joins by scanning your code, together.',
+        text: sealed
+          ? 'Sealed: just these people, forever. Nobody can be added, and if anyone leaves, the circle ends for everyone.'
+          : 'Words let you check it’s really them. You can add friends you’ve met in person; anyone new joins by scanning your code, together.',
       }),
       note ? el('p', { class: 'card note', role: 'status', text: note }) : '',
       el(
         'div',
         { class: 'card' },
-        el('button', {
-          class: 'row-button',
-          type: 'button',
-          text: 'Add friends you’ve met',
-          onclick: addFriends,
-        }),
-        el('button', {
-          class: 'row-button',
-          type: 'button',
-          text: 'Meet someone new: show a code',
-          onclick: onInvite,
-        }),
+        sealed
+          ? ''
+          : el('button', {
+              class: 'row-button',
+              type: 'button',
+              text: 'Add friends you’ve met',
+              onclick: addFriends,
+            }),
+        sealed
+          ? ''
+          : el('button', {
+              class: 'row-button',
+              type: 'button',
+              text: 'Meet someone new: show a code',
+              onclick: onInvite,
+            }),
         leaveBtn,
       ),
     ),

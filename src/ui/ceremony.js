@@ -32,7 +32,7 @@ export function renderStartGroup(root, { friends = [], onCreate, onBack }) {
   const submit = (ceremony) => {
     const name = normalizeName(input.value)
     if (!name) return (error.textContent = `Use 1–${MAX_NAME} characters.`)
-    onCreate(name, chosen(), ceremony)
+    onCreate(name, chosen(), ceremony, type.value)
   }
   const start = el('button', { class: 'btn', type: 'submit', text: 'Start group' })
   const withCode = el('button', {
@@ -41,12 +41,34 @@ export function renderStartGroup(root, { friends = [], onCreate, onBack }) {
     text: 'Start and show a code for people here',
     onclick: () => submit(true),
   })
+  // What kind: a Group (default), a Close circle or a Sealed circle.
+  const TYPES = [
+    ['open', 'Group', 'Members can bring in friends they’ve met in person.'],
+    ['close', 'Close circle', 'Everyone must have met everyone in person (paired 1:1).'],
+    [
+      'sealed',
+      'Sealed circle',
+      'Just these people, forever. If anyone leaves, it ends for everyone.',
+    ],
+  ]
+  const type = el(
+    'select',
+    { id: 'group-type', class: 'row-select' },
+    ...TYPES.map(([value, label]) => el('option', { value, text: label })),
+  )
+  const typeHint = el('p', { class: 'muted small', text: TYPES[0][2] })
+  type.addEventListener('change', () => {
+    typeHint.textContent = TYPES.find(([v]) => v === type.value)[2]
+  })
   const form = el(
     'form',
     { class: 'stack', novalidate: '' },
     el('label', { for: 'group-name', text: 'Name your group' }),
     input,
     error,
+    el('label', { for: 'group-type', text: 'Kind' }),
+    type,
+    typeHint,
   )
   form.addEventListener('submit', (event) => {
     event.preventDefault()
