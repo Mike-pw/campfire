@@ -5,6 +5,7 @@
       "namespace": "android_app",
       "package_name": "app.campfire.poc",
       "sha256_cert_fingerprints": [
+        "02:7F:59:D3:69:9B:D5:9B:58:DB:75:37:AC:12:15:ED:AC:61:58:6C:2D:F2:40:B3:DE:46:32:D3:70:F0:5F:6F",
         "67:2C:CC:7D:76:EF:BC:2A:C3:38:29:C8:C3:40:83:3E:35:C8:3A:AB:3D:D9:6C:EF:EC:92:DB:68:F1:5B:20:D2"
       ]
     }
