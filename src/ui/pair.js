@@ -5,7 +5,7 @@ import { addContact, isBlocked } from '../contacts.js'
 import { fingerprint } from '../fingerprint.js'
 import { createPending, isPendingUsable, pairLink, parsePairCode } from '../pairing.js'
 import { ensureTurn, startPairing } from '../room.js'
-import { backButton, el } from './dom.js'
+import { appBar, el, page } from './dom.js'
 
 const SCAN_TIMEOUT_MS = 45 * 1000
 // After a failed direct-connection attempt, wait this long for a retry before giving up.
@@ -222,9 +222,8 @@ export function renderInvite(root, { me, myName, onSaved, onBack }) {
   }
 
   root.replaceChildren(
-    el('h2', { text: 'Add a friend' }),
-    area,
-    backButton(() => (stop(), onBack())),
+    appBar({ title: 'Add a friend', onBack: () => (stop(), onBack()) }),
+    page(el('div', { class: 'flow' }, area)),
   )
   newCode()
   return stop
@@ -244,9 +243,8 @@ export function renderJoining(root, { me, myName, code, onSaved, onBack }) {
     area.replaceChildren(el('p', { class: 'error', text: message || 'Pairing stopped.' }))
   }
   root.replaceChildren(
-    el('h2', { text: 'Pairing' }),
-    area,
-    backButton(() => (flow?.cancel(), onBack())),
+    appBar({ title: 'Pairing', onBack: () => (flow?.cancel(), onBack()) }),
+    page(el('div', { class: 'flow' }, area)),
   )
   if (code.inviterId === me.userId) {
     failed("That's your own code. Your friend needs to scan it.")
@@ -292,13 +290,18 @@ export function renderPaste(root, { onCode, onBack }) {
   )
   if (isRealApp()) {
     root.replaceChildren(
-      el('h2', { text: 'Scan a code' }),
-      steps,
-      el('p', {
-        class: 'muted small',
-        text: 'Pair with your friend right next to you, then compare the words out loud.',
-      }),
-      backButton(onBack),
+      appBar({ title: 'Scan a code', onBack }),
+      page(
+        el(
+          'div',
+          { class: 'flow' },
+          steps,
+          el('p', {
+            class: 'muted small',
+            text: 'Pair with your friend right next to you, then compare the words out loud.',
+          }),
+        ),
+      ),
     )
     return
   }
@@ -320,5 +323,8 @@ export function renderPaste(root, { onCode, onBack }) {
       error.textContent = "That doesn't look like a Campfire code." // never echo what was pasted
     }
   })
-  root.replaceChildren(el('h2', { text: 'Scan a code' }), steps, form, backButton(onBack))
+  root.replaceChildren(
+    appBar({ title: 'Scan a code', onBack }),
+    page(el('div', { class: 'flow' }, steps, form)),
+  )
 }

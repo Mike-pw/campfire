@@ -11,7 +11,7 @@ import { parseWelcome, welcomeFor } from '../groups.js'
 import { joinLink } from '../pairing.js'
 import { ensureTurn, startCeremony } from '../room.js'
 import { normalizeName } from '../store.js'
-import { backButton, el } from './dom.js'
+import { appBar, el, page } from './dom.js'
 
 const SCAN_TIMEOUT_MS = 45 * 1000
 const cleanName = (raw) => normalizeName(String(raw).slice(0, MAX_NAME * 2)) ?? 'Someone'
@@ -34,12 +34,17 @@ export function renderStartGroup(root, { onCreate, onBack }) {
     onCreate(normalizeName(input.value))
   })
   root.replaceChildren(
-    backButton(onBack),
-    el('h2', { text: 'Start a group' }),
-    el('p', {
-      text: 'Everyone who joins must be here with you: they scan your code and compare words with you.',
-    }),
-    form,
+    appBar({ title: 'Start a group', onBack }),
+    page(
+      el(
+        'div',
+        { class: 'flow' },
+        el('p', {
+          text: 'Everyone who joins must be here with you: they scan your code and compare words with you.',
+        }),
+        form,
+      ),
+    ),
   )
   input.focus()
 }
@@ -145,20 +150,26 @@ export function renderCeremonyHost(root, { me, myName, getGroup, admit, onDone }
       })
 
   root.replaceChildren(
-    el('h2', { text: getGroup().name }),
-    el('p', { text: 'Everyone here: scan this with your phone camera.' }),
-    qrArea,
-    copy,
-    el('p', { class: 'muted small', text: 'Your words (they check these)' }),
-    el('p', { class: 'words', text: me.words }),
-    el('h3', { text: 'Joining' }),
-    list,
-    el('button', {
-      class: 'btn btn-quiet',
-      type: 'button',
-      text: 'Done',
-      onclick: () => (stop(), onDone()),
-    }),
+    appBar({ title: getGroup().name, subtitle: 'Inviting in person' }),
+    page(
+      el(
+        'div',
+        { class: 'flow' },
+        el('p', { text: 'Everyone here: scan this with your phone camera.' }),
+        qrArea,
+        copy,
+        el('p', { class: 'muted small', text: 'Your words (they check these)' }),
+        el('p', { class: 'words', text: me.words }),
+        el('h3', { text: 'Joining' }),
+        list,
+        el('button', {
+          class: 'btn btn-quiet',
+          type: 'button',
+          text: 'Done',
+          onclick: () => (stop(), onDone()),
+        }),
+      ),
+    ),
   )
 
   Promise.all([ceremonyChannel(code), ensureTurn()]).then(([channel]) => {
@@ -245,9 +256,8 @@ export function renderCeremonyJoin(root, { me, myName, code, onJoined, onBack })
   }
 
   root.replaceChildren(
-    el('h2', { text: 'Joining a group' }),
-    area,
-    backButton(() => (fail(''), onBack())),
+    appBar({ title: 'Joining a group', onBack: () => (fail(''), onBack()) }),
+    page(el('div', { class: 'flow' }, area)),
   )
 
   if (code.inviterId === me.userId) {
