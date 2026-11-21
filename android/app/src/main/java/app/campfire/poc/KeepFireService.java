@@ -13,6 +13,9 @@ import android.os.IBinder;
 import android.os.PowerManager;
 
 /**
+ * Keeps Campfire relaying while it's open in the background (spec v4 D0/D5). Runs only while
+ * the app is open: swiping it away stops everything.
+ *
  * Keeps Campfire alive in the background so this phone can carry and pass on messages for
  * friends (spec v4 D5). Android requires a visible, permanent notification for this; it is
  * silent and minimal: no sound, no vibration, no badge, no message content, ever.
@@ -49,7 +52,7 @@ public class KeepFireService extends Service {
             wakeLock.setReferenceCounted(false);
             wakeLock.acquire();
         }
-        return START_STICKY;
+        return START_NOT_STICKY; // never restart on our own after being stopped
     }
 
     private void createChannel() {
@@ -78,6 +81,15 @@ public class KeepFireService extends Service {
             .setShowWhen(false)
             .setContentIntent(pending)
             .build();
+    }
+
+    // Swiping Campfire away from recent apps means "I'm done": stop relaying, remove the status
+    // line, keep nothing running. (Optional "hold the flame" mode, later, will skip this.)
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        stopSelf();
+        super.onTaskRemoved(rootIntent);
     }
 
     @Override

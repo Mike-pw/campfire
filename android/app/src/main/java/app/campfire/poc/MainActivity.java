@@ -1,22 +1,17 @@
 package app.campfire.poc;
 
 import android.Manifest;
-import android.annotation.SuppressLint;
 import android.app.Presentation;
-import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.media.Image;
 import android.media.ImageReader;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.PowerManager;
-import android.provider.Settings;
 import android.view.ViewGroup;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
@@ -45,7 +40,6 @@ public class MainActivity extends BridgeActivity {
             && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 1);
         }
-        askToRunInBackground();
         KeepFireService.start(this);
     }
 
@@ -129,18 +123,4 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    // Doze ignores wake locks and cuts the network for apps that aren't exempt from battery
-    // optimisation. Android shows its own one-time dialog; the person decides.
-    @SuppressLint("BatteryLife")
-    private void askToRunInBackground() {
-        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
-        if (pm == null || pm.isIgnoringBatteryOptimizations(getPackageName())) return;
-        try {
-            Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
-            intent.setData(Uri.parse("package:" + getPackageName()));
-            startActivity(intent);
-        } catch (Exception ignored) {
-            // Some devices don't offer this screen.
-        }
-    }
 }
