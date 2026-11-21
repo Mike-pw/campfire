@@ -88,6 +88,7 @@ const OFFLINE =
 
 const app = {
   me: null, // { userId, peerId, persistence }
+  pendingCode: null, // a scanned code that arrived before startup finished
   words: '',
   channels: new Map(), // channel.id -> channel (1:1 rooms we're in)
   wordsById: new Map(), // contact userId -> 'word-word-word'
@@ -183,7 +184,10 @@ function start(code) {
   // A pairing link opened while Campfire is already open in this tab only changes the #hash.
   window.addEventListener('hashchange', () => {
     const fresh = takePairFragment()
-    if (fresh && app.me) openCode(fresh)
+    if (!fresh) return
+    // Still starting up (e.g. the Android app was opened by a scanned code): keep it for later.
+    if (!app.me) app.pendingCode = fresh
+    else openCode(fresh)
   })
   document.addEventListener('visibilitychange', rejoinIfQuiet)
   const banner = document.getElementById('status')
@@ -238,7 +242,9 @@ async function afterName(code) {
   await Promise.all([...listContacts().map(connect), ...listGroups().map(connectGroup)])
   setInterval(applyRetention, PRUNE_EVERY_MS)
   startUptimeLog(connectivity)
-  if (code && openCode(code)) return
+  const scanned = code || app.pendingCode
+  app.pendingCode = null
+  if (scanned && openCode(scanned)) return
   goHome()
 }
 
