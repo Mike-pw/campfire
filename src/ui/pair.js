@@ -3,7 +3,15 @@ import { pairingChannel } from '../channels.js'
 import { isRealApp, MAX_NAME, PAIR_TTL_MS } from '../config.js'
 import { addContact, isBlocked } from '../contacts.js'
 import { fingerprint } from '../fingerprint.js'
-import { createPending, isPendingUsable, pairLink, parsePairCode } from '../pairing.js'
+import {
+  createPending,
+  frameCounter,
+  isFreshFrame,
+  isPendingUsable,
+  makeFrame,
+  pairLink,
+  parsePairCode,
+} from '../pairing.js'
 import { ensureTurn, startPairing } from '../room.js'
 import { appBar, el, page } from './dom.js'
 
@@ -15,6 +23,11 @@ const CANT_CONNECT =
 
 const BLOCKED = 'You removed this person earlier. Unblock them in Settings to pair again.'
 
+const STALE_SCANNER =
+  "That code was a few seconds too old. Scan the live code on your friend's screen."
+const STALE_INVITER =
+  'Someone used an old copy of your code (a screenshot?). Make a new one and let your friend scan it live.'
+
 const ERRORS = {
   'room-full': 'This code is already in use. Ask your friend to show a new code.',
   'decrypt-failed': "This code doesn't match.",
@@ -22,7 +35,14 @@ const ERRORS = {
 
 // Shared by both sides: wait for the partner, exchange names, compare words, both confirm.
 // `area` is the element this flow draws into. Returns a cancel function.
-function runPairing(area, { pairSecret, expectUserId, myUserId, myName, onSaved, onFail }) {
+// Living QR (spec v4 D4): the scanner hands back the frame it scanned; the inviter only goes on
+// if it's fresh. `frame` is the scanner's scanned frame (null on the inviter).
+function runPairing(
+  area,
+  { pairSecret, expectUserId, frame = null, myUserId, myName, onSaved, onFail },
+) {
+  const isInviter = !expectUserId
+  let verified = !isInviter
   let session = null
   let partnerId = null
   let theirName = ''
@@ -119,10 +139,20 @@ function runPairing(area, { pairSecret, expectUserId, myUserId, myName, onSaved,
       onPartner: (userId) => {
         if (isBlocked(userId)) return fail(BLOCKED)
         partnerId = userId
-        session.sendHello(myName).catch(() => {})
-        showConfirm()
+        session.sendHello(myName, frame ? { c: frame.c, t: frame.t } : {}).catch(() => {})
+        if (!isInviter) showConfirm() // the inviter waits for a fresh frame in their hello
       },
-      onHello: (name) => {
+      onHello: async (name, { frame: theirFrame, stale }) => {
+        if (!isInviter && stale) return fail(STALE_SCANNER)
+        if (isInviter && !verified) {
+          if (!(await isFreshFrame(pairSecret, theirFrame))) {
+            await session.sendHello('', { stale: true }).catch(() => {})
+            return fail(STALE_INVITER)
+          }
+          verified = true
+          theirName = name.slice(0, MAX_NAME * 2)
+          return showConfirm()
+        }
         theirName = name.slice(0, MAX_NAME * 2)
         if (nameInput && !nameInput.value) nameInput.value = theirName
       },
@@ -173,10 +203,22 @@ export function renderInvite(root, { me, myName, onSaved, onBack }) {
   function newCode() {
     stop()
     pending = createPending()
-    const link = pairLink(location.origin, me.userId, pending.pairSecret)
-    const qr = qrcode(0, 'M')
-    qr.addData(link)
-    qr.make()
+    const mine = pending
+    let link = ''
+    let shownFrame = -1
+    const img = el('img', { class: 'qr', alt: 'Pairing QR code (changes every few seconds)' })
+    // Living QR: a new frame every few seconds, so a forwarded screenshot goes stale.
+    const drawFrame = async () => {
+      const frame = await makeFrame(mine.pairSecret)
+      if (pending !== mine || frame.c === shownFrame) return
+      shownFrame = frame.c
+      link = pairLink(location.origin, me.userId, mine.pairSecret, frame)
+      const qr = qrcode(0, 'M')
+      qr.addData(link)
+      qr.make()
+      img.src = qr.createDataURL(6, 2)
+    }
+    drawFrame()
     const countdown = el('p', { class: 'muted' })
     // Testing only (previews/localhost): the real app is QR-only, so the code can't be
     // casually copied into a text message.
@@ -192,8 +234,10 @@ export function renderInvite(root, { me, myName, onSaved, onBack }) {
           },
         })
     area.replaceChildren(
-      el('img', { class: 'qr', src: qr.createDataURL(6, 2), alt: 'Pairing QR code' }),
-      el('p', { text: "Ask your friend to scan this with their phone's camera." }),
+      img,
+      el('p', {
+        text: "Ask your friend to scan this with their phone's camera. The code keeps changing: it only works live.",
+      }),
       countdown,
       copyBtn,
       el('button', { class: 'btn btn-quiet', type: 'button', text: 'New code', onclick: newCode }),
@@ -201,6 +245,7 @@ export function renderInvite(root, { me, myName, onSaved, onBack }) {
     const tick = () => {
       if (!isPendingUsable(pending)) return failed('This code expired.')
       if (flow?.hasPartner()) return clearInterval(ticker)
+      if (frameCounter() !== shownFrame) drawFrame()
       const left = Math.max(0, PAIR_TTL_MS - (Date.now() - pending.createdAt))
       const m = Math.floor(left / 60000)
       const s = String(Math.floor((left % 60000) / 1000)).padStart(2, '0')
@@ -253,6 +298,7 @@ export function renderJoining(root, { me, myName, code, onSaved, onBack }) {
   flow = runPairing(area, {
     pairSecret: code.pairSecret,
     expectUserId: code.inviterId,
+    frame: code.frame,
     myUserId: me.userId,
     myName,
     onSaved: (contact) => {

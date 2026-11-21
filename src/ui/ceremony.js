@@ -8,7 +8,7 @@ import { isRealApp, MAX_MEMBERS, MAX_NAME, PAIR_TTL_MS } from '../config.js'
 import { randomBase64url } from '../crypto.js'
 import { fingerprint } from '../fingerprint.js'
 import { parseWelcome, welcomeFor } from '../groups.js'
-import { joinLink } from '../pairing.js'
+import { frameCounter, isFreshFrame, joinLink, makeFrame } from '../pairing.js'
 import { ensureTurn, startCeremony } from '../room.js'
 import { normalizeName } from '../store.js'
 import { appBar, el, page } from './dom.js'
@@ -54,20 +54,26 @@ export function renderStartGroup(root, { onCreate, onBack }) {
 export function renderCeremonyHost(root, { me, myName, getGroup, admit, onDone }) {
   const code = randomBase64url(32)
   const startedAt = Date.now()
-  const link = joinLink(location.origin, me.userId, code)
-  const qr = qrcode(0, 'M')
-  qr.addData(link)
-  qr.make()
+  let link = ''
+  let shownFrame = -1
+  const img = el('img', { class: 'qr', alt: 'Group QR code (changes every few seconds)' })
+  // Living QR (spec v4 D4): a new frame every few seconds; screenshots go stale.
+  const drawFrame = async () => {
+    const frame = await makeFrame(code)
+    if (frame.c === shownFrame) return
+    shownFrame = frame.c
+    link = joinLink(location.origin, me.userId, code, frame)
+    const qr = qrcode(0, 'M')
+    qr.addData(link)
+    qr.make()
+    img.src = qr.createDataURL(6, 2)
+  }
+  drawFrame()
 
   const people = new Map() // userId -> { name, words, hostOk, theirOk, admitted, row }
   const list = el('ul', { class: 'plain stack' })
   const countdown = el('p', { class: 'muted small' })
-  const qrArea = el(
-    'div',
-    { class: 'stack' },
-    el('img', { class: 'qr', src: qr.createDataURL(6, 2), alt: 'Group QR code' }),
-    countdown,
-  )
+  const qrArea = el('div', { class: 'stack' }, img, countdown)
   let session = null
   let stopped = false
 
@@ -107,7 +113,7 @@ export function renderCeremonyHost(root, { me, myName, getGroup, admit, onDone }
 
   const tryAdmit = async (userId) => {
     const p = people.get(userId)
-    if (!p || p.admitted || !p.hostOk || !p.theirOk) return
+    if (!p || !p.verified || p.admitted || !p.hostOk || !p.theirOk) return
     p.admitted = true
     try {
       const group = admit(userId, p.name)
@@ -133,6 +139,7 @@ export function renderCeremonyHost(root, { me, myName, getGroup, admit, onDone }
       qrArea.replaceChildren(el('p', { class: 'muted', text: 'This code expired.' }))
       return clearInterval(ticker)
     }
+    if (frameCounter() !== shownFrame) drawFrame()
     const m = Math.floor(left / 60000)
     const s = String(Math.floor((left % 60000) / 1000)).padStart(2, '0')
     countdown.textContent = `Code works for ${m}:${s}. Anyone who scans it can ask to join.`
@@ -179,10 +186,15 @@ export function renderCeremonyHost(root, { me, myName, getGroup, admit, onDone }
       onJoin: async (userId) => {
         if (getGroup().members.includes(userId) && !people.has(userId)) return // already in
         if (!people.has(userId)) {
-          people.set(userId, { name: '', words: await fingerprint(userId), hostOk: false })
+          // Not listed until their hello proves they scanned the live code.
+          people.set(userId, {
+            name: '',
+            words: await fingerprint(userId),
+            hostOk: false,
+            verified: false,
+          })
         }
         session.sendHello(userId, myName).catch(() => {})
-        draw(userId)
       },
       onLeave: (userId) => {
         const p = people.get(userId)
@@ -191,9 +203,18 @@ export function renderCeremonyHost(root, { me, myName, getGroup, admit, onDone }
           people.delete(userId)
         }
       },
-      onHello: (userId, name) => {
+      onHello: async (userId, name, { frame }) => {
         const p = people.get(userId)
-        if (p) p.name = cleanName(name)
+        if (!p) return
+        if (!p.verified) {
+          if (!(await isFreshFrame(code, frame))) {
+            people.delete(userId)
+            session.sendHello(userId, '', { stale: true }).catch(() => {})
+            return
+          }
+          p.verified = true
+        }
+        p.name = cleanName(name)
         draw(userId)
       },
       onOk: (userId) => {
@@ -271,13 +292,19 @@ export function renderCeremonyJoin(root, { me, myName, code, onJoined, onBack })
       isHost: false,
       hostUserId: code.inviterId,
       onJoin: () => {
-        session.sendHello(code.inviterId, myName).catch(() => {})
+        const frame = code.frame ? { c: code.frame.c, t: code.frame.t } : {}
+        session.sendHello(code.inviterId, myName, frame).catch(() => {})
         showConfirm()
       },
       onLeave: () => {
         if (!done) fail('The host closed the code before you were let in.')
       },
-      onHello: (_userId, name) => {
+      onHello: (_userId, name, { stale }) => {
+        if (stale) {
+          return fail(
+            "That code was a few seconds too old. Scan the live code on the host's screen.",
+          )
+        }
         hostName = cleanName(name)
         if (whoLabel) whoLabel.textContent = `${hostName}’s words`
       },

@@ -40,7 +40,8 @@
 
 ## D4. Living QR (pairing and ceremony)
 - The QR changes every 5 s. Each frame carries a counter + `HMAC(secret, counter)` tag; the
-  scanner presents it in its hello, and the shower accepts only tags < 20 s old. A forwarded
+  scanner presents it in its hello, and the shower accepts only tags < 30 s old (20 s proved tight: camera app → browser → relays
+  takes several seconds). A forwarded
   screenshot goes stale before it's useful: you have to be looking at the screen.
 
 ## D5. Native Android (next)
