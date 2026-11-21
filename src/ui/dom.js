@@ -11,3 +11,7 @@ export function el(tag, props = {}, ...children) {
   node.append(...children) // strings become text nodes
   return node
 }
+
+// The one back control: a small ← pinned top-left (styles.css .back), so it takes no row.
+export const backButton = (onBack) =>
+  el('button', { class: 'back', type: 'button', text: '←', 'aria-label': 'Back', onclick: onBack })

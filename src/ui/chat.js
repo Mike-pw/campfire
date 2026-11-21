@@ -1,6 +1,6 @@
 import { MAX_TEXT, SEND_INTERVAL_MS } from '../config.js'
 import { makePost } from '../feed.js'
-import { el } from './dom.js'
+import { backButton, el } from './dom.js'
 
 const hhmm = (ts) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 const chars = (s) => [...s].length
@@ -107,7 +107,7 @@ export function renderChat(root, { me, friend, getTimeline, isOnline, onSend, on
     el(
       'header',
       { class: 'chat-head' },
-      el('button', { class: 'link', type: 'button', text: '← Back', onclick: onBack }),
+      backButton(onBack),
       el(
         'div',
         {},

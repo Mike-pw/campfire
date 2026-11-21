@@ -2,7 +2,7 @@
 // new topic, and group info (members + words, invite in person, leave).
 // All user text goes through textContent (el()).
 import { MAX_COMMENT, MAX_TITLE, MAX_TOPIC_TEXT, SEND_INTERVAL_MS } from '../config.js'
-import { el } from './dom.js'
+import { backButton, el } from './dom.js'
 
 const ago = (ts, now = Date.now()) => {
   const m = Math.round((now - ts) / 60000)
@@ -12,8 +12,7 @@ const ago = (ts, now = Date.now()) => {
   if (h < 24) return `${h} h ago`
   return `${Math.round(h / 24)} d ago`
 }
-const back = (onBack) =>
-  el('button', { class: 'link back', type: 'button', text: '← Back', onclick: onBack })
+const back = (onBack) => backButton(onBack)
 
 // Topic list. Returns refresh().
 export function renderGroup(

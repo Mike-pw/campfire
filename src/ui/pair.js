@@ -5,7 +5,7 @@ import { addContact, isBlocked } from '../contacts.js'
 import { fingerprint } from '../fingerprint.js'
 import { createPending, isPendingUsable, pairLink, parsePairCode } from '../pairing.js'
 import { ensureTurn, startPairing } from '../room.js'
-import { el } from './dom.js'
+import { backButton, el } from './dom.js'
 
 const SCAN_TIMEOUT_MS = 45 * 1000
 // After a failed direct-connection attempt, wait this long for a retry before giving up.
@@ -224,12 +224,7 @@ export function renderInvite(root, { me, myName, onSaved, onBack }) {
   root.replaceChildren(
     el('h2', { text: 'Add a friend' }),
     area,
-    el('button', {
-      class: 'link',
-      type: 'button',
-      text: 'Back',
-      onclick: () => (stop(), onBack()),
-    }),
+    backButton(() => (stop(), onBack())),
   )
   newCode()
   return stop
@@ -251,12 +246,7 @@ export function renderJoining(root, { me, myName, code, onSaved, onBack }) {
   root.replaceChildren(
     el('h2', { text: 'Pairing' }),
     area,
-    el('button', {
-      class: 'link',
-      type: 'button',
-      text: 'Back',
-      onclick: () => (flow?.cancel(), onBack()),
-    }),
+    backButton(() => (flow?.cancel(), onBack())),
   )
   if (code.inviterId === me.userId) {
     failed("That's your own code. Your friend needs to scan it.")
@@ -308,7 +298,7 @@ export function renderPaste(root, { onCode, onBack }) {
         class: 'muted small',
         text: 'Pair with your friend right next to you, then compare the words out loud.',
       }),
-      el('button', { class: 'link', type: 'button', text: 'Back', onclick: onBack }),
+      backButton(onBack),
     )
     return
   }
@@ -330,10 +320,5 @@ export function renderPaste(root, { onCode, onBack }) {
       error.textContent = "That doesn't look like a Campfire code." // never echo what was pasted
     }
   })
-  root.replaceChildren(
-    el('h2', { text: 'Scan a code' }),
-    steps,
-    form,
-    el('button', { class: 'link', type: 'button', text: 'Back', onclick: onBack }),
-  )
+  root.replaceChildren(el('h2', { text: 'Scan a code' }), steps, form, backButton(onBack))
 }

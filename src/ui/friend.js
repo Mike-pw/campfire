@@ -1,6 +1,6 @@
 import { MAX_NAME } from '../config.js'
 import { normalizeName } from '../store.js'
-import { el } from './dom.js'
+import { backButton, el } from './dom.js'
 
 // The ⓘ screen for one friend: verify words, rename, remove (which also blocks).
 export function renderFriend(root, { friend, myWords, theirWords, onRename, onRemove, onBack }) {
@@ -40,7 +40,7 @@ export function renderFriend(root, { friend, myWords, theirWords, onRename, onRe
   })
 
   root.replaceChildren(
-    el('button', { class: 'link back', type: 'button', text: '← Back', onclick: onBack }),
+    backButton(onBack),
     el('h2', { text: friend.name }),
     el(
       'section',
