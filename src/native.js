@@ -28,3 +28,20 @@ export function stopOfferingOverNfc() {
     ?.clearNfcLink()
     .catch(() => {})
 }
+
+// ---- Message notifications (Android app; created on the phone, no push server) ----------
+
+// Is anyone looking at Campfire right now? (Set by the Android app when it leaves the screen.)
+export const inBackground = () => globalThis.campfireBackground === true
+
+export function notifyNative(conversation, title, text) {
+  plugin()
+    ?.notify({ conversation, title, text })
+    .catch(() => {})
+}
+
+export function clearNotifications(conversation) {
+  plugin()
+    ?.clearNotifications({ conversation })
+    .catch(() => {})
+}

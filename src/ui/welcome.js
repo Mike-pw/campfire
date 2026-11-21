@@ -1,6 +1,7 @@
 import { MAX_NAME } from '../config.js'
 import { normalizeName, setName } from '../store.js'
 import { appBar, el, page } from './dom.js'
+import { howItWorks } from './how.js'
 
 // First run (and "Change name"): ask for a display name.
 export function renderWelcome(root, { initialName = '', onDone }) {
@@ -40,11 +41,8 @@ export function renderWelcome(root, { initialName = '', onDone }) {
         'div',
         { class: 'empty' },
         el('img', { class: 'hero-logo', src: '/logo.svg', alt: '', width: '72', height: '72' }),
-        el('p', { class: 'empty-title', text: 'Welcome' }),
-        el('p', {
-          class: 'muted',
-          text: "Private chat with people you've met in person. Messages go phone to phone, never through our servers.",
-        }),
+        el('p', { class: 'empty-title', text: initialName ? 'Your name' : 'Welcome to Campfire' }),
+        initialName ? '' : howItWorks(),
       ),
       form,
     ),

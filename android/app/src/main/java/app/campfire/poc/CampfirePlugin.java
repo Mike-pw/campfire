@@ -1,6 +1,12 @@
 package app.campfire.poc;
 
 import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
 import android.content.ComponentName;
 import android.nfc.NfcAdapter;
 import android.nfc.cardemulation.CardEmulation;
@@ -12,13 +18,74 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.util.regex.Pattern;
 
-/** The web app's small window into the Android app (spec v4 D5): tap-to-pair over NFC. */
+/**
+ * The web app's small window into the Android app (spec v4 D5): tap-to-pair over NFC, and
+ * message notifications created on the phone itself (no push server, nothing leaves the phone).
+ */
 @CapacitorPlugin(name = "Campfire")
 public class CampfirePlugin extends Plugin {
     // Only exact Campfire pairing/ceremony links can be offered over NFC.
     private static final Pattern LINK = Pattern.compile(
         "^https://campfire\\.mknoel88\\.workers\\.dev/#(pair|join)=[0-9A-Za-z]{22}\\.[A-Za-z0-9_-]{43}"
             + "(\\.[0-9]{1,12}\\.[A-Za-z0-9_-]{16})?$");
+
+    static final String MESSAGES_CHANNEL = "campfire-messages";
+    static final String EXTRA_OPEN = "app.campfire.poc.OPEN";
+    // Conversation ids the page may use: direct:<userId> or group:<groupId>.
+    static final Pattern CONVERSATION = Pattern.compile("^(direct:[0-9A-Za-z]{22}|group:[A-Za-z0-9_-]{16})$");
+    private static final int MAX_TEXT = 200;
+
+    private static String clip(String s, int max) {
+        if (s == null) return "";
+        s = s.replaceAll("\\s+", " ").trim();
+        return s.length() > max ? s.substring(0, max - 1) + "…" : s;
+    }
+
+    @PluginMethod
+    public void notify(PluginCall call) {
+        String conversation = call.getString("conversation");
+        if (conversation == null || !CONVERSATION.matcher(conversation).matches()) {
+            call.reject("Bad conversation");
+            return;
+        }
+        Context context = getContext();
+        NotificationManager nm = context.getSystemService(NotificationManager.class);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel channel = new NotificationChannel(
+                MESSAGES_CHANNEL, "Messages", NotificationManager.IMPORTANCE_DEFAULT);
+            channel.setDescription("New messages and posts from your friends.");
+            nm.createNotificationChannel(channel);
+        }
+        Intent open = new Intent(context, MainActivity.class)
+            .putExtra(EXTRA_OPEN, conversation)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent tap = PendingIntent.getActivity(
+            context, conversation.hashCode(), open,
+            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+            ? new Notification.Builder(context, MESSAGES_CHANNEL)
+            : new Notification.Builder(context);
+        Notification notification = builder
+            .setSmallIcon(R.drawable.ic_stat_campfire)
+            .setContentTitle(clip(call.getString("title"), 64))
+            .setContentText(clip(call.getString("text"), MAX_TEXT))
+            .setStyle(new Notification.BigTextStyle().bigText(clip(call.getString("text"), MAX_TEXT)))
+            .setCategory(Notification.CATEGORY_MESSAGE)
+            .setVisibility(Notification.VISIBILITY_PRIVATE) // lock screen: "Campfire", no content
+            .setAutoCancel(true)
+            .setContentIntent(tap)
+            .build();
+        nm.notify(conversation, 1, notification);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void clearNotifications(PluginCall call) {
+        String conversation = call.getString("conversation");
+        NotificationManager nm = getContext().getSystemService(NotificationManager.class);
+        if (conversation != null && CONVERSATION.matcher(conversation).matches()) nm.cancel(conversation, 1);
+        call.resolve();
+    }
 
     @PluginMethod
     public void nfcStatus(PluginCall call) {
