@@ -59,6 +59,8 @@ export function renderStartGroup(root, { friends = [], onCreate, onBack }) {
   const typeHint = el('p', { class: 'muted small', text: TYPES[0][2] })
   type.addEventListener('change', () => {
     typeHint.textContent = TYPES.find(([v]) => v === type.value)[2]
+    // Close circles grow only through people already paired 1:1: no code for strangers.
+    withCode.hidden = type.value === 'close'
   })
   const form = el(
     'form',
@@ -73,7 +75,12 @@ export function renderStartGroup(root, { friends = [], onCreate, onBack }) {
   form.addEventListener('submit', (event) => {
     event.preventDefault()
     // No friends yet: a group always starts with a code for the people around you.
-    submit(friends.length === 0)
+    if (friends.length === 0 && type.value === 'close') {
+      error.textContent =
+        'A close circle needs friends you’ve paired with 1:1. Pair first, then start it.'
+      return
+    }
+    submit(friends.length === 0 && type.value !== 'close')
   })
   const who = friends.length
     ? [
