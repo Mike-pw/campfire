@@ -7,6 +7,8 @@ export default [
     languageOptions: { ecmaVersion: 'latest', sourceType: 'module' },
     rules: {
       'no-unused-vars': 'error',
+      'no-dupe-keys': 'error',
+      'no-undef': 'off',
       'no-eval': 'error',
       'no-implied-eval': 'error',
       'no-new-func': 'error',

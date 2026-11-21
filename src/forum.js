@@ -69,7 +69,8 @@ export function makeComment(on, text, now) {
 // ---- Validation (Trystero `validate` hook for group rooms) ---------------------------------
 
 // Posts that are signed by their author and can be carried by other members.
-export const SIGNED_KINDS = ['topic', 'comment', 'seal', 'dissolve']
+export const SIGNED_KINDS = ['topic', 'comment', 'seal', 'dissolve', 'vaultdef', 'vaultnote']
+const B64_RE = /^[A-Za-z0-9_-]+$/
 
 function validBody(post) {
   const { kind, body } = post
@@ -93,6 +94,39 @@ function validBody(post) {
     )
   }
   if (kind === 'dissolve') return isPlainObject(body) && hasExactly(body, [])
+  // Vault: who holds the key pieces, and encrypted notes (only the vault key opens them).
+  if (kind === 'vaultdef') {
+    return (
+      isPlainObject(body) &&
+      hasExactly(body, ['vault', 'holders', 'iv', 'ct']) &&
+      typeof body.iv === 'string' &&
+      body.iv.length === 16 &&
+      B64_RE.test(body.iv) &&
+      typeof body.ct === 'string' &&
+      body.ct.length <= 200 &&
+      B64_RE.test(body.ct) &&
+      typeof body.vault === 'string' &&
+      ID_RE.test(body.vault) &&
+      Array.isArray(body.holders) &&
+      body.holders.length >= 1 &&
+      body.holders.length <= MAX_MEMBERS &&
+      body.holders.every((id) => typeof id === 'string' && USER_ID_RE.test(id))
+    )
+  }
+  if (kind === 'vaultnote') {
+    return (
+      isPlainObject(body) &&
+      hasExactly(body, ['vault', 'iv', 'ct']) &&
+      typeof body.vault === 'string' &&
+      ID_RE.test(body.vault) &&
+      typeof body.iv === 'string' &&
+      body.iv.length === 16 &&
+      B64_RE.test(body.iv) &&
+      typeof body.ct === 'string' &&
+      body.ct.length <= 3300 &&
+      B64_RE.test(body.ct)
+    )
+  }
   if (kind === 'comment') {
     return (
       isPlainObject(body) &&

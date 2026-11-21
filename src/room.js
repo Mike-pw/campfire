@@ -108,7 +108,10 @@ export function loadIdentity() {
 // secret is ignored and counted (net panel "unexpected peers seen"). Group rooms: slots are
 // shape-checked here; main.js only shows posts from members (membership can grow while a slot
 // is already here, so the member filter can't be a one-time gate).
-export function joinChannel(channel, { onPresence, onFeed, onCarryHave, onCarryGive }) {
+export function joinChannel(
+  channel,
+  { onPresence, onFeed, onCarryHave, onCarryGive, onVaultShare, onVaultGive },
+) {
   if (rooms.has(channel.id)) return
   const isGroup = channel.type === 'group'
   const room = joinRoom(
@@ -118,9 +121,17 @@ export function joinChannel(channel, { onPresence, onFeed, onCarryHave, onCarryG
   // Carrying copies (spec v4 D2): inventories and missing posts, member to member.
   let carry = null
   if (isGroup) {
-    carry = { have: room.makeAction('carry:have'), give: room.makeAction('carry:give') }
+    carry = {
+      have: room.makeAction('carry:have'),
+      give: room.makeAction('carry:give'),
+      // Vault: a holder's key piece (at creation), and a piece sent to whoever is opening it.
+      vshare: room.makeAction('vault:share'),
+      vgive: room.makeAction('vault:give'),
+    }
     carry.have.onMessage((data, { userId }) => onCarryHave?.(userId, data))
     carry.give.onMessage((data, { userId }) => onCarryGive?.(userId, data))
+    carry.vshare.onMessage((data, { userId }) => onVaultShare?.(userId, data))
+    carry.vgive.onMessage((data, { userId }) => onVaultGive?.(userId, data))
   }
   // One signed slot per person in this room. Initial value null = "nothing written yet": it is
   // never broadcast, so a fresh start can't overwrite anything. We only write on a real send.
