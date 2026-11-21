@@ -17,6 +17,9 @@
   its own retention setting allows. Slot cap stays 50 posts per person; older ones remain in the
   local store of both devices.
 - Still never on a server, never in logs, localStorage, sessionStorage or Cache Storage.
+- *Considered and deferred:* splitting the key across both devices so history is readable only
+  while both are online. Rejected for v1 (you couldn't read your own history while your friend is
+  offline); kept as a future "vault" / social-recovery idea.
 
 ## D2. No notifications, no push, no servers for messaging
 - No Web Push, no system notifications, no badges, no typing indicators.
@@ -28,6 +31,7 @@
 - Home, chat header and message rows no longer show the three words.
 - An **ⓘ** next to a name opens "Verify": your words and theirs, with "compare out loud" text.
 - Pairing still shows both sets of words (that's where verification matters).
+- The big logo and app name are reduced to a small header (or dropped) so content comes first.
 
 ## D4. Groups — "the campfire ceremony" + forum-style posts
 - **Creation:** one person taps **Start a group**, names it, and shows a group QR. Everyone
@@ -43,7 +47,8 @@
   - `topic`: `{ title (1–120), body (0–2000) }`
   - `comment`: `{ on: <topic id>, body (1–1000) }` — one level (no nested threads in v1)
   - `vote`: `{ on: <topic id>, v: 1 | -1 }` — latest vote per person per topic counts
-- **UI:** group screen = list of topics sorted by score (👍 − 👎), then newest; topic screen =
+- **UI:** group screen = list of topics with a **Top / New** toggle (Top = score 👍 − 👎, then
+  newest; New = newest first; choice remembered per device); topic screen =
   body + comments (chronological) + 👍/👎. Same retention setting as chats.
 - 1:1 chats stay as they are.
 
@@ -51,9 +56,10 @@
 - Torrent-style delivery when people are never online at the same time (friends carry copies).
 - Own signalling on Cloudflare to replace volunteer Nostr relays.
 - Upvote = "I carry a copy" semantics.
+- Split-key "vault" (needs several members present to read); social recovery.
 
 ## New milestones
-- **M4 — Refinements:** D3 (words behind ⓘ), D2 unread cue, Remove contact + block/unblock,
+- **M4 — Refinements:** D3 (words behind ⓘ, smaller logo/name), D2 unread cue, Remove contact + block/unblock,
   Settings screen (name, verify, retention, forget all, blocked list, version), pairing link
   opened in an already-open tab (hashchange) handled.
 - **M5 — Messages on device:** D1, with tests (encryption round-trip, retention pruning,
