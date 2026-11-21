@@ -28,8 +28,17 @@ export function startUptimeLog(sample) {
     }
     write(KEY, JSON.stringify([...loadLog(), entry].slice(-KEEP)))
   }
-  tick()
-  return setInterval(tick, EVERY_MS)
+  let last = 0
+  const maybeTick = () => {
+    if (Date.now() - last < EVERY_MS - 5000) return
+    last = Date.now()
+    tick()
+  }
+  maybeTick()
+  // The Android shell pulses the page from native code (a hidden web view stops running its
+  // own timers after a few minutes). Rate-limited: at most one entry a minute.
+  window.campfirePulse = maybeTick
+  return setInterval(maybeTick, EVERY_MS)
 }
 
 // Summary over the last `hours`: share of minutes the app was alive (in background too), and
