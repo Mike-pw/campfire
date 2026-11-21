@@ -1,0 +1,175 @@
+import { describe, expect, it } from 'vitest'
+import { GROUP_SLOT_BUDGET, MAX_MEMBERS, TTL_MS } from '../src/config.js'
+import {
+  closeMembership,
+  commentsFor,
+  emptyGroupSlot,
+  fitGroupSlot,
+  makeComment,
+  makeTopic,
+  score,
+  topicList,
+  validateGroupSlot,
+} from '../src/forum.js'
+
+const NOW = 1_800_000_000_000
+const uid = (c) => c.repeat(22)
+const [A, B, C, X] = ['A', 'B', 'C', 'X'].map(uid)
+const slot = (over = {}) => ({ ...emptyGroupSlot('Sam'), ...over })
+const seenOf = (...posts) => new Map(posts.map((p) => [`${p.userId}:${p.id}`, p]))
+const by = (userId, post) => ({ userId, ...post })
+
+describe('making posts', () => {
+  it('topics need a title; limits are in characters', () => {
+    expect(makeTopic('  Saturday hike? ', '', NOW).body).toEqual({
+      title: 'Saturday hike?',
+      text: '',
+    })
+    expect(() => makeTopic('  ', 'x', NOW)).toThrow('Title needed')
+    expect(() => makeTopic('🔥'.repeat(121), '', NOW)).toThrow('Title too long')
+    expect(makeTopic('🔥'.repeat(120), '', NOW).body.title).toHaveLength(240) // UTF-16 units
+  })
+
+  it('comments must point at a topic key', () => {
+    const t = by(A, makeTopic('t', '', NOW))
+    expect(makeComment(`${A}:${t.id}`, 'yes', NOW).body.on).toBe(`${A}:${t.id}`)
+    expect(() => makeComment('nope', 'yes', NOW)).toThrow('Bad topic')
+    expect(() => makeComment(`${A}:${t.id}`, '  ', NOW)).toThrow('Empty comment')
+  })
+})
+
+describe('validateGroupSlot', () => {
+  const topic = makeTopic('Hike', 'Sat 9am', NOW)
+  const comment = makeComment(`${A}:${topic.id}`, 'in!', NOW)
+
+  it('accepts a well-formed slot', () => {
+    expect(
+      validateGroupSlot(
+        slot({ posts: [topic, comment], admitted: [A, B], votes: { [`${A}:${topic.id}`]: 1 } }),
+        NOW,
+      ),
+    ).toBe(true)
+  })
+
+  it('rejects extra or missing fields, bad votes, bad admitted lists', () => {
+    expect(validateGroupSlot({ ...slot(), extra: 1 }, NOW)).toBe(false)
+    const noVotes = slot()
+    delete noVotes.votes
+    expect(validateGroupSlot(noVotes, NOW)).toBe(false)
+    expect(validateGroupSlot(slot({ votes: { [`${A}:${topic.id}`]: 2 } }), NOW)).toBe(false)
+    expect(validateGroupSlot(slot({ votes: { 'not-a-key': 1 } }), NOW)).toBe(false)
+    expect(validateGroupSlot(slot({ admitted: ['short'] }), NOW)).toBe(false)
+    expect(validateGroupSlot(slot({ admitted: Array(MAX_MEMBERS + 1).fill(A) }), NOW)).toBe(false)
+  })
+
+  it('rejects malformed topics and comments', () => {
+    const bad = [
+      { ...topic, body: { title: '', text: '' } },
+      { ...topic, body: { title: 'x'.repeat(121), text: '' } },
+      { ...topic, body: { title: 'ok' } },
+      { ...comment, body: { on: 'x', text: 'hi' } },
+      { ...comment, body: { on: `${A}:${topic.id}`, text: '' } },
+      { ...topic, ts: NOW - TTL_MS - 11 * 60 * 1000 },
+    ]
+    for (const p of bad) expect(validateGroupSlot(slot({ posts: [p] }), NOW)).toBe(false)
+  })
+
+  it('accepts unknown kinds for the future (small), and duplicate ids are rejected', () => {
+    expect(
+      validateGroupSlot(slot({ posts: [{ ...topic, kind: 'poll', body: { q: 1 } }] }), NOW),
+    ).toBe(true)
+    expect(validateGroupSlot(slot({ posts: [topic, topic] }), NOW)).toBe(false)
+  })
+})
+
+describe('fitGroupSlot', () => {
+  it('drops posts past retention and keeps the slot under budget, oldest first', () => {
+    const big = Array.from({ length: 50 }, (_, i) => makeTopic('t', 'x'.repeat(1999), NOW - 50 + i))
+    const fitted = fitGroupSlot(slot({ posts: big }), NOW)
+    expect(new TextEncoder().encode(JSON.stringify(fitted)).length).toBeLessThanOrEqual(
+      GROUP_SLOT_BUDGET,
+    )
+    expect(fitted.posts.at(-1)).toEqual(big.at(-1))
+    expect(validateGroupSlot(fitted, NOW)).toBe(true)
+    const day = 24 * 60 * 60 * 1000
+    const old = makeTopic('old', '', NOW - 2 * day)
+    expect(fitGroupSlot(slot({ posts: [old] }), NOW, day).posts).toEqual([])
+  })
+
+  it('forgets votes on topics that are gone', () => {
+    const v = { [`${A}:aaaaaaaaaaaa`]: 1, [`${B}:bbbbbbbbbbbb`]: -1 }
+    const fitted = fitGroupSlot(slot({ votes: v }), NOW, TTL_MS, new Set([`${A}:aaaaaaaaaaaa`]))
+    expect(fitted.votes).toEqual({ [`${A}:aaaaaaaaaaaa`]: 1 })
+  })
+})
+
+describe('closeMembership', () => {
+  it('adds people vouched for by members, transitively', () => {
+    const slots = new Map([
+      [A, slot({ admitted: [B] })],
+      [B, slot({ admitted: [C] })],
+    ])
+    expect(closeMembership([A], slots).sort()).toEqual([A, B, C].sort())
+  })
+
+  it("ignores lists from people who aren't members", () => {
+    const slots = new Map([[X, slot({ admitted: [X, C] })]])
+    expect(closeMembership([A], slots)).toEqual([A])
+  })
+
+  it('never grows past the member cap', () => {
+    const many = Array.from(
+      { length: 30 },
+      (_, i) => `${String(i).padStart(2, '0')}${'z'.repeat(20)}`,
+    )
+    const slots = new Map([
+      [A, slot({ admitted: many.slice(0, MAX_MEMBERS) })],
+      [many[0], slot({ admitted: many })],
+    ])
+    expect(closeMembership([A], slots).length).toBe(MAX_MEMBERS)
+  })
+})
+
+describe('topics, votes, comments', () => {
+  const t1 = by(A, { ...makeTopic('Older but loved', '', NOW - 5000) })
+  const t2 = by(B, { ...makeTopic('Newest', '', NOW) })
+  const k1 = `${A}:${t1.id}`
+  const k2 = `${B}:${t2.id}`
+  const c1 = by(B, makeComment(k1, 'yes', NOW - 100))
+  const c2 = by(A, makeComment(k1, 'great', NOW - 50))
+  const spam = by(X, makeTopic('Not a member', '', NOW))
+  const seen = seenOf(t1, t2, c1, c2, spam)
+  const votes = new Map([
+    [A, { [k1]: 1 }],
+    [B, { [k1]: 1, [k2]: -1 }],
+    [X, { [k2]: 1 }], // not a member: doesn't count
+  ])
+  const members = [A, B]
+
+  it('Top sorts by score, New by time; non-members are invisible', () => {
+    const top = topicList(seen, votes, { members, now: NOW, sort: 'top' })
+    expect(top.map((t) => t.body.title)).toEqual(['Older but loved', 'Newest'])
+    expect(top[0]).toMatchObject({ up: 2, down: 0, score: 2, comments: 2 })
+    expect(top[1]).toMatchObject({ up: 0, down: 1, score: -1 })
+    const fresh = topicList(seen, votes, { members, now: NOW, sort: 'new' })
+    expect(fresh.map((t) => t.body.title)).toEqual(['Newest', 'Older but loved'])
+  })
+
+  it('one vote per person: their current vote', () => {
+    expect(score(votes, k2, members)).toEqual({ up: 0, down: 1, score: -1 })
+    expect(score(votes, k2, [...members, X])).toEqual({ up: 1, down: 1, score: 0 })
+  })
+
+  it('comments are chronological and only for that topic', () => {
+    expect(commentsFor(seen, k1, { members, now: NOW }).map((c) => c.body.text)).toEqual([
+      'yes',
+      'great',
+    ])
+    expect(commentsFor(seen, k2, { members, now: NOW })).toEqual([])
+  })
+
+  it('retention hides old topics', () => {
+    const list = topicList(seen, votes, { members, now: NOW, keepMs: 1000 })
+    expect(list.map((t) => t.body.title)).toEqual(['Newest'])
+  })
+})

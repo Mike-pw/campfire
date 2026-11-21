@@ -1,0 +1,92 @@
+// Groups you belong to (localStorage), like contacts.js. Holds each group's secret (needed to
+// reach its room), its member userIds and their last-seen names. Never holds post text.
+import { MAX_GROUPS, MAX_MEMBERS } from './config.js'
+import { SECRET_RE, USER_ID_RE } from './pairing.js'
+import { normalizeName, read, write } from './store.js'
+
+const GROUPS_KEY = 'campfire.groups.v1'
+const GROUP_ID_RE = /^[A-Za-z0-9_-]{16}$/
+
+const isUserIdList = (list, max) =>
+  Array.isArray(list) &&
+  list.length <= max &&
+  list.every((id) => typeof id === 'string' && USER_ID_RE.test(id))
+
+const isValidGroup = (g) =>
+  g !== null &&
+  typeof g === 'object' &&
+  GROUP_ID_RE.test(g.id) &&
+  SECRET_RE.test(g.secret) &&
+  normalizeName(g.name) === g.name &&
+  USER_ID_RE.test(g.createdBy) &&
+  isUserIdList(g.members, MAX_MEMBERS) &&
+  g.members.includes(g.createdBy) &&
+  g.names !== null &&
+  typeof g.names === 'object' &&
+  Number.isSafeInteger(g.addedAt)
+
+function load() {
+  try {
+    const value = JSON.parse(read(GROUPS_KEY) ?? '[]')
+    return Array.isArray(value) ? value.filter(isValidGroup) : []
+  } catch {
+    return []
+  }
+}
+
+function save(list) {
+  if (!write(GROUPS_KEY, JSON.stringify(list))) throw new Error('Storage unavailable')
+}
+
+export const listGroups = () => load()
+export const getGroup = (id) => load().find((g) => g.id === id) ?? null
+
+// Insert or replace. Names are re-normalized; unknown/invalid ones are dropped.
+export function saveGroup(group) {
+  const names = {}
+  for (const id of group.members) {
+    const clean = normalizeName(group.names?.[id])
+    if (clean) names[id] = clean
+  }
+  const next = { ...group, names }
+  if (!isValidGroup(next)) throw new Error('Invalid group')
+  const others = load().filter((g) => g.id !== group.id)
+  if (others.length >= MAX_GROUPS) throw new Error('Too many groups')
+  save([...others, next])
+  return next
+}
+
+export function removeGroup(id) {
+  save(load().filter((g) => g.id !== id))
+}
+
+// What a new member receives from the host at the ceremony. Everything is re-checked: the
+// sender is a verified host, but their app could still be buggy or modified.
+export function parseWelcome(data, { hostUserId, myUserId }, now = Date.now()) {
+  if (data === null || typeof data !== 'object' || data.v !== 1) throw new Error('Bad welcome')
+  const { name, secret, createdBy, members, names } = data
+  const clean = normalizeName(name)
+  if (!clean || !SECRET_RE.test(secret) || !USER_ID_RE.test(createdBy)) {
+    throw new Error('Bad welcome')
+  }
+  if (!isUserIdList(members, MAX_MEMBERS)) throw new Error('Bad welcome')
+  if (!members.includes(createdBy) || !members.includes(hostUserId)) throw new Error('Bad welcome')
+  if (!members.includes(myUserId)) throw new Error('Bad welcome')
+  return {
+    name: clean,
+    secret,
+    createdBy,
+    members: [...new Set(members)],
+    names: names !== null && typeof names === 'object' ? names : {},
+    addedAt: now,
+  }
+}
+
+export const welcomeFor = (group) => ({
+  v: 1,
+  name: group.name,
+  secret: group.secret,
+  createdBy: group.createdBy,
+  members: group.members,
+  names: group.names,
+})

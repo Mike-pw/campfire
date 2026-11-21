@@ -1,7 +1,7 @@
 import './styles.css'
 import { registerSW } from 'virtual:pwa-register'
-import { directChannel } from './channels.js'
-import { CANONICAL_ORIGIN } from './config.js'
+import { directChannel, groupChannel, groupKeys } from './channels.js'
+import { CANONICAL_ORIGIN, MAX_MEMBERS } from './config.js'
 import {
   getContact,
   listBlocked,
@@ -10,7 +10,18 @@ import {
   renameContact,
   unblock,
 } from './contacts.js'
+import { randomBase64url } from './crypto.js'
 import { absorb, timeline } from './feed.js'
+import {
+  closeMembership,
+  commentsFor,
+  emptyGroupSlot,
+  fitGroupSlot,
+  makeComment,
+  makeTopic,
+  topicList,
+} from './forum.js'
+import { getGroup, listGroups, removeGroup, saveGroup } from './groups.js'
 import { fingerprint } from './fingerprint.js'
 import { parsePairCode, takePairFragment } from './pairing.js'
 import {
@@ -21,10 +32,12 @@ import {
   leaveChannel,
   loadIdentity,
   onError,
+  onlineMembers,
   postToChannel,
   pruneOwnSlots,
   clearOwnSlots,
   seedOwnSlot,
+  updateOwnSlot,
 } from './room.js'
 import {
   forgetCutoff,
@@ -34,12 +47,16 @@ import {
   getRetentionDays,
   getRetentionMs,
   markRead,
+  read,
   setForgetCutoff,
   setRetentionDays,
+  write,
 } from './store.js'
 import { el } from './ui/dom.js'
+import { renderCeremonyHost, renderCeremonyJoin, renderStartGroup } from './ui/ceremony.js'
 import { renderChat } from './ui/chat.js'
 import { renderFriend } from './ui/friend.js'
+import { renderGroup, renderGroupInfo, renderNewTopic, renderTopic } from './ui/group.js'
 import { renderHome } from './ui/home.js'
 import { renderNetPanel } from './ui/netpanel.js'
 import { renderInvite, renderJoining, renderPaste } from './ui/pair.js'
@@ -64,6 +81,8 @@ const app = {
   // and saved to the encrypted on-device vault; keeps messages on screen while a friend is away.
   seen: new Map(),
   vault: null, // vault.js, or null if this browser can't store (then memory only)
+  // group id -> { slots: Map userId -> latest slot, votes: Map userId -> {topicKey: ±1} }
+  groups: new Map(),
   cleanup: () => {}, // stops timers of the current screen
   refresh: () => {}, // redraws the current screen after a post or presence change
 }
@@ -147,12 +166,7 @@ function start(code) {
   // A pairing link opened while Campfire is already open in this tab only changes the #hash.
   window.addEventListener('hashchange', () => {
     const fresh = takePairFragment()
-    if (!fresh || !app.me) return
-    try {
-      openJoining(parsePairCode(fresh))
-    } catch {
-      // never echo the code
-    }
+    if (fresh && app.me) openCode(fresh)
   })
   document.addEventListener('visibilitychange', rejoinIfQuiet)
   const banner = document.getElementById('status')
@@ -168,7 +182,7 @@ function start(code) {
     // while the other succeeds. Only warn if that friend is still unreachable a bit later.
     // (Pairing has its own messages.)
     if (!app.channels.has(channelId)) return
-    setTimeout(() => !isOnline(channelId) && showBanner(errCode), 4000)
+    setTimeout(() => !anyoneHere(channelId) && showBanner(errCode), 4000)
   })
   if (!getName()) return show((root) => renderWelcome(root, { onDone: () => afterName(code) }))
   afterName(code)
@@ -184,16 +198,23 @@ async function afterName(code) {
   }
   app.words = await fingerprint(app.me.userId)
   await loadStoredMessages()
-  await Promise.all(listContacts().map(connect))
+  await Promise.all([...listContacts().map(connect), ...listGroups().map(connectGroup)])
   setInterval(applyRetention, PRUNE_EVERY_MS)
-  if (code) {
-    try {
-      return openJoining(parsePairCode(code))
-    } catch {
-      // fall through to home; never echo the code
-    }
-  }
+  if (code && openCode(code)) return
   goHome()
+}
+
+// A scanned code: add a friend (#pair=) or join a group ceremony (#join=). Never echoes it.
+function openCode(raw) {
+  let code
+  try {
+    code = parsePairCode(raw)
+  } catch {
+    return false
+  }
+  if (code.type === 'join') openCeremonyJoin(code)
+  else openJoining(code)
+  return true
 }
 
 // Decrypt what this device kept, dropping anything past retention, forgotten, or belonging to
@@ -203,7 +224,10 @@ async function loadStoredMessages() {
   if (!app.vault) return
   const keepFrom = Date.now() - getRetentionMs()
   await app.vault.pruneBefore(keepFrom).catch(() => {})
-  const live = new Set(listContacts().map((c) => `direct:${c.userId}`))
+  const live = new Set([
+    ...listContacts().map((c) => `direct:${c.userId}`),
+    ...listGroups().map((g) => `group:${g.id}`),
+  ])
   const stored = await app.vault.loadAll().catch(() => new Map())
   for (const [channelId, posts] of stored) {
     if (!live.has(channelId)) {
@@ -213,7 +237,9 @@ async function loadStoredMessages() {
     const cutoff = forgetCutoff(channelId)
     const seen = seenFor(channelId)
     for (const p of posts) {
-      if (p.ts >= keepFrom && p.ts > cutoff) seen.set(`${p.userId}:${p.id}`, p)
+      if (p.ts < keepFrom || p.ts <= cutoff) continue
+      if (p.kind === 'votes') gstate(channelId.slice(6)).votes.set(p.userId, p.body)
+      else seen.set(`${p.userId}:${p.id}`, p)
     }
   }
 }
@@ -248,13 +274,25 @@ const channelHandlers = (channelId) => ({
 async function connect(contact) {
   app.wordsById.set(contact.userId, await fingerprint(contact.userId))
   const channel = await directChannel(app.me.userId, contact)
+  channel.handlers = channelHandlers(channel.id)
+  channel.reseed = () => {
+    const mine = myPosts(channel.id, ['text'])
+    seedOwnSlot(channel.id, getName(), mine, getRetentionMs()).catch(() => {})
+  }
   app.channels.set(channel.id, channel)
-  joinChannel(channel, channelHandlers(channel.id))
-  const mine = [...seenFor(channel.id).values()]
-    .filter((p) => p.userId === app.me.userId)
-    .map(({ id, kind, ts, body }) => ({ id, kind, ts, body }))
-  seedOwnSlot(channel.id, getName(), mine, getRetentionMs()).catch(() => {})
+  joinChannel(channel, channel.handlers)
+  channel.reseed()
 }
+
+// Our own stored posts in a channel, as slot posts (no userId).
+const myPosts = (channelId, kinds) =>
+  [...seenFor(channelId).values()]
+    .filter((p) => p.userId === app.me.userId && kinds.includes(p.kind))
+    .map(({ id, kind, ts, body }) => ({ id, kind, ts, body }))
+
+// Is anyone else in this room right now? (1:1: the friend; group: any member.)
+const anyoneHere = (channelId) =>
+  channelId.startsWith('group:') ? onlineMembers(channelId).length > 0 : isOnline(channelId)
 
 // Android drops WebRTC in the background. When we come back, give rooms 5 s to recover on
 // their own, then leave and rejoin any that still have no friend in them.
@@ -263,8 +301,11 @@ function rejoinIfQuiet() {
   setTimeout(async () => {
     await ensureTurn() // refresh credentials if they're getting old
     for (const channel of app.channels.values()) {
-      if (isOnline(channel.id)) continue
-      leaveChannel(channel.id).then(() => joinChannel(channel, channelHandlers(channel.id)))
+      if (anyoneHere(channel.id)) continue
+      leaveChannel(channel.id).then(() => {
+        joinChannel(channel, channel.handlers)
+        channel.reseed() // a fresh room starts with our slot empty
+      })
     }
   }, REJOIN_AFTER_MS)
 }
@@ -291,13 +332,30 @@ function goHome() {
       online: isOnline(`direct:${c.userId}`),
       ...preview(`direct:${c.userId}`, marks),
     }))
+    const groups = listGroups().map((g) => ({
+      id: g.id,
+      name: g.name,
+      members: g.members.length,
+      here: onlineMembers(`group:${g.id}`).length,
+      ...groupPreview(g, marks),
+    }))
     renderHome(root, {
       contacts,
+      groups,
+      onStartGroup: () =>
+        show((r) => renderStartGroup(r, { onCreate: createGroup, onBack: goHome })),
+      onOpenGroup: openGroup,
       onAdd: () =>
         show((r) =>
           renderInvite(r, { me: app.me, myName: getName(), onSaved: paired, onBack: goHome }),
         ),
-      onScan: () => show((r) => renderPaste(r, { onCode: openJoining, onBack: goHome })),
+      onScan: () =>
+        show((r) =>
+          renderPaste(r, {
+            onCode: (code) => (code.type === 'join' ? openCeremonyJoin(code) : openJoining(code)),
+            onBack: goHome,
+          }),
+        ),
       onSettings: openSettings,
       onOpen: openChat,
     })
@@ -351,6 +409,7 @@ function openFriend(contact) {
 async function forgetAllMessages() {
   setForgetCutoff('*', Date.now())
   app.seen.clear()
+  for (const st of app.groups.values()) st.votes.clear()
   await Promise.all([app.vault?.forgetAll().catch(() => {}), clearOwnSlots()])
 }
 
@@ -394,6 +453,298 @@ function openJoining(code) {
 
 async function paired(contact) {
   await connect(contact)
+  goHome()
+}
+
+// ---- Groups (spec v3 D4) -------------------------------------------------------------------
+
+const gchan = (gid) => `group:${gid}`
+const SORT_KEY = 'campfire.sort.v1'
+const getSort = () => (read(SORT_KEY) === 'new' ? 'new' : 'top')
+
+function gstate(gid) {
+  if (!app.groups.has(gid)) app.groups.set(gid, { slots: new Map(), votes: new Map() })
+  return app.groups.get(gid)
+}
+
+const nameIn = (group) => (userId) =>
+  userId === app.me.userId ? 'You' : (group?.names[userId] ?? 'Someone')
+
+async function connectGroup(group) {
+  const channel = await groupChannel(group)
+  channel.handlers = {
+    onPresence: () => app.refresh(),
+    onFeed: (userId, slot) => groupFeed(group.id, userId, slot),
+  }
+  channel.reseed = () => seedGroupSlot(group.id)
+  app.channels.set(channel.id, channel)
+  joinChannel(channel, channel.handlers)
+  channel.reseed()
+}
+
+// Our slot = our stored topics/comments + our votes + everyone we know is a member (so a new
+// member is recognised by others even when the host who let them in is offline). Always
+// merged with what's already in the slot, never replacing it with less.
+function groupSlotFrom(prev, gid, change = (slot) => slot) {
+  const group = getGroup(gid)
+  const base = prev ?? emptyGroupSlot(getName())
+  const next = change({ ...base, name: getName(), admitted: group?.members ?? base.admitted })
+  const live = new Set(groupTopics(gid).map((t) => t.key))
+  return fitGroupSlot(next, Date.now(), getRetentionMs(), live)
+}
+
+function seedGroupSlot(gid) {
+  const channelId = gchan(gid)
+  const mine = myPosts(channelId, ['topic', 'comment'])
+  const myVotes = gstate(gid).votes.get(app.me.userId) ?? {}
+  updateOwnSlot(channelId, (prev) =>
+    groupSlotFrom(prev, gid, (slot) => {
+      const posts = [...slot.posts]
+      for (const p of mine) if (!posts.some((q) => q.id === p.id)) posts.push(p)
+      return { ...slot, votes: { ...myVotes, ...slot.votes }, posts }
+    }),
+  ).catch(() => {})
+}
+
+// A member's slot arrived. Learn new members and names, then take in posts and votes from
+// members only. Slots from people we don't know yet wait in `slots` until someone vouches.
+function groupFeed(gid, userId, slot) {
+  const st = gstate(gid)
+  st.slots.set(userId, slot)
+  let group = getGroup(gid)
+  if (!group) return
+  const members = closeMembership(group.members, st.slots)
+  const names = { ...group.names }
+  for (const id of members) if (st.slots.get(id)?.name) names[id] = st.slots.get(id).name
+  const grew = members.length !== group.members.length
+  if (grew || JSON.stringify(names) !== JSON.stringify(group.names)) {
+    group = saveGroup({ ...group, members, names })
+    syncMembers(gid, group)
+  }
+  const channelId = gchan(gid)
+  const cutoff = forgetCutoff(channelId)
+  for (const id of grew ? members : members.includes(userId) ? [userId] : []) {
+    const s = st.slots.get(id)
+    if (!s) continue
+    const fresh = absorb(seenFor(channelId), id, s, cutoff)
+    if (fresh.length) app.vault?.save(channelId, fresh).catch(() => {})
+    setVotes(gid, id, s.votes)
+  }
+  app.refresh()
+}
+
+function setVotes(gid, userId, votes) {
+  const st = gstate(gid)
+  if (JSON.stringify(st.votes.get(userId) ?? {}) === JSON.stringify(votes)) return
+  st.votes.set(userId, votes)
+  // Kept with the messages (encrypted), so scores survive while that member is offline.
+  const record = { userId, id: 'votes', kind: 'votes', ts: Date.now(), body: votes }
+  app.vault?.save(gchan(gid), [record]).catch(() => {})
+}
+
+function syncMembers(gid, group) {
+  const channel = app.channels.get(gchan(gid))
+  if (channel) channel.members.splice(0, channel.members.length, ...group.members)
+  updateOwnSlot(gchan(gid), (prev) => groupSlotFrom(prev, gid)).catch(() => {})
+}
+
+function groupTopics(gid, sort = 'top') {
+  const group = getGroup(gid)
+  if (!group) return []
+  return topicList(seenFor(gchan(gid)), gstate(gid).votes, {
+    members: group.members,
+    now: Date.now(),
+    keepMs: getRetentionMs(),
+    sort,
+  })
+}
+
+// Home row: latest topic or comment; bold if it's someone else's and newer than our last look.
+function groupPreview(group, marks) {
+  const keepFrom = Date.now() - getRetentionMs()
+  const members = new Set(group.members)
+  let last = null
+  for (const p of seenFor(gchan(group.id)).values()) {
+    if (!['topic', 'comment'].includes(p.kind) || !members.has(p.userId) || p.ts < keepFrom)
+      continue
+    if (!last || p.ts > last.ts) last = p
+  }
+  if (!last) return { preview: '', unread: false }
+  const text = (last.kind === 'topic' ? last.body.title : last.body.text).replace(/\s+/g, ' ')
+  return {
+    preview: `${nameIn(group)(last.userId)}: ${text.length > 60 ? `${text.slice(0, 60)}…` : text}`,
+    unread: last.userId !== app.me.userId && last.ts > (marks[gchan(group.id)] ?? 0),
+  }
+}
+
+function markGroupRead(gid) {
+  let latest = 0
+  for (const p of seenFor(gchan(gid)).values()) latest = Math.max(latest, p.ts)
+  if (latest) markRead(gchan(gid), latest)
+}
+
+async function postToGroup(gid, post) {
+  await updateOwnSlot(gchan(gid), (prev) =>
+    groupSlotFrom(prev, gid, (slot) => ({ ...slot, posts: [...slot.posts, post] })),
+  )
+}
+
+async function vote(gid, key, v) {
+  await updateOwnSlot(gchan(gid), (prev) =>
+    groupSlotFrom(prev, gid, (slot) => {
+      const votes = { ...slot.votes }
+      delete votes[key] // re-adding moves it to the end: newest votes are kept first
+      if (v) votes[key] = v
+      return { ...slot, votes }
+    }),
+  )
+}
+
+async function createGroup(name) {
+  const secret = randomBase64url(32)
+  const { id } = await groupKeys(secret)
+  const group = saveGroup({
+    id,
+    name,
+    secret,
+    createdBy: app.me.userId,
+    members: [app.me.userId],
+    names: { [app.me.userId]: getName() },
+    addedAt: Date.now(),
+  })
+  await connectGroup(group)
+  openCeremonyHost(group.id)
+}
+
+function openCeremonyHost(gid) {
+  show((root) =>
+    renderCeremonyHost(root, {
+      me: { userId: app.me.userId, words: app.words },
+      myName: getName(),
+      getGroup: () => getGroup(gid),
+      admit: (userId, name) => {
+        const group = getGroup(gid)
+        if (!group.members.includes(userId) && group.members.length >= MAX_MEMBERS) {
+          throw new Error('Group full')
+        }
+        const members = group.members.includes(userId) ? group.members : [...group.members, userId]
+        const saved = saveGroup({ ...group, members, names: { ...group.names, [userId]: name } })
+        syncMembers(gid, saved)
+        return saved
+      },
+      onDone: () => openGroup(gid),
+    }),
+  )
+}
+
+function openCeremonyJoin(code) {
+  show((root) =>
+    renderCeremonyJoin(root, {
+      me: { userId: app.me.userId, words: app.words },
+      myName: getName(),
+      code,
+      onJoined: async (incoming) => {
+        const existing = getGroup(incoming.id)
+        const members = [...new Set([...(existing?.members ?? []), ...incoming.members])]
+        const group = saveGroup({
+          ...incoming,
+          members,
+          names: { ...incoming.names, ...existing?.names },
+        })
+        if (existing) syncMembers(group.id, group)
+        else await connectGroup(group)
+        openGroup(group.id)
+      },
+      onBack: goHome,
+    }),
+  )
+}
+
+function openGroup(gid) {
+  const group = getGroup(gid)
+  if (!group) return goHome()
+  show((root) => {
+    const refresh = renderGroup(root, {
+      group,
+      getMemberCount: () => getGroup(gid)?.members.length ?? 0,
+      sort: getSort(),
+      getTopics: () => groupTopics(gid, getSort()),
+      getOnline: () => onlineMembers(gchan(gid)),
+      nameOf: (id) => nameIn(getGroup(gid))(id),
+      onSort: (sort) => (write(SORT_KEY, sort), openGroup(gid)),
+      onNewTopic: () => openNewTopic(gid),
+      onOpenTopic: (key) => openTopic(gid, key),
+      onInfo: () => openGroupInfo(gid),
+      onBack: goHome,
+    })
+    app.refresh = () => (refresh(), markGroupRead(gid))
+    markGroupRead(gid)
+  })
+}
+
+function openNewTopic(gid) {
+  show((root) =>
+    renderNewTopic(root, {
+      onPost: async (title, text) => {
+        await postToGroup(gid, makeTopic(title, text, Date.now()))
+        openGroup(gid)
+      },
+      onBack: () => openGroup(gid),
+    }),
+  )
+}
+
+function openTopic(gid, key) {
+  show((root) => {
+    const opts = () => ({
+      members: getGroup(gid).members,
+      now: Date.now(),
+      keepMs: getRetentionMs(),
+    })
+    app.refresh = renderTopic(root, {
+      getTopic: () => groupTopics(gid).find((t) => t.key === key),
+      getComments: () => commentsFor(seenFor(gchan(gid)), key, opts()),
+      myVote: () => gstate(gid).votes.get(app.me.userId)?.[key] ?? 0,
+      nameOf: (id) => nameIn(getGroup(gid))(id),
+      onVote: (v) => vote(gid, key, v),
+      onComment: (text) => postToGroup(gid, makeComment(key, text, Date.now())),
+      onBack: () => openGroup(gid),
+    })
+    markGroupRead(gid)
+  })
+}
+
+async function openGroupInfo(gid) {
+  const group = getGroup(gid)
+  const online = new Set(onlineMembers(gchan(gid)))
+  const members = await Promise.all(
+    group.members.map(async (id) => ({
+      name: id === app.me.userId ? getName() : (group.names[id] ?? 'Someone'),
+      words: await fingerprint(id),
+      online: online.has(id),
+      isMe: id === app.me.userId,
+    })),
+  )
+  show((root) =>
+    renderGroupInfo(root, {
+      group,
+      members,
+      onInvite: () => openCeremonyHost(gid),
+      onLeave: () => leaveGroup(gid),
+      onBack: () => openGroup(gid),
+    }),
+  )
+}
+
+async function leaveGroup(gid) {
+  const channelId = gchan(gid)
+  removeGroup(gid)
+  app.channels.delete(channelId)
+  app.seen.delete(channelId)
+  app.groups.delete(gid)
+  forgetReadMark(channelId)
+  app.vault?.forgetChannel(channelId).catch(() => {})
+  await leaveChannel(channelId)
   goHome()
 }
 

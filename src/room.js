@@ -1,9 +1,10 @@
 // The ONLY module that imports Trystero. Everything else uses the small interface below,
 // so the networking library stays swappable.
 import { getRelaySockets, joinRoom } from 'trystero'
-import { APP_ID, MAX_SLOT_BYTES, RELAYS, TURN_CONFIG } from './config.js'
+import { APP_ID, MAX_MEMBERS, MAX_SLOT_BYTES, RELAYS, TURN_CONFIG } from './config.js'
 import { randomBase64url } from './crypto.js'
 import { prune, validate } from './feed.js'
+import { validateGroupSlot } from './forum.js'
 import { read } from './store.js'
 
 const MAX_ERRORS = 10
@@ -41,9 +42,9 @@ export async function ensureTurn() {
 // through TURN (proves the relay works; also hides your IP from the other device).
 const relayOnly = () => read('campfire.debug.relayOnly') === '1'
 
-function roomConfig(password, relays = RELAYS) {
-  // maxUsers 2: every POC room (pairing or 1:1 chat) holds exactly two people.
-  const config = { appId: APP_ID, password, maxUsers: 2, relayConfig: { urls: relays } }
+function roomConfig(password, relays = RELAYS, maxUsers = 2) {
+  // maxUsers 2 for pairing and 1:1 chats; groups and ceremonies allow up to MAX_MEMBERS.
+  const config = { appId: APP_ID, password, maxUsers, relayConfig: { urls: relays } }
   if (turn.servers.length) config.turnConfig = turn.servers
   if (relayOnly()) config.rtcConfig = { iceTransportPolicy: 'relay' }
   return config
@@ -100,11 +101,17 @@ export function loadIdentity() {
 
 // ---- 1:1 chat channels -------------------------------------------------------------------
 
-// Strict peer check: only channel.peerUserId counts. Anyone else holding the room secret is
-// ignored and counted (net panel "unexpected peers seen").
+// Strict peer check: in a 1:1 room only channel.peerUserId counts. Anyone else holding the room
+// secret is ignored and counted (net panel "unexpected peers seen"). Group rooms: slots are
+// shape-checked here; main.js only shows posts from members (membership can grow while a slot
+// is already here, so the member filter can't be a one-time gate).
 export function joinChannel(channel, { onPresence, onFeed }) {
   if (rooms.has(channel.id)) return
-  const room = joinRoom(roomConfig(channel.password), channel.roomId)
+  const isGroup = channel.type === 'group'
+  const room = joinRoom(
+    roomConfig(channel.password, RELAYS, isGroup ? MAX_MEMBERS : 2),
+    channel.roomId,
+  )
   // One signed slot per person in this room. Initial value null = "nothing written yet": it is
   // never broadcast, so a fresh start can't overwrite anything. We only write on a real send.
   // Trystero 0.27 drops a user's slot when they go offline, and never hands your own old slot
@@ -113,16 +120,23 @@ export function joinChannel(channel, { onPresence, onFeed }) {
   const feed = room.makeUserState('feed', null, {
     maxBytes: MAX_SLOT_BYTES,
     // Strict peer check: only the two members' slots, and only well-formed ones.
-    validate: (next, ctx) => channel.members.includes(ctx.userId) && validate(next, Date.now()),
+    validate: (next, ctx) =>
+      isGroup
+        ? validateGroupSlot(next, Date.now())
+        : channel.members.includes(ctx.userId) && validate(next, Date.now()),
   })
   feed.onChange(
     (value, ctx) => {
-      if (value && channel.members.includes(ctx.userId)) onFeed(ctx.userId, value)
+      if (value && (isGroup || channel.members.includes(ctx.userId))) onFeed(ctx.userId, value)
     },
     { replay: true },
   )
   rooms.set(channel.id, { room, channel, feed })
   room.onUserJoin(({ userId }) => {
+    if (isGroup) {
+      if (!channel.members.includes(userId)) unexpectedPeers++ // may be a brand-new member
+      return onPresence(true)
+    }
     if (userId !== channel.peerUserId) {
       unexpectedPeers++
       recordError('unexpected-peer', channel.id)
@@ -131,7 +145,7 @@ export function joinChannel(channel, { onPresence, onFeed }) {
     onPresence(true)
   })
   room.onUserLeave(({ userId }) => {
-    if (userId === channel.peerUserId) onPresence(false)
+    if (isGroup || userId === channel.peerUserId) onPresence(false)
   })
   room.onError((err) => recordError(err.code, channel.id))
 }
@@ -164,6 +178,15 @@ export async function seedOwnSlot(channelId, name, posts, keepMs) {
     ),
   }))
 }
+
+// Group slots: build the next version of our own slot from the current one.
+export async function updateOwnSlot(channelId, fn) {
+  const entry = rooms.get(channelId)
+  if (!entry) throw new Error('Not connected')
+  await entry.feed.set((prev) => fn(prev))
+}
+
+export const ownSlot = (channelId) => rooms.get(channelId)?.feed.get() ?? null
 
 // Re-set our slot only if pruning would drop something (past retention or over the cap).
 export async function pruneOwnSlots(keepMs) {
@@ -200,6 +223,14 @@ export function leaveAll() {
 export function isOnline(channelId) {
   const entry = rooms.get(channelId)
   return Boolean(entry && entry.room.getUsers()[entry.channel.peerUserId])
+}
+
+// Group rooms: which members are here right now (not counting us).
+export function onlineMembers(channelId) {
+  const entry = rooms.get(channelId)
+  if (!entry) return []
+  const users = entry.room.getUsers()
+  return entry.channel.members.filter((id) => users[id])
 }
 
 export function channelIds() {
@@ -303,6 +334,60 @@ export function startPairing(
   return {
     sendHello: (name) => hello.send({ name }, { target: partner.peerId }),
     sendConfirm: () => confirm.send({ ok: true }, { target: partner.peerId }),
+    leave: () => room.leave().catch(() => {}),
+  }
+}
+
+// ---- Group ceremony (spec v3 D4) -----------------------------------------------------------
+// The host shows a QR; everyone present scans it and lands in this short-lived room. Each
+// person compares words with the host; when BOTH sides confirm, the host sends that person the
+// group (name + secret + members) directly over the encrypted WebRTC channel.
+// Action names: 'cer:hello' {name}, 'cer:ok' {ok}, 'cer:welcome' {group}.
+export function startCeremony(channel, handlers) {
+  const {
+    hostUserId,
+    isHost,
+    onJoin,
+    onLeave,
+    onHello,
+    onOk,
+    onWelcome,
+    onError: onRoomError,
+  } = handlers
+  const room = joinRoom(roomConfig(channel.password, RELAYS, MAX_MEMBERS + 1), channel.roomId)
+  const hello = room.makeAction('cer:hello')
+  const ok = room.makeAction('cer:ok')
+  const welcome = room.makeAction('cer:welcome')
+  const peers = new Map() // userId -> peerId (verified by Trystero's identity handshake)
+
+  room.onUserJoin(({ userId, peerId }) => {
+    // A scanner only deals with the host; the host deals with everyone who has the code.
+    if (!isHost && userId !== hostUserId) return
+    peers.set(userId, peerId)
+    onJoin(userId)
+  })
+  room.onUserLeave(({ userId }) => {
+    if (peers.delete(userId)) onLeave(userId)
+  })
+  hello.onMessage((data, { userId }) => {
+    if (peers.has(userId)) onHello(userId, typeof data?.name === 'string' ? data.name : '')
+  })
+  ok.onMessage((data, { userId }) => {
+    if (peers.has(userId) && data?.ok === true) onOk(userId)
+  })
+  welcome.onMessage((data, { userId }) => {
+    if (!isHost && userId === hostUserId) onWelcome(data)
+  })
+  room.onError((err) => {
+    recordError(err.code, channel.id)
+    onRoomError(err.code)
+  })
+
+  const to = (userId) => ({ target: peers.get(userId) })
+  return {
+    sendHello: (userId, name) => hello.send({ name }, to(userId)),
+    sendOk: (userId) => ok.send({ ok: true }, to(userId)),
+    sendWelcome: (userId, group) => welcome.send(group, to(userId)),
     leave: () => room.leave().catch(() => {}),
   }
 }

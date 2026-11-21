@@ -1,0 +1,296 @@
+// The campfire ceremony (spec v3 D4): a group forms with everyone physically together.
+// Host: shows one QR for 10 minutes; each person who scans it appears in a list with their
+// words; the host lets them in once their words match. Scanner: compares the host's words and
+// waits to be let in. Both sides must confirm, exactly like pairing a friend.
+import qrcode from 'qrcode-generator'
+import { ceremonyChannel, groupKeys } from '../channels.js'
+import { isRealApp, MAX_MEMBERS, MAX_NAME, PAIR_TTL_MS } from '../config.js'
+import { randomBase64url } from '../crypto.js'
+import { fingerprint } from '../fingerprint.js'
+import { parseWelcome, welcomeFor } from '../groups.js'
+import { joinLink } from '../pairing.js'
+import { ensureTurn, startCeremony } from '../room.js'
+import { normalizeName } from '../store.js'
+import { el } from './dom.js'
+
+const SCAN_TIMEOUT_MS = 45 * 1000
+const cleanName = (raw) => normalizeName(String(raw).slice(0, MAX_NAME * 2)) ?? 'Someone'
+
+// "Start a group": just a name. The ceremony screen follows.
+export function renderStartGroup(root, { onCreate, onBack }) {
+  const input = el('input', { id: 'group-name', type: 'text', autocomplete: 'off' })
+  const error = el('p', { class: 'error', role: 'alert' })
+  const form = el(
+    'form',
+    { class: 'stack', novalidate: '' },
+    el('label', { for: 'group-name', text: 'Name your group' }),
+    input,
+    error,
+    el('button', { class: 'btn', type: 'submit', text: 'Light the campfire' }),
+  )
+  form.addEventListener('submit', (event) => {
+    event.preventDefault()
+    if (!normalizeName(input.value)) return (error.textContent = `Use 1–${MAX_NAME} characters.`)
+    onCreate(normalizeName(input.value))
+  })
+  root.replaceChildren(
+    el('button', { class: 'link back', type: 'button', text: '← Back', onclick: onBack }),
+    el('h2', { text: 'Start a group' }),
+    el('p', {
+      text: 'Everyone who joins must be here with you: they scan your code and compare words with you.',
+    }),
+    form,
+  )
+  input.focus()
+}
+
+// Host side. `getGroup()` returns the latest group record; `admit(userId, name)` adds a member
+// and returns the updated record. Returns a stop function.
+export function renderCeremonyHost(root, { me, myName, getGroup, admit, onDone }) {
+  const code = randomBase64url(32)
+  const startedAt = Date.now()
+  const link = joinLink(location.origin, me.userId, code)
+  const qr = qrcode(0, 'M')
+  qr.addData(link)
+  qr.make()
+
+  const people = new Map() // userId -> { name, words, hostOk, theirOk, admitted, row }
+  const list = el('ul', { class: 'plain stack' })
+  const countdown = el('p', { class: 'muted small' })
+  const qrArea = el(
+    'div',
+    { class: 'stack' },
+    el('img', { class: 'qr', src: qr.createDataURL(6, 2), alt: 'Group QR code' }),
+    countdown,
+  )
+  let session = null
+  let stopped = false
+
+  const draw = (userId) => {
+    const p = people.get(userId)
+    if (!p) return
+    const full = getGroup().members.length >= MAX_MEMBERS
+    let action
+    if (p.admitted) action = el('p', { class: 'ok', text: 'In ✓' })
+    else if (p.hostOk)
+      action = el('p', { class: 'muted small', text: 'Waiting for them to tap Match…' })
+    else if (full)
+      action = el('p', { class: 'error small', text: `Group is full (${MAX_MEMBERS}).` })
+    else
+      action = el('button', {
+        class: 'btn',
+        type: 'button',
+        text: 'Words match — let in',
+        onclick: () => {
+          p.hostOk = true
+          tryAdmit(userId)
+          draw(userId)
+        },
+      })
+    const row = el(
+      'li',
+      { class: 'card stack' },
+      el('p', { class: 'name', text: p.name || 'Someone' }),
+      el('p', { class: 'muted small', text: 'Their words' }),
+      el('p', { class: 'words', text: p.words }),
+      action,
+    )
+    if (p.row) p.row.replaceWith(row)
+    else list.append(row)
+    p.row = row
+  }
+
+  const tryAdmit = async (userId) => {
+    const p = people.get(userId)
+    if (!p || p.admitted || !p.hostOk || !p.theirOk) return
+    p.admitted = true
+    try {
+      const group = admit(userId, p.name)
+      await session.sendWelcome(userId, welcomeFor(group))
+    } catch {
+      p.admitted = false
+    }
+    draw(userId)
+  }
+
+  const stop = () => {
+    if (stopped) return
+    stopped = true
+    clearInterval(ticker)
+    session?.leave()
+  }
+
+  const tick = () => {
+    const left = PAIR_TTL_MS - (Date.now() - startedAt)
+    if (left <= 0) {
+      session?.leave()
+      session = null
+      qrArea.replaceChildren(el('p', { class: 'muted', text: 'This code expired.' }))
+      return clearInterval(ticker)
+    }
+    const m = Math.floor(left / 60000)
+    const s = String(Math.floor((left % 60000) / 1000)).padStart(2, '0')
+    countdown.textContent = `Code works for ${m}:${s}. Anyone who scans it can ask to join.`
+  }
+  const ticker = setInterval(tick, 1000)
+  tick()
+
+  const copy = isRealApp()
+    ? ''
+    : el('button', {
+        class: 'btn btn-quiet',
+        type: 'button',
+        text: 'Copy link (test builds only)',
+        onclick: () => navigator.clipboard?.writeText(link).catch(() => {}),
+      })
+
+  root.replaceChildren(
+    el('h2', { text: getGroup().name }),
+    el('p', { text: 'Everyone here: scan this with your phone camera.' }),
+    qrArea,
+    copy,
+    el('p', { class: 'muted small', text: 'Your words (they check these)' }),
+    el('p', { class: 'words', text: me.words }),
+    el('h3', { text: 'Joining' }),
+    list,
+    el('button', {
+      class: 'btn btn-quiet',
+      type: 'button',
+      text: 'Done',
+      onclick: () => (stop(), onDone()),
+    }),
+  )
+
+  Promise.all([ceremonyChannel(code), ensureTurn()]).then(([channel]) => {
+    if (stopped) return
+    session = startCeremony(channel, {
+      isHost: true,
+      onJoin: async (userId) => {
+        if (getGroup().members.includes(userId) && !people.has(userId)) return // already in
+        if (!people.has(userId)) {
+          people.set(userId, { name: '', words: await fingerprint(userId), hostOk: false })
+        }
+        session.sendHello(userId, myName).catch(() => {})
+        draw(userId)
+      },
+      onLeave: (userId) => {
+        const p = people.get(userId)
+        if (p && !p.admitted) {
+          p.row?.remove()
+          people.delete(userId)
+        }
+      },
+      onHello: (userId, name) => {
+        const p = people.get(userId)
+        if (p) p.name = cleanName(name)
+        draw(userId)
+      },
+      onOk: (userId) => {
+        const p = people.get(userId)
+        if (!p) return
+        p.theirOk = true
+        tryAdmit(userId)
+      },
+      onWelcome: () => {},
+      onError: () => {},
+    })
+  })
+  return stop
+}
+
+// Scanner side: the code came from the camera (URL fragment). Returns a stop function.
+export function renderCeremonyJoin(root, { me, myName, code, onJoined, onBack }) {
+  const area = el('div', { class: 'stack' }, el('p', { class: 'muted', text: 'Finding the host…' }))
+  let session = null
+  let hostName = ''
+  let confirmed = false
+  let done = false
+  let whoLabel = null
+  const fail = (text) => {
+    if (done) return
+    done = true
+    clearTimeout(timer)
+    session?.leave()
+    area.replaceChildren(el('p', { class: 'error', text }))
+  }
+  const timer = setTimeout(
+    () => fail("Couldn't find the host. Their code may have expired. Ask them to show it again."),
+    SCAN_TIMEOUT_MS,
+  )
+
+  const showConfirm = async () => {
+    clearTimeout(timer)
+    const hostWords = await fingerprint(code.inviterId)
+    const who = el('p', { class: 'muted small', text: `${hostName || 'Host'}’s words` })
+    const status = el('p', { class: 'muted', role: 'status' })
+    const matchBtn = el('button', { class: 'btn', type: 'button', text: 'They match' })
+    matchBtn.addEventListener('click', async () => {
+      matchBtn.disabled = true
+      confirmed = true
+      status.textContent = `Waiting for ${hostName || 'the host'} to let you in…`
+      await session.sendOk(code.inviterId).catch(() => fail('Lost the connection. Try again.'))
+    })
+    area.replaceChildren(
+      who,
+      el('p', { class: 'words', text: hostWords }),
+      el('p', { class: 'muted small', text: 'Your words (the host checks these)' }),
+      el('p', { class: 'words', text: me.words }),
+      el('p', {
+        text: 'Compare out loud with the host. Only tap Match if their screen shows these SAME words.',
+      }),
+      matchBtn,
+      status,
+    )
+    whoLabel = who
+  }
+
+  root.replaceChildren(
+    el('h2', { text: 'Joining a group' }),
+    area,
+    el('button', {
+      class: 'link',
+      type: 'button',
+      text: 'Back',
+      onclick: () => (fail(''), onBack()),
+    }),
+  )
+
+  if (code.inviterId === me.userId) {
+    fail("That's your own code. The others need to scan it.")
+    return () => {}
+  }
+
+  Promise.all([ceremonyChannel(code.pairSecret), ensureTurn()]).then(([channel]) => {
+    if (done) return
+    session = startCeremony(channel, {
+      isHost: false,
+      hostUserId: code.inviterId,
+      onJoin: () => {
+        session.sendHello(code.inviterId, myName).catch(() => {})
+        showConfirm()
+      },
+      onLeave: () => {
+        if (!done) fail('The host closed the code before you were let in.')
+      },
+      onHello: (_userId, name) => {
+        hostName = cleanName(name)
+        if (whoLabel) whoLabel.textContent = `${hostName}’s words`
+      },
+      onOk: () => {},
+      onWelcome: async (data) => {
+        if (!confirmed || done) return // never accept a group we didn't confirm
+        try {
+          const parsed = parseWelcome(data, { hostUserId: code.inviterId, myUserId: me.userId })
+          const { id } = await groupKeys(parsed.secret)
+          done = true
+          session.leave()
+          onJoined({ id, ...parsed })
+        } catch {
+          fail('Something went wrong joining. Ask the host to try again.')
+        }
+      },
+      onError: () => {},
+    })
+  })
+  return () => fail('')
+}
