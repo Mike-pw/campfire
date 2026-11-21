@@ -19,4 +19,8 @@
   "preview_urls": true,
   // No tracking or telemetry from the deploy tool either.
   "send_metrics": false,
+  // Never wipe variables set in the dashboard on deploy. (TURN credentials must still be
+  // type Secret — `npx wrangler secret put` — which deploys never delete. Plain-text dashboard
+  // vars were silently removed by a deploy once, which switched TURN off.)
+  "keep_vars": true,
 }
