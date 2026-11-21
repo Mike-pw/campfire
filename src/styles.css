@@ -131,7 +131,8 @@ label {
   font-weight: 600;
 }
 
-input {
+input,
+select {
   font: inherit;
   padding: 0.7rem 0.9rem;
   min-height: 44px;

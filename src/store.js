@@ -1,6 +1,7 @@
-// Tiny localStorage helpers. Only small, non-message data is ever stored (spec §2).
+// Tiny localStorage helpers. Only small, non-message data lives here: message text never
+// does (on-device messages are encrypted in IndexedDB, see vault.js).
 // Every access is wrapped: storage can be unavailable (private mode, blocked site data).
-import { MAX_NAME } from './config.js'
+import { DEFAULT_RETENTION_DAYS, MAX_NAME, RETENTION_DAYS } from './config.js'
 
 const NAME_KEY = 'campfire.name.v1'
 
@@ -66,4 +67,42 @@ export function forgetReadMark(channelId) {
   const marks = getReadMarks()
   delete marks[channelId]
   write(READ_KEY, JSON.stringify(marks))
+}
+
+// How many days messages are kept on this device (1 / 7 / 30).
+const RETENTION_KEY = 'campfire.retention.v1'
+const DAY_MS = 24 * 60 * 60 * 1000
+
+export function getRetentionDays() {
+  const days = Number(read(RETENTION_KEY))
+  return RETENTION_DAYS.includes(days) ? days : DEFAULT_RETENTION_DAYS
+}
+
+export const getRetentionMs = () => getRetentionDays() * DAY_MS
+
+export function setRetentionDays(days) {
+  if (!RETENTION_DAYS.includes(days)) throw new Error('Invalid retention')
+  write(RETENTION_KEY, String(days))
+}
+
+// "Forget" cutoffs (channelId or '*' -> timestamp): posts at or before it are never shown or
+// stored again, even if a friend's device still carries them. Timestamps only.
+const FORGOT_KEY = 'campfire.forgot.v1'
+
+function getForgot() {
+  try {
+    const value = JSON.parse(read(FORGOT_KEY) ?? '{}')
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+  } catch {
+    return {}
+  }
+}
+
+export function forgetCutoff(channelId) {
+  const all = getForgot()
+  return Math.max(Number(all['*']) || 0, Number(all[channelId]) || 0)
+}
+
+export function setForgetCutoff(channelId, ts) {
+  write(FORGOT_KEY, JSON.stringify({ ...getForgot(), [channelId]: ts }))
 }

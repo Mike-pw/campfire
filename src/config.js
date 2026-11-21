@@ -28,7 +28,12 @@ export const MAX_TEXT = 500
 export const MAX_UNKNOWN_BODY = 2048 // bytes of JSON, per post of an unknown kind
 export const MAX_SLOT_BYTES = 65536 // one person's whole feed slot (Trystero's maximum)
 export const MAX_POSTS = 50
-export const TTL_MS = 24 * 60 * 60 * 1000
+const DAY_MS = 24 * 60 * 60 * 1000
+// How long messages are kept on your device (Settings). TTL_MS is the longest choice: posts
+// older than that are never accepted from anyone.
+export const RETENTION_DAYS = [1, 7, 30]
+export const DEFAULT_RETENTION_DAYS = 7
+export const TTL_MS = 30 * DAY_MS
 export const MAX_FUTURE_MS = 5 * 60 * 1000
 export const EXPIRY_GRACE_MS = 10 * 60 * 1000 // validate accepts posts up to TTL + grace old
 export const MAX_CONTACTS = 20

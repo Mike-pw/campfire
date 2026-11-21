@@ -104,12 +104,16 @@ Campfire keeps your identity key and your contacts in the browser's storage for 
 
 ## Known limitations (POC)
 
-- **Messages live only in memory.** When both of you close the app, the conversation is gone.
-  Each phone keeps what it has seen while it stays open, so a friend going offline doesn't wipe
-  their messages from your screen.
-- **Your own earlier messages after you reopen:** your friend still sees them, but your phone
-  won't show them again (Trystero never hands your own signed history back, and we don't accept
-  unsigned "restores" that a friend could forge). Planned fix: per-post signatures.
+- **Messages are kept on your device, encrypted** (IndexedDB, AES-GCM with a key the browser
+  won't let anyone export). Default 7 days; 1 / 7 / 30 in Settings. Never on a server. This
+  protects against copying the phone's storage, **not** against someone using your unlocked
+  phone with Campfire open (same as other messengers).
+- **Both phones still need to be online at the same time** for a message to move. If you write
+  while your friend is away, it's delivered the next time you're both online (your phone
+  re-offers its own recent messages when it starts).
+- **Forget / Remove only affect your device.** Your friend keeps their own copy until their
+  setting deletes it.
+- **Clearing the browser's site data** deletes identity, friends and messages.
 - See the spec (§13) for the full list.
 
 ## Outside services
