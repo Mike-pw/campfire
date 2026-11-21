@@ -119,6 +119,19 @@
 - **One you across devices (merging identities):** today your Mac and your phone are two
   separate contacts. Link them in person (scan between your own devices) so friends see one
   "you", messages reach all your devices, and the browser-era identity can move into the app.
+- **Group types (brainstorm 2026-11-21, Mike):**
+  - **Close circle:** everyone in the group must have met everyone in person. A newcomer joins
+    only when every member's app confirms "they're in my contacts" (unanimous + in person).
+    Twist: the in-person ceremony pairs everyone with everyone, so a ceremony group is a close
+    circle by default. Trade-off: members learn who is paired with whom (only among themselves).
+  - **Sealed circle:** fixed members chosen at creation, nobody can ever be added; if anyone
+    leaves, a signed "dissolve" record makes every member's app delete the group and its
+    messages. Honest limits: can't force deletion on a device that never comes back or stop
+    screenshots; a lost phone can't leave, so needs a rule (e.g. dissolve after N days away).
+  - **Campfire vault:** shared storage that only opens when all key holders are in the same
+    room: the key is split (secret sharing, every member holds one share), and opening means
+    everyone scans each other's living codes in person; shares combine on the spot and the vault
+    re-locks when apart. (Mike's day-one "split key" idea.) Limit: what's shown can be copied.
 - **"Hold the flame":** optional setting to keep relaying after the app is swiped away.
 - **1:1 messages carried by friends** (D3 / M10).
 
