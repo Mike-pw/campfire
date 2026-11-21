@@ -23,6 +23,7 @@ export const RELAYS = [
 
 export const MAX_TEXT = 500
 export const MAX_UNKNOWN_BODY = 2048 // bytes of JSON, per post of an unknown kind
+export const MAX_SLOT_BYTES = 65536 // one person's whole feed slot (Trystero's maximum)
 export const MAX_POSTS = 50
 export const TTL_MS = 24 * 60 * 60 * 1000
 export const MAX_FUTURE_MS = 5 * 60 * 1000

@@ -1,8 +1,9 @@
 // The ONLY module that imports Trystero. Everything else uses the small interface below,
 // so the networking library stays swappable.
 import { getRelaySockets, joinRoom } from 'trystero'
-import { APP_ID, RELAYS, TURN_CONFIG } from './config.js'
+import { APP_ID, MAX_SLOT_BYTES, RELAYS, TURN_CONFIG } from './config.js'
 import { randomBase64url } from './crypto.js'
+import { prune, validate } from './feed.js'
 import { read } from './store.js'
 
 const MAX_ERRORS = 10
@@ -101,10 +102,25 @@ export function loadIdentity() {
 
 // Strict peer check: only channel.peerUserId counts. Anyone else holding the room secret is
 // ignored and counted (net panel "unexpected peers seen").
-export function joinChannel(channel, { onPresence }) {
+export function joinChannel(channel, { onPresence, onFeed }) {
   if (rooms.has(channel.id)) return
   const room = joinRoom(roomConfig(channel.password), channel.roomId)
-  rooms.set(channel.id, { room, channel })
+  // One signed slot per person in this room. Initial value null = "nothing written yet": it is
+  // never broadcast, so a fresh start can't overwrite anything. We only write on a real send.
+  // Trystero 0.27 drops a user's slot when they go offline, and never hands your own old slot
+  // back after you reopen (checked in state.mjs) — main.js keeps what was seen in memory.
+  const feed = room.makeUserState('feed', null, {
+    maxBytes: MAX_SLOT_BYTES,
+    // Strict peer check: only the two members' slots, and only well-formed ones.
+    validate: (next, ctx) => channel.members.includes(ctx.userId) && validate(next, Date.now()),
+  })
+  feed.onChange(
+    (value, ctx) => {
+      if (value && channel.members.includes(ctx.userId)) onFeed(ctx.userId, value)
+    },
+    { replay: true },
+  )
+  rooms.set(channel.id, { room, channel, feed })
   room.onUserJoin(({ userId }) => {
     if (userId !== channel.peerUserId) {
       unexpectedPeers++
@@ -117,6 +133,30 @@ export function joinChannel(channel, { onPresence }) {
     if (userId === channel.peerUserId) onPresence(false)
   })
   room.onError((err) => recordError(err.code, channel.id))
+}
+
+// Append a post to our own slot. Builds from what our slot currently holds (never from an
+// empty default once something is there), prunes, and lets Trystero sign + sync it.
+export async function postToChannel(channelId, name, post) {
+  const entry = rooms.get(channelId)
+  if (!entry) throw new Error('Not connected')
+  const now = Date.now()
+  await entry.feed.set((prev) => ({
+    v: 1,
+    name,
+    posts: prune([...(prev?.posts ?? []), post], now),
+  }))
+}
+
+// Re-set our slot only if pruning would drop something (expired or over the cap).
+export async function pruneOwnSlots() {
+  const now = Date.now()
+  for (const { feed } of rooms.values()) {
+    const mine = feed.get() // own slot (or null if we haven't written yet)
+    if (!mine) continue
+    const kept = prune(mine.posts, now)
+    if (kept.length !== mine.posts.length) await feed.set({ ...mine, posts: kept }).catch(() => {})
+  }
 }
 
 export async function leaveChannel(channelId) {

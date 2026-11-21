@@ -321,15 +321,15 @@ Tests must cover: unknown kind passes `validate` but isn't returned by `merge`; 
 
 Wire it: the Trystero `validate` option calls `feed.validate(next, Date.now())`.
 
-**Own slot on startup (must-check — protects field test 6):**
-- **Never write to your own feed slot on startup.** The first write happens only on a real send, and must build from `feed.get()` (whatever was synced), never from an empty initial value.
-- Before the first write, wait until either your own userId's slot has been received from the peer, or 3 s pass with no peer online.
-- In M3, read Trystero's `state.mjs` and report: when I rejoin with the same userId, do peers send my previously signed record back? Who wins on conflict (HLC timestamp)? Is a fresh initial value broadcast before any `set()`?
-- If Trystero restores my own signed record: done. If not: document as a known POC limitation and **stop and ask**. Do NOT build a custom "restore my messages" protocol where a peer re-sends my posts — without my signature a peer could fake messages in my name.
+**Own slot — M3 findings (Trystero 0.27 `state.mjs`) and decisions:**
+- Peers **do not** send your previously signed record back when you rejoin, and they **evict a user's slot when that user goes offline** (`onUserLeft`; records for offline users are not even accepted beyond a 5 s staging window). Conflicts: newest HLC wins, then userId/peerId/sig. The initial value is never broadcast (no record until `set()`).
+- Rule kept: **never write your own slot on startup**; the first write happens on a real send and builds from `feed.get()` (initial `null`). The "wait 3 s for your own slot" step is dropped: peers never hold it.
+- **Decision 1 (approved):** each phone keeps every post it has seen this session **in memory only** (`absorb`/`timeline` in `feed.js`, union by userId + id), so a friend going offline doesn't wipe their messages from your screen.
+- **Decision 2 (approved): (a) accepted POC limitation** — after you reopen, your *own* earlier messages are not shown on your phone (your friend still sees them). No peer "restore my messages" protocol (unsigned restores could be forged). **Future (c):** Campfire-owned per-post signatures so restored posts are verifiable.
 
 **Posting:** `feed.set(prev => ({ ...prev, name, posts: prune([...prev.posts, makePost(text, now)], now) }))`. Enforce `SEND_INTERVAL_MS` client-side. Prune on a 60 s timer too (and re-set own slot only if something was dropped).
 
-**Rendering:** `merge(feed.getAll())` on every `onChange`. Each row: `Name · word-word-word · HH:MM` + `body`. **Use `textContent` only. Never `innerHTML` with any user data.** Preserve line breaks with CSS `white-space: pre-wrap`. Auto-scroll only if already at bottom. When nothing new: "You're all caught up."
+**Rendering:** every `onChange` is absorbed into the in-memory store; the screen shows `timeline(seen, now)`. Friends are labelled with *your* nickname for them (not the name they send). Each row: `Name · word-word-word · HH:MM` + `body`. **Use `textContent` only. Never `innerHTML` with any user data.** Preserve line breaks with CSS `white-space: pre-wrap`. Auto-scroll only if already at bottom. When nothing new: "You're all caught up."
 
 **Composer:** `<textarea>`, Enter = send, Shift+Enter = newline, live counter `n/500`. Posting is allowed while the friend is offline (it syncs when they come online).
 
@@ -515,7 +515,7 @@ Second identity on one laptop: a **Private/Incognito window**.
 3. Same Wi-Fi: connect, 10 messages each way, note ping and `direct`.
 4. Friend switches to mobile data — stays connected or reconnects?
 5. Both on mobile data (different carriers if possible) — connect at all? Time to connect?
-6. Friend closes app; I send 3 messages; friend reopens → sees them (my phone held them) **and still sees their OWN earlier messages**.
+6. Friend closes app; I send 3 messages; friend reopens → sees them (my phone held them). (Their OWN earlier messages are not shown on their phone after reopening — accepted POC limitation, §5.5.)
 7. Screen off 2 min → on: reconnects by itself?
 8. I remove my friend → they no longer see me online; re-pairing requires scanning again.
 9. Both swipe the app away → both reopen → chat is empty; contact is still there and reconnects.
@@ -535,7 +535,7 @@ Record: pass/fail, network type, time to connect, anything weird → GitHub issu
 | Mobile data / carrier-grade NAT may block direct connections | Confirmed in field test. Mitigated by Cloudflare TURN fallback (`/api/turn`). TURN sees both IPs and traffic volume, never content. Anyone who can load our site can mint credentials (Origin check only) — monitor usage; future: rate limit, self-hosted coturn, friend-device relay. |
 | Public Nostr relays can be flaky | Use redundancy; show relay errors in Net panel. |
 | Android drops WebRTC when screen off/app backgrounded | By design; rejoin on visibility. |
-| Trystero user-state semantics | **Verify in M3:** do departed users' slots stay held by others? Is anything besides identity written to IndexedDB? Report findings. |
+| Trystero user-state semantics | Verified in M3: departed users' slots are evicted and your own slot is never handed back. Mitigated by in-memory retention; own history after reopen is a known limitation (§5.5). IndexedDB holds only `trystero_identity_v1`. |
 | Trystero is 0.x | Pinned; isolated behind `room.js`. |
 | Up to 20 rooms per device | One room per contact, each with its own relay subscriptions. Fine for 20; revisit for larger circles. |
 | Code trust | Whoever controls the repo controls the code; `registerType: 'prompt'` + 2FA for now; signed updates later. |
