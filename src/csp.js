@@ -34,5 +34,10 @@ export function buildHeaders(relays) {
     '  Permissions-Policy: camera=(self), microphone=(), geolocation=(), interest-cohort=()',
     '  Cross-Origin-Opener-Policy: same-origin',
     '',
+    // The Android app download: always a file download with the right type.
+    '/campfire.apk',
+    '  Content-Type: application/vnd.android.package-archive',
+    '  Content-Disposition: attachment; filename="Campfire.apk"',
+    '',
   ].join('\n')
 }

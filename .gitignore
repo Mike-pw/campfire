@@ -37,4 +37,6 @@ android/local.properties
 android/app/src/main/assets/public/
 android/capacitor-cordova-android-plugins/
 *.apk
+# …except the published Android app (release build, served by the website)
+!public/campfire.apk
 *.aab

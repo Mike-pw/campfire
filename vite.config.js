@@ -37,6 +37,8 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,png,svg,ico,webmanifest}'],
         runtimeCaching: [], // cache NOTHING at runtime
         navigateFallback: '/index.html',
+        // Never answer these with the app shell: the APK download and Android's link check.
+        navigateFallbackDenylist: [/^\/campfire\.apk$/, /^\/\.well-known\//],
       },
       manifest: {
         name: 'Campfire',

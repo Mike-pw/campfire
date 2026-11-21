@@ -1,7 +1,7 @@
 import './styles.css'
 import { registerSW } from 'virtual:pwa-register'
 import { directChannel, groupChannel, groupKeys } from './channels.js'
-import { CANONICAL_ORIGIN, MAX_MEMBERS } from './config.js'
+import { CANONICAL_ORIGIN, isRealApp, MAX_MEMBERS } from './config.js'
 import {
   getContact,
   listBlocked,
@@ -72,6 +72,8 @@ import { renderScan } from './ui/scan.js'
 import { renderSettings } from './ui/settings.js'
 import { renderWelcome } from './ui/welcome.js'
 import { newPostKey, postBytes, sign, verify, votesBytes } from './signing.js'
+import { needsTheApp, platform } from './platform.js'
+import { renderGetApp } from './ui/getapp.js'
 import { startUptimeLog } from './uptime.js'
 import { openVault } from './vault.js'
 
@@ -126,11 +128,24 @@ function boot() {
   // by mistake and then wonders where their contacts went.
   document.getElementById('preview').hidden = location.origin === CANONICAL_ORIGIN
 
-  setupInstallButton()
   setupServiceWorker()
+
+  // One app per platform: phones in a browser get the "get the app" page and nothing else
+  // starts (no identity, no network). Previews/localhost: ?getapp=android|ios shows it for tests.
+  const kind = isRealApp()
+    ? platform()
+    : `${new URLSearchParams(location.search).get('getapp') ?? ''}-browser`
 
   // Strip a pairing code from the URL before anything else can see or keep it.
   const code = takePairFragment()
+  if (needsTheApp(kind)) {
+    return renderGetApp(screen(), {
+      kind,
+      scanned: Boolean(code),
+      usedBrowserBefore: listContacts().length > 0,
+    })
+  }
+  setupInstallButton()
   if (!navigator.locks) return start(code)
   // One active tab per device: two tabs would share one identity and fight over the rooms.
   // A pairing link always takes over (steal): pair right here, where the person is looking.

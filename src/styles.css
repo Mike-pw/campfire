@@ -1113,3 +1113,16 @@ textarea:focus {
   height: 100%;
   object-fit: cover;
 }
+
+.note {
+  margin: 0;
+  padding: 0.9rem 1rem;
+  text-align: left;
+}
+
+a.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
