@@ -104,6 +104,9 @@ Campfire keeps your identity key and your contacts in the browser's storage for 
 
 ## Known limitations (POC)
 
+- **Groups (up to 20, formed in person):** a new member becomes visible to others once
+  anyone who knows them is online at the same time as those others. Leaving a group only
+  removes it from your device; there is no "kick" yet (a new group = a new ceremony).
 - **Messages are kept on your device, encrypted** (IndexedDB, AES-GCM with a key the browser
   won't let anyone export). Default 7 days; 1 / 7 / 30 in Settings. Never on a server. This
   protects against copying the phone's storage, **not** against someone using your unlocked

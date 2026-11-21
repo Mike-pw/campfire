@@ -54,3 +54,18 @@ describe('pairingChannel', () => {
     expect(p1.roomId).not.toBe(p1.password)
   })
 })
+
+describe('groupKeys / groupChannel', () => {
+  it('every member derives the same room and id; id reveals nothing of the room', async () => {
+    const { groupChannel, groupKeys } = await import('../src/channels.js')
+    const secret = randomBase64url(32)
+    const a = await groupKeys(secret)
+    const b = await groupKeys(secret)
+    expect(a).toEqual(b)
+    expect(a.id).toMatch(/^[A-Za-z0-9_-]{16}$/)
+    expect(a.roomId.startsWith(a.id)).toBe(false)
+    const ch = await groupChannel({ id: a.id, secret, members: [ALICE], name: 'G' })
+    expect(ch).toMatchObject({ id: `group:${a.id}`, type: 'group', roomId: a.roomId })
+    expect(await groupKeys(randomBase64url(32))).not.toEqual(a)
+  })
+})

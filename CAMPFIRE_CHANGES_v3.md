@@ -47,6 +47,10 @@
   - `topic`: `{ title (1–120), body (0–2000) }`
   - `comment`: `{ on: <topic id>, body (1–1000) }` — one level (no nested threads in v1)
   - `vote`: `{ on: <topic id>, v: 1 | -1 }` — latest vote per person per topic counts
+    *(Built as: each member's slot holds `votes: { topicKey: ±1 }` instead of vote posts.
+    Their newest slot replaces the old one, so "latest vote counts" is automatic and votes
+    don't use up the 50-post cap. Slot also carries `admitted`: the members that person
+    vouches for, so membership spreads even when the host is offline. Decided in M6.)*
 - **UI:** group screen = list of topics with a **Top / New** toggle (Top = score 👍 − 👎, then
   newest; New = newest first; choice remembered per device); topic screen =
   body + comments (chronological) + 👍/👎. Same retention setting as chats.

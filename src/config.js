@@ -41,6 +41,15 @@ export const MAX_NAME = 32
 export const SEND_INTERVAL_MS = 1000 // max 1 post / second
 export const PAIR_TTL_MS = 10 * 60 * 1000
 
+// Groups (spec v3 D4): formed in person ("campfire ceremony"), forum-style topics.
+export const MAX_MEMBERS = 20
+export const MAX_GROUPS = 10
+export const MAX_TITLE = 120
+export const MAX_TOPIC_TEXT = 2000
+export const MAX_COMMENT = 1000
+export const MAX_VOTES = 200 // votes held in one person's slot (newest topics win)
+export const GROUP_SLOT_BUDGET = 60000 // bytes; under MAX_SLOT_BYTES with room to spare
+
 // Optional TurnServerConfig[] (an array in Trystero 0.27), passed through by room.js.
 // Never put TURN credentials in client code.
 export const TURN_CONFIG = undefined

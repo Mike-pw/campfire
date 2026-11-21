@@ -1,0 +1,66 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { randomBase64url } from '../src/crypto.js'
+import {
+  getGroup,
+  listGroups,
+  parseWelcome,
+  removeGroup,
+  saveGroup,
+  welcomeFor,
+} from '../src/groups.js'
+
+const [HOST, ME, OTHER] = ['H', 'M', 'O'].map((c) => c.repeat(22))
+
+beforeEach(() => {
+  const mem = new Map()
+  globalThis.localStorage = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, String(v)),
+  }
+})
+
+const group = (over = {}) => ({
+  id: 'abcdefghijklmnop',
+  name: 'Hikers',
+  secret: randomBase64url(32),
+  createdBy: HOST,
+  members: [HOST, ME],
+  names: { [HOST]: 'Hana', [ME]: 'Me' },
+  addedAt: 1,
+  ...over,
+})
+
+describe('group records', () => {
+  it('saves, lists, replaces and removes', () => {
+    saveGroup(group())
+    expect(listGroups()).toHaveLength(1)
+    saveGroup(group({ name: 'Hikers 2' }))
+    expect(getGroup('abcdefghijklmnop').name).toBe('Hikers 2')
+    removeGroup('abcdefghijklmnop')
+    expect(listGroups()).toEqual([])
+  })
+
+  it('rejects broken records and cleans names', () => {
+    expect(() => saveGroup(group({ secret: 'short' }))).toThrow()
+    expect(() => saveGroup(group({ members: [ME] }))).toThrow() // creator must be a member
+    const saved = saveGroup(group({ names: { [HOST]: 'Ha‮na', [OTHER]: 'not a member' } }))
+    expect(saved.names).toEqual({ [HOST]: 'Hana' })
+  })
+})
+
+describe('welcome', () => {
+  it('round-trips what the host sends', () => {
+    const g = group()
+    const parsed = parseWelcome(welcomeFor(g), { hostUserId: HOST, myUserId: ME }, 5)
+    expect(parsed).toMatchObject({ name: 'Hikers', secret: g.secret, createdBy: HOST, addedAt: 5 })
+  })
+
+  it("rejects a welcome that doesn't include me or the host, or is malformed", () => {
+    const g = welcomeFor(group())
+    expect(() => parseWelcome(g, { hostUserId: OTHER, myUserId: ME })).toThrow()
+    expect(() => parseWelcome(g, { hostUserId: HOST, myUserId: OTHER })).toThrow()
+    expect(() => parseWelcome({ ...g, secret: 'x' }, { hostUserId: HOST, myUserId: ME })).toThrow()
+    expect(() => parseWelcome({ ...g, v: 2 }, { hostUserId: HOST, myUserId: ME })).toThrow()
+    expect(() => parseWelcome(null, { hostUserId: HOST, myUserId: ME })).toThrow()
+  })
+})

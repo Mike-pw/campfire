@@ -6,7 +6,8 @@ import { randomBase64url } from './crypto.js'
 export const USER_ID_RE = /^[0-9A-Za-z]{22}$/
 // 32 random bytes, unpadded base64url.
 export const SECRET_RE = /^[A-Za-z0-9_-]{43}$/
-const CODE_RE = /^pair=([0-9A-Za-z]{22})\.([A-Za-z0-9_-]{43})$/
+// pair = add a friend; join = a group ceremony. Same shape: who is showing it + a one-time secret.
+const CODE_RE = /^(pair|join)=([0-9A-Za-z]{22})\.([A-Za-z0-9_-]{43})$/
 
 const invalid = () => new Error('Invalid pairing code') // never includes the input
 
@@ -24,6 +25,10 @@ export function pairLink(origin, userId, pairSecret) {
   return `${origin}/#pair=${userId}.${pairSecret}`
 }
 
+export function joinLink(origin, userId, code) {
+  return `${origin}/#join=${userId}.${code}`
+}
+
 // Accepts a full link, '#pair=…' or 'pair=…' (paste fallback).
 export function parsePairCode(input) {
   if (typeof input !== 'string') throw invalid()
@@ -32,13 +37,13 @@ export function parsePairCode(input) {
   if (hash !== -1) code = code.slice(hash + 1)
   const match = CODE_RE.exec(code)
   if (!match) throw invalid()
-  return { inviterId: match[1], pairSecret: match[2] }
+  return { type: match[1], inviterId: match[2], pairSecret: match[3] }
 }
 
 // Reads a pairing code from the URL fragment and strips it from the address bar and history
 // immediately, so it can't be shared, bookmarked or synced by accident.
 export function takePairFragment(loc = location, hist = history) {
-  if (!loc.hash.startsWith('#pair=')) return null
+  if (!/^#(pair|join)=/.test(loc.hash)) return null
   const code = loc.hash
   hist.replaceState(null, '', loc.pathname)
   return code

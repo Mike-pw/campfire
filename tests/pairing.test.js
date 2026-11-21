@@ -4,6 +4,7 @@ import { randomBase64url } from '../src/crypto.js'
 import {
   createPending,
   isPendingUsable,
+  joinLink,
   pairLink,
   parsePairCode,
   takePairFragment,
@@ -16,7 +17,14 @@ describe('pairLink / parsePairCode', () => {
   it('round-trips a full link', () => {
     const link = pairLink('https://campfire.example', USER, SECRET)
     expect(link).toBe(`https://campfire.example/#pair=${USER}.${SECRET}`)
-    expect(parsePairCode(link)).toEqual({ inviterId: USER, pairSecret: SECRET })
+    expect(parsePairCode(link)).toEqual({ type: 'pair', inviterId: USER, pairSecret: SECRET })
+  })
+
+  it('tells a group ceremony link apart from a friend link', () => {
+    const link = joinLink('https://campfire.example', USER, SECRET)
+    expect(link).toBe(`https://campfire.example/#join=${USER}.${SECRET}`)
+    expect(parsePairCode(link)).toEqual({ type: 'join', inviterId: USER, pairSecret: SECRET })
+    expect(() => parsePairCode(`#other=${USER}.${SECRET}`)).toThrow()
   })
 
   it('accepts #pair=… and pair=… (paste fallback), with surrounding whitespace', () => {

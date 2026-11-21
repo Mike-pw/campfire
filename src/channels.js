@@ -28,3 +28,36 @@ export async function pairingChannel(pairSecret) {
   ])
   return { id: 'pairing', type: 'pairing', roomId, password }
 }
+
+// A group's room. Everyone who holds the group secret derives the same room. The id is derived
+// too, so every member names the group the same way (and it reveals nothing about the secret).
+export async function groupKeys(secret) {
+  const [roomId, password, idSource] = await Promise.all([
+    derive('campfire/group-room/v1', secret),
+    derive('campfire/group-pw/v1', secret),
+    derive('campfire/group-id/v1', secret),
+  ])
+  return { roomId, password, id: idSource.slice(0, 16) }
+}
+
+export async function groupChannel(group) {
+  const { roomId, password } = await groupKeys(group.secret)
+  return {
+    id: `group:${group.id}`,
+    type: 'group',
+    groupId: group.id,
+    roomId,
+    password,
+    members: [...group.members], // main.js keeps this up to date as membership grows
+    label: group.name,
+  }
+}
+
+// Short-lived room for a group ceremony (the group QR). Only holders of the code can find it.
+export async function ceremonyChannel(code) {
+  const [roomId, password] = await Promise.all([
+    derive('campfire/ceremony-room/v1', code),
+    derive('campfire/ceremony-pw/v1', code),
+  ])
+  return { id: 'ceremony', type: 'ceremony', roomId, password }
+}
