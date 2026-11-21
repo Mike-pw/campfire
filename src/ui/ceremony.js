@@ -19,34 +19,76 @@ const SCAN_TIMEOUT_MS = 45 * 1000
 const cleanName = (raw) => normalizeName(String(raw).slice(0, MAX_NAME * 2)) ?? 'Someone'
 
 // "Start a group": just a name. The ceremony screen follows.
-export function renderStartGroup(root, { onCreate, onBack }) {
+// "Start a group": a name, then who's joining. Friends you've already met in person get an
+// invite over your 1:1 connection (a vouch); anyone new joins by scanning your code, together.
+export function renderStartGroup(root, { friends = [], onCreate, onBack }) {
   const input = el('input', { id: 'group-name', type: 'text', autocomplete: 'off' })
   const error = el('p', { class: 'error', role: 'alert' })
+  const picks = friends.map((f) => {
+    const box = el('input', { type: 'checkbox', class: 'switch', id: `pick-${f.userId}` })
+    return { f, box }
+  })
+  const chosen = () => picks.filter((p) => p.box.checked).map((p) => p.f.userId)
+  const submit = (ceremony) => {
+    const name = normalizeName(input.value)
+    if (!name) return (error.textContent = `Use 1–${MAX_NAME} characters.`)
+    onCreate(name, chosen(), ceremony)
+  }
+  const start = el('button', { class: 'btn', type: 'submit', text: 'Start group' })
+  const withCode = el('button', {
+    class: 'btn btn-quiet',
+    type: 'button',
+    text: 'Start and show a code for people here',
+    onclick: () => submit(true),
+  })
   const form = el(
     'form',
     { class: 'stack', novalidate: '' },
     el('label', { for: 'group-name', text: 'Name your group' }),
     input,
     error,
-    el('button', { class: 'btn', type: 'submit', text: 'Light the campfire' }),
   )
   form.addEventListener('submit', (event) => {
     event.preventDefault()
-    if (!normalizeName(input.value)) return (error.textContent = `Use 1–${MAX_NAME} characters.`)
-    onCreate(normalizeName(input.value))
+    // No friends yet: a group always starts with a code for the people around you.
+    submit(friends.length === 0)
   })
-  root.replaceChildren(
-    appBar({ title: 'Start a group', onBack }),
-    page(
-      el(
-        'div',
-        { class: 'flow' },
+  const who = friends.length
+    ? [
+        el('p', { class: 'section-label', text: 'Who’s joining?' }),
+        el(
+          'div',
+          { class: 'card' },
+          ...picks.map(({ f, box }) =>
+            el(
+              'label',
+              { class: 'row', for: box.id },
+              el('span', { class: 'row-main row-title', text: f.name }),
+              box,
+            ),
+          ),
+        ),
         el('p', {
+          class: 'section-note',
+          text: 'Friends you’ve met in person get an invite. Anyone new joins by scanning your code, together.',
+        }),
+      ]
+    : [
+        el('p', {
+          class: 'muted',
           text: 'Everyone who joins must be here with you: they scan your code and compare words with you.',
         }),
-        form,
-      ),
-    ),
+      ]
+  form.append(
+    ...who,
+    friends.length
+      ? start
+      : el('button', { class: 'btn', type: 'submit', text: 'Light the campfire' }),
+  )
+  if (friends.length) form.append(withCode)
+  root.replaceChildren(
+    appBar({ title: 'Start a group', onBack }),
+    page(el('div', { class: 'flow' }, form)),
   )
   input.focus()
 }

@@ -537,7 +537,14 @@ function goHome() {
       onJoinInvite: (id) => joinInvite(id).catch(() => goHome()),
       onDismissInvite: (id) => (dismissInvite(id), goHome()),
       onStartGroup: () =>
-        show((r) => renderStartGroup(r, { onCreate: createGroup, onBack: goHome })),
+        show((r) =>
+          renderStartGroup(r, {
+            friends: listContacts().map((c) => ({ userId: c.userId, name: c.name })),
+            onCreate: (name, invitees, ceremony) =>
+              createGroup(name, invitees, ceremony).catch(() => goHome()),
+            onBack: goHome,
+          }),
+        ),
       onOpenGroup: openGroup,
       onAdd: () =>
         show((r) =>
@@ -923,7 +930,7 @@ async function vote(gid, key, v) {
   })
 }
 
-async function createGroup(name) {
+async function createGroup(name, invitees = [], ceremony = true) {
   const secret = randomBase64url(32)
   const { id } = await groupKeys(secret)
   const group = saveGroup({
@@ -936,7 +943,13 @@ async function createGroup(name) {
     addedAt: Date.now(),
   })
   await connectGroup(group)
-  openCeremonyHost(group.id)
+  // Friends picked on the start screen: invite each over your 1:1 connection (a vouch).
+  for (const userId of invitees) {
+    const contact = getContact(userId)
+    if (contact) await inviteToGroup(group.id, contact).catch(() => {})
+  }
+  if (ceremony) openCeremonyHost(group.id)
+  else openGroup(group.id)
 }
 
 function openCeremonyHost(gid) {
