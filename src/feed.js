@@ -1,7 +1,7 @@
 // Messages: PURE functions only (no Trystero, no DOM), so every rule is unit-tested.
 //
 // Each person owns one signed slot per channel: { v: 1, name, posts: [{ id, kind, ts, body }] }.
-// Trystero signs it, so only its owner can write it. Messages live in memory only.
+// Trystero signs it, so only its owner can write it. vault.js keeps an encrypted copy on device.
 import {
   EXPIRY_GRACE_MS,
   MAX_FUTURE_MS,
@@ -39,10 +39,10 @@ export function makePost(text, now) {
   return { id: randomBase64url(9), kind: 'text', ts: now, body } // 9 bytes → 12 chars
 }
 
-// Drop expired posts and keep only the newest MAX_POSTS.
-export function prune(posts, now) {
+// Drop posts older than `keepMs` (your retention setting) and keep only the newest MAX_POSTS.
+export function prune(posts, now, keepMs = TTL_MS) {
   return posts
-    .filter((p) => p.ts >= now - TTL_MS)
+    .filter((p) => p.ts >= now - Math.min(keepMs, TTL_MS))
     .sort((a, b) => a.ts - b.ts)
     .slice(-MAX_POSTS)
 }
@@ -82,19 +82,26 @@ export function validate(value, now) {
 
 // ---- What the screen shows ----------------------------------------------------------------
 
-// Memory-only store of every post seen this session, keyed by `${userId}:${id}`. It keeps a
-// friend's messages on screen after they go offline (Trystero drops a departed user's slot).
-// Never persisted.
-export function absorb(seen, userId, slot) {
-  if (!slot || !Array.isArray(slot.posts)) return seen
-  for (const post of slot.posts) seen.set(`${userId}:${post.id}`, { userId, ...post })
-  return seen
+// Every post seen, keyed by `${userId}:${id}`: keeps a friend's messages on screen after they
+// go offline (Trystero drops a departed user's slot). Returns the posts that were new, so the
+// caller can store just those. Posts at or before `cutoff` were forgotten and stay forgotten.
+export function absorb(seen, userId, slot, cutoff = 0) {
+  const fresh = []
+  if (!slot || !Array.isArray(slot.posts)) return fresh
+  for (const post of slot.posts) {
+    const key = `${userId}:${post.id}`
+    if (post.ts <= cutoff || seen.has(key)) continue
+    const entry = { userId, ...post }
+    seen.set(key, entry)
+    fresh.push(entry)
+  }
+  return fresh
 }
 
-// Visible timeline: known kinds only, nothing past TTL, sorted by time then id (stable).
-export function timeline(seen, now) {
+// Visible timeline: known kinds only, nothing older than `keepMs`, sorted by time then id.
+export function timeline(seen, now, keepMs = TTL_MS) {
   return [...seen.values()]
-    .filter((p) => KNOWN_KINDS.has(p.kind) && p.ts >= now - TTL_MS)
+    .filter((p) => KNOWN_KINDS.has(p.kind) && p.ts >= now - Math.min(keepMs, TTL_MS))
     .sort((a, b) => a.ts - b.ts || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 }
 

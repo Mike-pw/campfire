@@ -108,7 +108,8 @@ export function joinChannel(channel, { onPresence, onFeed }) {
   // One signed slot per person in this room. Initial value null = "nothing written yet": it is
   // never broadcast, so a fresh start can't overwrite anything. We only write on a real send.
   // Trystero 0.27 drops a user's slot when they go offline, and never hands your own old slot
-  // back after you reopen (checked in state.mjs) — main.js keeps what was seen in memory.
+  // back after you reopen (checked in state.mjs): vault.js keeps the posts, seedOwnSlot
+  // re-publishes our own.
   const feed = room.makeUserState('feed', null, {
     maxBytes: MAX_SLOT_BYTES,
     // Strict peer check: only the two members' slots, and only well-formed ones.
@@ -137,26 +138,52 @@ export function joinChannel(channel, { onPresence, onFeed }) {
 
 // Append a post to our own slot. Builds from what our slot currently holds (never from an
 // empty default once something is there), prunes, and lets Trystero sign + sync it.
-export async function postToChannel(channelId, name, post) {
+export async function postToChannel(channelId, name, post, keepMs) {
   const entry = rooms.get(channelId)
   if (!entry) throw new Error('Not connected')
   const now = Date.now()
   await entry.feed.set((prev) => ({
     v: 1,
     name,
-    posts: prune([...(prev?.posts ?? []), post], now),
+    posts: prune([...(prev?.posts ?? []), post], now, keepMs),
   }))
 }
 
-// Re-set our slot only if pruning would drop something (expired or over the cap).
-export async function pruneOwnSlots() {
+// Startup: put our own stored posts back into our slot, so a friend who comes online later
+// still receives them (Trystero never hands our old slot back). Only with something to say:
+// an empty slot is never written. Spec v3 D1.
+export async function seedOwnSlot(channelId, name, posts, keepMs) {
+  const entry = rooms.get(channelId)
+  const kept = prune(posts, Date.now(), keepMs)
+  if (!entry || !kept.length) return
+  await entry.feed.set((prev) => ({
+    v: 1,
+    name,
+    posts: prune([...(prev?.posts ?? []), ...kept], Date.now(), keepMs).filter(
+      (p, i, all) => all.findIndex((q) => q.id === p.id) === i,
+    ),
+  }))
+}
+
+// Re-set our slot only if pruning would drop something (past retention or over the cap).
+export async function pruneOwnSlots(keepMs) {
   const now = Date.now()
   for (const { feed } of rooms.values()) {
     const mine = feed.get() // own slot (or null if we haven't written yet)
     if (!mine) continue
-    const kept = prune(mine.posts, now)
+    const kept = prune(mine.posts, now, keepMs)
     if (kept.length !== mine.posts.length) await feed.set({ ...mine, posts: kept }).catch(() => {})
   }
+}
+
+// "Forget all messages": empty our own slot everywhere we've written one.
+export async function clearOwnSlots() {
+  await Promise.all(
+    [...rooms.values()].map(({ feed }) => {
+      const mine = feed.get()
+      return mine?.posts.length ? feed.set({ ...mine, posts: [] }).catch(() => {}) : null
+    }),
+  )
 }
 
 export async function leaveChannel(channelId) {

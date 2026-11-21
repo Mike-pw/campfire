@@ -190,7 +190,44 @@ describe('merge / timeline', () => {
   })
 
   it('hides posts past TTL', () => {
-    const seen = absorb(new Map(), BOB, slot([post({ ts: NOW - TTL_MS - 1 })]))
+    const seen = new Map()
+    absorb(seen, BOB, slot([post({ ts: NOW - TTL_MS - 1 })]))
     expect(timeline(seen, NOW)).toEqual([])
+  })
+
+  it('returns only new posts, so only those get stored', () => {
+    const seen = new Map()
+    const a = post()
+    expect(absorb(seen, BOB, slot([a])).map((p) => p.id)).toEqual([a.id])
+    const b = post()
+    expect(absorb(seen, BOB, slot([a, b])).map((p) => p.id)).toEqual([b.id])
+    expect(absorb(seen, BOB, slot([a, b]))).toEqual([])
+  })
+
+  it('keeps forgotten posts forgotten (cutoff), even if a friend still carries them', () => {
+    const seen = new Map()
+    const old = post({ ts: NOW - 1000 })
+    const fresh = post({ ts: NOW })
+    absorb(seen, BOB, slot([old, fresh]), NOW - 1000)
+    expect(timeline(seen, NOW).map((p) => p.id)).toEqual([fresh.id])
+  })
+
+  it('shows only what your retention setting allows', () => {
+    const day = 24 * 60 * 60 * 1000
+    const seen = new Map()
+    absorb(seen, BOB, slot([post({ ts: NOW - 2 * day, body: 'two days' }), post({ body: 'now' })]))
+    expect(timeline(seen, NOW, day).map((p) => p.body)).toEqual(['now'])
+    expect(timeline(seen, NOW, 7 * day).map((p) => p.body)).toEqual(['two days', 'now'])
+  })
+
+  it('prunes your own slot to your retention', () => {
+    const day = 24 * 60 * 60 * 1000
+    const kept = prune([post({ ts: NOW - 2 * day }), post()], NOW, day)
+    expect(kept).toHaveLength(1)
+  })
+
+  it('accepts posts up to 30 days old, never older', () => {
+    expect(TTL_MS).toBe(30 * 24 * 60 * 60 * 1000)
+    expect(validate(slot([post({ ts: NOW - 29 * 24 * 60 * 60 * 1000 })]), NOW)).toBe(true)
   })
 })

@@ -55,3 +55,26 @@ describe('read marks', () => {
     expect(getReadMarks()).toEqual({})
   })
 })
+
+describe('retention and forget cutoffs', () => {
+  it('defaults to 7 days and only accepts 1 / 7 / 30', async () => {
+    const { getRetentionDays, getRetentionMs, setRetentionDays } = await import('../src/store.js')
+    localStorage.setItem('campfire.retention.v1', '')
+    expect(getRetentionDays()).toBe(7)
+    setRetentionDays(30)
+    expect(getRetentionMs()).toBe(30 * 24 * 60 * 60 * 1000)
+    expect(() => setRetentionDays(365)).toThrow()
+    localStorage.setItem('campfire.retention.v1', '999')
+    expect(getRetentionDays()).toBe(7)
+  })
+
+  it('a global forget covers every conversation', async () => {
+    const { forgetCutoff, setForgetCutoff } = await import('../src/store.js')
+    setForgetCutoff('direct:x', 10)
+    expect(forgetCutoff('direct:x')).toBe(10)
+    expect(forgetCutoff('direct:y')).toBe(0)
+    setForgetCutoff('*', 20)
+    expect(forgetCutoff('direct:x')).toBe(20)
+    expect(forgetCutoff('direct:y')).toBe(20)
+  })
+})

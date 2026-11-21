@@ -23,8 +23,20 @@ import {
   onError,
   postToChannel,
   pruneOwnSlots,
+  clearOwnSlots,
+  seedOwnSlot,
 } from './room.js'
-import { forgetReadMark, getName, getReadMarks, markRead } from './store.js'
+import {
+  forgetCutoff,
+  forgetReadMark,
+  getName,
+  getReadMarks,
+  getRetentionDays,
+  getRetentionMs,
+  markRead,
+  setForgetCutoff,
+  setRetentionDays,
+} from './store.js'
 import { el } from './ui/dom.js'
 import { renderChat } from './ui/chat.js'
 import { renderFriend } from './ui/friend.js'
@@ -33,6 +45,7 @@ import { renderNetPanel } from './ui/netpanel.js'
 import { renderInvite, renderJoining, renderPaste } from './ui/pair.js'
 import { renderSettings } from './ui/settings.js'
 import { renderWelcome } from './ui/welcome.js'
+import { openVault } from './vault.js'
 
 const VERSION = import.meta.env.CAMPFIRE_VERSION ?? 'dev'
 const REJOIN_AFTER_MS = 5000
@@ -47,9 +60,10 @@ const app = {
   words: '',
   channels: new Map(), // channel.id -> channel (1:1 rooms we're in)
   wordsById: new Map(), // contact userId -> 'word-word-word'
-  // channel.id -> Map of every post seen this session. MEMORY ONLY: never written anywhere.
-  // Keeps a friend's messages on screen after they go offline (Trystero drops their slot).
+  // channel.id -> Map of every post (ours and theirs) within the retention window. Loaded from
+  // and saved to the encrypted on-device vault; keeps messages on screen while a friend is away.
   seen: new Map(),
+  vault: null, // vault.js, or null if this browser can't store (then memory only)
   cleanup: () => {}, // stops timers of the current screen
   refresh: () => {}, // redraws the current screen after a post or presence change
 }
@@ -169,8 +183,9 @@ async function afterName(code) {
     return showMessage("Couldn't load your identity. Try reopening Campfire.")
   }
   app.words = await fingerprint(app.me.userId)
+  await loadStoredMessages()
   await Promise.all(listContacts().map(connect))
-  setInterval(pruneOwnSlots, PRUNE_EVERY_MS)
+  setInterval(applyRetention, PRUNE_EVERY_MS)
   if (code) {
     try {
       return openJoining(parsePairCode(code))
@@ -179,6 +194,39 @@ async function afterName(code) {
     }
   }
   goHome()
+}
+
+// Decrypt what this device kept, dropping anything past retention, forgotten, or belonging to
+// a conversation that no longer exists.
+async function loadStoredMessages() {
+  app.vault = await openVault()
+  if (!app.vault) return
+  const keepFrom = Date.now() - getRetentionMs()
+  await app.vault.pruneBefore(keepFrom).catch(() => {})
+  const live = new Set(listContacts().map((c) => `direct:${c.userId}`))
+  const stored = await app.vault.loadAll().catch(() => new Map())
+  for (const [channelId, posts] of stored) {
+    if (!live.has(channelId)) {
+      app.vault.forgetChannel(channelId).catch(() => {})
+      continue
+    }
+    const cutoff = forgetCutoff(channelId)
+    const seen = seenFor(channelId)
+    for (const p of posts) {
+      if (p.ts >= keepFrom && p.ts > cutoff) seen.set(`${p.userId}:${p.id}`, p)
+    }
+  }
+}
+
+// Every minute (and when the setting changes): drop what's past retention everywhere.
+function applyRetention() {
+  const keepMs = getRetentionMs()
+  const keepFrom = Date.now() - keepMs
+  for (const seen of app.seen.values()) {
+    for (const [key, p] of seen) if (p.ts < keepFrom) seen.delete(key)
+  }
+  app.vault?.pruneBefore(keepFrom).catch(() => {})
+  pruneOwnSlots(keepMs)
 }
 
 const seenFor = (channelId) => {
@@ -190,7 +238,9 @@ const seenFor = (channelId) => {
 const channelHandlers = (channelId) => ({
   onPresence: () => app.refresh(),
   onFeed: (userId, slot) => {
-    absorb(seenFor(channelId), userId, slot)
+    const fresh = absorb(seenFor(channelId), userId, slot, forgetCutoff(channelId))
+    if (!fresh.length) return
+    app.vault?.save(channelId, fresh).catch(() => {})
     app.refresh()
   },
 })
@@ -200,6 +250,10 @@ async function connect(contact) {
   const channel = await directChannel(app.me.userId, contact)
   app.channels.set(channel.id, channel)
   joinChannel(channel, channelHandlers(channel.id))
+  const mine = [...seenFor(channel.id).values()]
+    .filter((p) => p.userId === app.me.userId)
+    .map(({ id, kind, ts, body }) => ({ id, kind, ts, body }))
+  seedOwnSlot(channel.id, getName(), mine, getRetentionMs()).catch(() => {})
 }
 
 // Android drops WebRTC in the background. When we come back, give rooms 5 s to recover on
@@ -218,7 +272,7 @@ function rejoinIfQuiet() {
 // Last message with a friend (shown under their name on the home screen). Unread = the last
 // message is theirs and newer than when we last had the chat open. No notifications, ever.
 function preview(channelId, marks) {
-  const last = timeline(seenFor(channelId), Date.now()).at(-1)
+  const last = timeline(seenFor(channelId), Date.now(), getRetentionMs()).at(-1)
   if (!last) return { preview: '', unread: false }
   const mine = last.userId === app.me.userId
   const text = last.body.replace(/\s+/g, ' ')
@@ -260,6 +314,13 @@ async function openSettings() {
       words: app.words,
       blocked,
       version: VERSION,
+      retentionDays: getRetentionDays(),
+      canStore: Boolean(app.vault),
+      onRetention: (days) => {
+        setRetentionDays(days)
+        applyRetention()
+      },
+      onForgetAll: forgetAllMessages,
       onChangeName: () =>
         show((r) => renderWelcome(r, { initialName: getName(), onDone: openSettings })),
       onUnblock: (userId) => (unblock(userId), openSettings()),
@@ -285,10 +346,19 @@ function openFriend(contact) {
   )
 }
 
+// Forget every message on this device, and stop carrying our own in our slots. Friends keep
+// their own copies on their devices (we can't reach in there, by design).
+async function forgetAllMessages() {
+  setForgetCutoff('*', Date.now())
+  app.seen.clear()
+  await Promise.all([app.vault?.forgetAll().catch(() => {}), clearOwnSlots()])
+}
+
 // Remove = delete the contact + its secret, leave its room, drop the conversation, block.
 async function forget(contact) {
   const channelId = `direct:${contact.userId}`
   removeContact(contact.userId)
+  app.vault?.forgetChannel(channelId).catch(() => {})
   app.channels.delete(channelId)
   app.seen.delete(channelId)
   app.wordsById.delete(contact.userId)
@@ -304,12 +374,12 @@ function openChat(contact) {
       me: { userId: app.me.userId },
       friend: { name: contact.name },
       getTimeline: () => {
-        const posts = timeline(seenFor(channelId), Date.now())
+        const posts = timeline(seenFor(channelId), Date.now(), getRetentionMs())
         if (posts.length) markRead(channelId, posts.at(-1).ts) // on screen = read
         return posts
       },
       isOnline: () => isOnline(channelId),
-      onSend: (post) => postToChannel(channelId, getName(), post),
+      onSend: (post) => postToChannel(channelId, getName(), post, getRetentionMs()),
       onInfo: () => openFriend(contact),
       onBack: goHome,
     })
