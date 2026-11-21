@@ -1,6 +1,6 @@
 import qrcode from 'qrcode-generator'
 import { pairingChannel } from '../channels.js'
-import { MAX_NAME, PAIR_TTL_MS } from '../config.js'
+import { isRealApp, MAX_NAME, PAIR_TTL_MS } from '../config.js'
 import { addContact } from '../contacts.js'
 import { fingerprint } from '../fingerprint.js'
 import { createPending, isPendingUsable, pairLink, parsePairCode } from '../pairing.js'
@@ -173,11 +173,19 @@ export function renderInvite(root, { me, myName, onSaved, onBack }) {
     qr.addData(link)
     qr.make()
     const countdown = el('p', { class: 'muted' })
-    const copyBtn = el('button', { class: 'btn btn-quiet', type: 'button', text: 'Copy link' })
-    copyBtn.addEventListener('click', async () => {
-      await navigator.clipboard?.writeText(link).catch(() => {})
-      copyBtn.textContent = 'Copied'
-    })
+    // Testing only (previews/localhost): the real app is QR-only, so the code can't be
+    // casually copied into a text message.
+    const copyBtn = isRealApp()
+      ? ''
+      : el('button', {
+          class: 'btn btn-quiet',
+          type: 'button',
+          text: 'Copy link (test builds only)',
+          onclick: async (event) => {
+            await navigator.clipboard?.writeText(link).catch(() => {})
+            event.target.textContent = 'Copied'
+          },
+        })
     area.replaceChildren(
       el('img', { class: 'qr', src: qr.createDataURL(6, 2), alt: 'Pairing QR code' }),
       el('p', { text: "Ask your friend to scan this with their phone's camera." }),
@@ -274,15 +282,37 @@ export function renderJoining(root, { me, myName, code, onSaved, onBack }) {
   }
 }
 
-// "Scan / paste code": camera scanning happens in the phone's own camera app (the QR is a
-// link), so in-app we only explain that and offer paste. (Permissions-Policy blocks the camera.)
+// "Scan a code": scanning happens in the phone's own camera app (the QR is a link; our
+// Permissions-Policy blocks in-app camera use). The real app is QR-only; test builds also offer
+// a paste box so pairing can be tested from a laptop.
 export function renderPaste(root, { onCode, onBack }) {
+  const steps = el(
+    'ol',
+    { class: 'steps' },
+    el('li', { text: "Open your phone's camera app." }),
+    el('li', { text: "Point it at your friend's QR code and tap the link." }),
+    el('li', {
+      text: 'If it opens inside the Google app, use its menu to open it in Chrome instead.',
+    }),
+  )
+  if (isRealApp()) {
+    root.replaceChildren(
+      el('h2', { text: 'Scan a code' }),
+      steps,
+      el('p', {
+        class: 'muted small',
+        text: 'Pair with your friend right next to you, then compare the words out loud.',
+      }),
+      el('button', { class: 'link', type: 'button', text: 'Back', onclick: onBack }),
+    )
+    return
+  }
   const input = el('textarea', { rows: '3', autocomplete: 'off', spellcheck: 'false' })
   const error = el('p', { class: 'error', role: 'alert' })
   const form = el(
     'form',
     { class: 'stack' },
-    el('label', { text: 'Or paste the link your friend sent you' }),
+    el('label', { text: 'Test builds only: paste a pairing link' }),
     input,
     error,
     el('button', { class: 'btn', type: 'submit', text: 'Join' }),
@@ -297,9 +327,7 @@ export function renderPaste(root, { onCode, onBack }) {
   })
   root.replaceChildren(
     el('h2', { text: 'Scan a code' }),
-    el('p', {
-      text: "Open your phone's camera app and point it at your friend's QR code. It opens Campfire.",
-    }),
+    steps,
     form,
     el('button', { class: 'link', type: 'button', text: 'Back', onclick: onBack }),
   )
