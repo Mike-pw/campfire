@@ -1,0 +1,169 @@
+package app.campfire.poc;
+
+import android.Manifest;
+import android.app.Presentation;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.graphics.PixelFormat;
+import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
+import android.media.Image;
+import android.media.ImageReader;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.ViewGroup;
+import android.webkit.WebView;
+import android.widget.FrameLayout;
+import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.WebViewListener;
+import java.util.regex.Pattern;
+
+public class MainActivity extends BridgeActivity {
+    // Background experiment E (spec v4 D5): a web view that isn't on screen pauses its page
+    // (measured on a Galaxy S22: timers and network events stop). When Campfire leaves the
+    // screen, move the web view onto a small private virtual display that only this app can
+    // see, so the page still counts as visible and keeps relaying. Move it back on return.
+    private static final int BG_WIDTH = 360;
+    private static final int BG_HEIGHT = 640;
+    private VirtualDisplay virtualDisplay;
+    private ImageReader imageReader;
+    private Presentation presentation;
+    private ViewGroup originalParent;
+    private int originalIndex;
+    private ViewGroup.LayoutParams originalParams;
+
+    // A scanned Campfire QR code is a link (https://…/#pair=… or #join=…). Android opens it
+    // here (App Links). Only exact Campfire codes are passed to the page.
+    private static final Pattern CODE = Pattern.compile(
+        "^(pair|join)=[0-9A-Za-z]{22}\\.[A-Za-z0-9_-]{43}(\\.[0-9]{1,12}\\.[A-Za-z0-9_-]{16})?$");
+    private String pendingCode;
+    private boolean pageLoaded;
+
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        // Android 13+: the quiet "keeping the fire going" status line needs this permission to
+        // be visible. The service runs either way.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 1);
+        }
+        KeepFireService.start(this);
+        getBridge().addWebViewListener(new WebViewListener() {
+            @Override
+            public void onPageLoaded(WebView webView) {
+                pageLoaded = true;
+                deliverCode();
+            }
+        });
+        takeCode(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        takeCode(intent);
+    }
+
+    private void takeCode(Intent intent) {
+        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) return;
+        Uri uri = intent.getData();
+        String fragment = uri != null ? uri.getFragment() : null;
+        if (fragment == null || !CODE.matcher(fragment).matches()) return;
+        pendingCode = fragment;
+        deliverCode();
+    }
+
+    // The page's own hashchange handler takes it from there (and strips it from the URL).
+    private void deliverCode() {
+        WebView webView = webView();
+        if (pendingCode == null || webView == null || !pageLoaded) return;
+        String code = pendingCode;
+        pendingCode = null;
+        webView.evaluateJavascript("location.hash = '" + code + "'", null);
+    }
+
+    @Override
+    public void onStart() {
+        super.onStart();
+        bringWebViewBack();
+    }
+
+    @Override
+    public void onStop() {
+        super.onStop();
+        keepWebViewAlive();
+    }
+
+    @Override
+    public void onDestroy() {
+        bringWebViewBack();
+        super.onDestroy();
+    }
+
+    private WebView webView() {
+        return getBridge() != null ? getBridge().getWebView() : null;
+    }
+
+    private void keepWebViewAlive() {
+        WebView webView = webView();
+        if (webView == null || presentation != null || !(webView.getParent() instanceof ViewGroup)) return;
+        try {
+            imageReader = ImageReader.newInstance(BG_WIDTH, BG_HEIGHT, PixelFormat.RGBA_8888, 2);
+            // Nobody looks at these frames: drop each one as soon as it's drawn.
+            imageReader.setOnImageAvailableListener(reader -> {
+                Image image = reader.acquireLatestImage();
+                if (image != null) image.close();
+            }, new Handler(Looper.getMainLooper()));
+            DisplayManager dm = (DisplayManager) getSystemService(DISPLAY_SERVICE);
+            virtualDisplay = dm.createVirtualDisplay(
+                "campfire-background", BG_WIDTH, BG_HEIGHT, 160, imageReader.getSurface(),
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY);
+
+            originalParent = (ViewGroup) webView.getParent();
+            originalIndex = originalParent.indexOfChild(webView);
+            originalParams = webView.getLayoutParams();
+            originalParent.removeView(webView);
+
+            presentation = new Presentation(this, virtualDisplay.getDisplay());
+            FrameLayout holder = new FrameLayout(presentation.getContext());
+            holder.addView(webView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            presentation.setContentView(holder);
+            presentation.show();
+            webView.onResume();
+            webView.resumeTimers();
+        } catch (Exception e) {
+            // If this device refuses, fall back to the normal behaviour.
+            bringWebViewBack();
+        }
+    }
+
+    private void bringWebViewBack() {
+        WebView webView = webView();
+        if (presentation != null) {
+            if (webView != null && webView.getParent() instanceof ViewGroup) {
+                ((ViewGroup) webView.getParent()).removeView(webView);
+            }
+            presentation.dismiss();
+            presentation = null;
+        }
+        if (webView != null && webView.getParent() == null && originalParent != null) {
+            originalParent.addView(webView, Math.min(originalIndex, originalParent.getChildCount()), originalParams);
+            webView.onResume();
+            webView.resumeTimers();
+        }
+        if (virtualDisplay != null) {
+            virtualDisplay.release();
+            virtualDisplay = null;
+        }
+        if (imageReader != null) {
+            imageReader.close();
+            imageReader = null;
+        }
+    }
+
+}

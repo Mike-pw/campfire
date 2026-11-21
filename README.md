@@ -102,6 +102,31 @@ Campfire keeps your identity key and your contacts in the browser's storage for 
   the `workers.dev` subdomain) starts everyone with a fresh identity and an empty contact list. Pick the
   address once. (An identity export/move feature may come later.)
 
+## Android test app (spec v4 D5, test build)
+
+A Capacitor shell that loads the real app (`server.url` = the Workers URL) plus a small native
+foreground service (`android/app/src/main/java/app/campfire/poc/KeepFireService.java`) so the
+phone keeps relaying and carrying for friends with the screen off. App data is never backed up
+to the cloud (`allowBackup=false`, data extraction rules exclude everything).
+
+Build (needs JDK 21 + Android SDK; installed via Homebrew):
+
+```sh
+export JAVA_HOME=/opt/homebrew/opt/openjdk@21
+export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
+npx cap sync android
+cd android && ./gradlew assembleDebug
+# → android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+Install on a phone with USB debugging on: `adb install -r android/app/build/outputs/apk/debug/app-debug.apk`.
+The app is a separate install from the browser PWA: it has its own identity, so pair again.
+
+**Overnight test:** pair the phone app with Campfire in a browser on the Mac, leave both
+running, phone screen off, Mac awake. In the morning, Settings → Connection details → Uptime
+shows how much of the night the phone app stayed alive and reachable; Android Settings →
+Battery shows its battery use.
+
 ## Known limitations (POC)
 
 - **Friends carry for friends (groups):** any member's open Campfire passes group posts and

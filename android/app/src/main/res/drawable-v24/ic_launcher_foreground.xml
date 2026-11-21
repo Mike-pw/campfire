@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Campfire logo (public/logo.svg) as an adaptive-icon foreground: the 512-unit artwork sits
+     in the central safe zone (viewport 838 ≈ 512 × 108/66, offset 163). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="838"
+    android:viewportHeight="838">
+    <group android:translateX="163" android:translateY="163">
+        <path
+            android:fillColor="#f4a340"
+            android:pathData="M256,64c34,70 104,110 104,196 0,64 -46,112 -104,112s-104,-48 -104,-112c0,-52 32,-82 52,-124 14,34 30,50 50,58 8,-42 -6,-84 2,-130z" />
+        <group android:rotation="-12" android:pivotX="256" android:pivotY="396">
+            <path android:fillColor="#8a5a3b"
+                android:pathData="M130,372h252a24,24 0,0 1,0 48h-252a24,24 0,0 1,0 -48z" />
+        </group>
+        <group android:rotation="12" android:pivotX="256" android:pivotY="396">
+            <path android:fillColor="#8a5a3b"
+                android:pathData="M130,372h252a24,24 0,0 1,0 48h-252a24,24 0,0 1,0 -48z" />
+        </group>
+    </group>
+</vector>
