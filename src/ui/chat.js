@@ -39,7 +39,7 @@ export function renderChat(root, { me, friend, getTimeline, isOnline, onSend, on
 
   const refresh = () => {
     const here = isOnline()
-    status.textContent = here ? 'here now' : 'away · messages wait until you are both online'
+    status.textContent = here ? 'here now' : 'away · your messages wait until you’re both here'
     status.className = here ? 'appbar-sub here' : 'appbar-sub'
     const posts = getTimeline()
     if (posts.length === shown) return
@@ -87,7 +87,9 @@ export function renderChat(root, { me, friend, getTimeline, isOnline, onSend, on
       box.grow()
       scroller.scrollTop = scroller.scrollHeight
     } catch {
-      box.note.textContent = "Couldn't send. Try again."
+      box.note.textContent = navigator.onLine
+        ? "Couldn't light that message. Try again in a moment."
+        : "You're offline. Try again when you're back online."
     } finally {
       box.send.disabled = false
       box.input.focus()
