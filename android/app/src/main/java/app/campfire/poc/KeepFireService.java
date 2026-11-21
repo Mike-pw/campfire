@@ -76,7 +76,7 @@ public class KeepFireService extends Service {
         return builder
             .setContentTitle("Keeping the fire going")
             .setContentText("Passing messages on for your friends")
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_campfire)
             .setOngoing(true)
             .setShowWhen(false)
             .setContentIntent(pending)

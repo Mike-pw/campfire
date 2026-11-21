@@ -2,7 +2,9 @@ package app.campfire.poc;
 
 import android.Manifest;
 import android.app.Presentation;
+import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
@@ -16,6 +18,8 @@ import android.view.ViewGroup;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.WebViewListener;
+import java.util.regex.Pattern;
 
 public class MainActivity extends BridgeActivity {
     // Background experiment E (spec v4 D5): a web view that isn't on screen pauses its page
@@ -31,6 +35,13 @@ public class MainActivity extends BridgeActivity {
     private int originalIndex;
     private ViewGroup.LayoutParams originalParams;
 
+    // A scanned Campfire QR code is a link (https://…/#pair=… or #join=…). Android opens it
+    // here (App Links). Only exact Campfire codes are passed to the page.
+    private static final Pattern CODE = Pattern.compile(
+        "^(pair|join)=[0-9A-Za-z]{22}\\.[A-Za-z0-9_-]{43}(\\.[0-9]{1,12}\\.[A-Za-z0-9_-]{16})?$");
+    private String pendingCode;
+    private boolean pageLoaded;
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -41,6 +52,38 @@ public class MainActivity extends BridgeActivity {
             requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 1);
         }
         KeepFireService.start(this);
+        getBridge().addWebViewListener(new WebViewListener() {
+            @Override
+            public void onPageLoaded(WebView webView) {
+                pageLoaded = true;
+                deliverCode();
+            }
+        });
+        takeCode(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        takeCode(intent);
+    }
+
+    private void takeCode(Intent intent) {
+        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) return;
+        Uri uri = intent.getData();
+        String fragment = uri != null ? uri.getFragment() : null;
+        if (fragment == null || !CODE.matcher(fragment).matches()) return;
+        pendingCode = fragment;
+        deliverCode();
+    }
+
+    // The page's own hashchange handler takes it from there (and strips it from the URL).
+    private void deliverCode() {
+        WebView webView = webView();
+        if (pendingCode == null || webView == null || !pageLoaded) return;
+        String code = pendingCode;
+        pendingCode = null;
+        webView.evaluateJavascript("location.hash = '" + code + "'", null);
     }
 
     @Override
