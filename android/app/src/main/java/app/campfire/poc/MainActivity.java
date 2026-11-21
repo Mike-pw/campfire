@@ -62,12 +62,24 @@ public class MainActivity extends BridgeActivity {
             }
         });
         takeCode(getIntent());
+        takeOpen(getIntent());
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         takeCode(intent);
+        takeOpen(intent);
+    }
+
+    // Tapping a message notification opens that conversation.
+    private String pendingOpen;
+
+    private void takeOpen(Intent intent) {
+        String conversation = intent != null ? intent.getStringExtra(CampfirePlugin.EXTRA_OPEN) : null;
+        if (conversation == null || !CampfirePlugin.CONVERSATION.matcher(conversation).matches()) return;
+        pendingOpen = conversation;
+        deliverCode();
     }
 
     private void takeCode(Intent intent) {
@@ -84,22 +96,39 @@ public class MainActivity extends BridgeActivity {
     // The page's own hashchange handler takes it from there (and strips it from the URL).
     private void deliverCode() {
         WebView webView = webView();
-        if (pendingCode == null || webView == null || !pageLoaded) return;
-        String code = pendingCode;
-        pendingCode = null;
-        webView.evaluateJavascript("location.hash = '" + code + "'", null);
+        if (webView == null || !pageLoaded) return;
+        if (pendingCode != null) {
+            String code = pendingCode;
+            pendingCode = null;
+            webView.evaluateJavascript("location.hash = '" + code + "'", null);
+        }
+        if (pendingOpen != null) {
+            String conversation = pendingOpen;
+            pendingOpen = null;
+            webView.evaluateJavascript(
+                "window.campfireOpen ? window.campfireOpen('" + conversation + "') : (window.campfirePendingOpen = '"
+                    + conversation + "')", null);
+        }
+    }
+
+    // The page needs to know whether anyone is looking: notifications only when not.
+    private void setBackground(boolean background) {
+        WebView webView = webView();
+        if (webView != null) webView.evaluateJavascript("window.campfireBackground = " + background, null);
     }
 
     @Override
     public void onStart() {
         super.onStart();
         bringWebViewBack();
+        setBackground(false);
     }
 
     @Override
     public void onStop() {
         super.onStop();
         keepWebViewAlive();
+        setBackground(true);
     }
 
     @Override

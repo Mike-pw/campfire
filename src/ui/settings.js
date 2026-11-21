@@ -16,6 +16,8 @@ export function renderSettings(
     retentionDays,
     carry,
     onCarry,
+    notify,
+    onNotify,
     canStore,
     onChangeName,
     onRetention,
@@ -36,6 +38,20 @@ export function renderSettings(
   const carryBox = el('input', { id: 'carry', type: 'checkbox', class: 'switch', role: 'switch' })
   carryBox.checked = carry
   carryBox.addEventListener('change', () => onCarry(carryBox.checked))
+
+  // Android app only (null elsewhere): message notifications on/off.
+  const notifyBox = el('input', { id: 'notify', type: 'checkbox', class: 'switch', role: 'switch' })
+  notifyBox.checked = Boolean(notify)
+  notifyBox.addEventListener('change', () => onNotify(notifyBox.checked))
+  const notifyRow =
+    notify === null
+      ? ''
+      : el(
+          'label',
+          { class: 'row', for: 'notify' },
+          el('span', { class: 'row-main row-title', text: 'Message notifications' }),
+          notifyBox,
+        )
 
   // Two taps, like Remove: no browser confirm() dialogs.
   let armed = false
@@ -108,6 +124,7 @@ export function renderSettings(
           el('span', { class: 'row-main row-title', text: 'Keep messages for' }),
           select,
         ),
+        notifyRow,
         forgetBtn,
       ),
       forgetNote,

@@ -53,9 +53,11 @@ import {
   getRetentionDays,
   getRetentionMs,
   getCarry,
+  getNotify,
   markRead,
   read,
   setCarry,
+  setNotify,
   setForgetCutoff,
   setRetentionDays,
   write,
@@ -72,6 +74,7 @@ import { renderScan } from './ui/scan.js'
 import { renderSettings } from './ui/settings.js'
 import { renderWelcome } from './ui/welcome.js'
 import { newPostKey, postBytes, sign, verify, votesBytes } from './signing.js'
+import { clearNotifications, inBackground, isAndroidApp, notifyNative } from './native.js'
 import { needsTheApp, platform } from './platform.js'
 import { renderGetApp } from './ui/getapp.js'
 import { startUptimeLog } from './uptime.js'
@@ -260,6 +263,12 @@ async function afterName(code) {
   startUptimeLog(connectivity)
   const scanned = code || app.pendingCode
   app.pendingCode = null
+  globalThis.campfireOpen = openConversation
+  if (globalThis.campfirePendingOpen) {
+    const pending = globalThis.campfirePendingOpen
+    globalThis.campfirePendingOpen = null
+    return openConversation(pending)
+  }
   if (scanned && openCode(scanned)) return
   goHome()
 }
@@ -331,9 +340,45 @@ const channelHandlers = (channelId) => ({
     const fresh = absorb(seenFor(channelId), userId, slot, forgetCutoff(channelId))
     if (!fresh.length) return
     app.vault?.save(channelId, fresh).catch(() => {})
+    notifyFresh(channelId, fresh)
     app.refresh()
   },
 })
+
+// Android app, nobody looking: one notification per conversation, created on the phone. Only
+// friends' posts newer than when you last read that conversation. Lock screen hides the text.
+function notifyFresh(channelId, fresh) {
+  if (!isAndroidApp() || !getNotify() || !inBackground()) return
+  const since = getReadMarks()[channelId] ?? 0
+  const theirs = fresh.filter((p) => p.userId !== app.me.userId && p.ts > since)
+  const last = theirs.filter((p) => ['text', 'topic', 'comment'].includes(p.kind)).at(-1)
+  if (!last) return
+  const text =
+    last.kind === 'text' ? last.body : last.kind === 'topic' ? last.body.title : last.body.text
+  if (channelId.startsWith('direct:')) {
+    const contact = getContact(channelId.slice(7))
+    if (contact) notifyNative(channelId, contact.name, text)
+    return
+  }
+  const group = getGroup(channelId.slice(6))
+  if (!group) return
+  const who = group.names[last.userId] ?? 'Someone'
+  notifyNative(
+    channelId,
+    group.name,
+    last.kind === 'topic' ? `${who} posted: ${text}` : `${who}: ${text}`,
+  )
+}
+
+// Tapping a notification opens that conversation (called by the Android app).
+function openConversation(channelId) {
+  if (!app.me || typeof channelId !== 'string') return
+  if (channelId.startsWith('direct:')) {
+    const contact = getContact(channelId.slice(7))
+    return contact ? openChat(contact) : goHome()
+  }
+  if (channelId.startsWith('group:')) return openGroup(channelId.slice(6))
+}
 
 async function connect(contact) {
   app.wordsById.set(contact.userId, await fingerprint(contact.userId))
@@ -440,6 +485,8 @@ async function openSettings() {
       retentionDays: getRetentionDays(),
       carry: getCarry(),
       onCarry: (on) => setCarry(on),
+      notify: isAndroidApp() ? getNotify() : null,
+      onNotify: (on) => setNotify(on),
       canStore: Boolean(app.vault),
       onRetention: (days) => {
         setRetentionDays(days)
@@ -498,6 +545,7 @@ async function forget(contact) {
 
 function openChat(contact) {
   const channelId = `direct:${contact.userId}`
+  clearNotifications(channelId)
   show((root) => {
     app.refresh = renderChat(root, {
       me: { userId: app.me.userId },
@@ -649,7 +697,10 @@ function groupFeed(gid, userId, slot) {
     const s = st.slots.get(id)
     if (!s) continue
     const fresh = absorb(seenFor(channelId), id, s, cutoff)
-    if (fresh.length) app.vault?.save(channelId, fresh).catch(() => {})
+    if (fresh.length) {
+      app.vault?.save(channelId, fresh).catch(() => {})
+      notifyFresh(channelId, fresh)
+    }
     setVotes(gid, id, s.votes, s.v === 2 ? { vt: s.vt, vsig: s.vsig } : null)
   }
   app.refresh()
@@ -721,7 +772,10 @@ async function receiveCarried(gid, fromUserId, give) {
     seen.set(`${a}:${post.id}`, entry)
     fresh.push(entry)
   }
-  if (fresh.length) app.vault?.save(channelId, fresh).catch(() => {})
+  if (fresh.length) {
+    app.vault?.save(channelId, fresh).catch(() => {})
+    notifyFresh(channelId, fresh)
+  }
   for (const { a, vt, votes, vsig } of give.v) {
     const key = group.keys?.[a]
     if (!key || !group.members.includes(a)) continue
@@ -848,6 +902,7 @@ function openCeremonyJoin(code) {
 function openGroup(gid) {
   const group = getGroup(gid)
   if (!group) return goHome()
+  clearNotifications(`group:${gid}`)
   show((root) => {
     const refresh = renderGroup(root, {
       group,

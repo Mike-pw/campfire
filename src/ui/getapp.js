@@ -2,6 +2,7 @@
 // gets you the one real app for your phone. A scanned friend code is never kept here: after
 // installing, you open Campfire and scan again (the code stays valid for 10 minutes).
 import { appBar, el, page } from './dom.js'
+import { howItWorks } from './how.js'
 
 const brand = () =>
   el('img', { class: 'brand', src: '/logo.svg', alt: '', width: '28', height: '28' })
@@ -62,6 +63,8 @@ export function renderGetApp(root, { kind, scanned, usedBrowserBefore }) {
         friendNote,
         ...body,
         before,
+        el('p', { class: 'section-label how-label', text: 'How Campfire works' }),
+        howItWorks(),
       ),
     ),
   )
