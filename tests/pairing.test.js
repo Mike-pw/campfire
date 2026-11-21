@@ -3,7 +3,11 @@ import { PAIR_TTL_MS } from '../src/config.js'
 import { randomBase64url } from '../src/crypto.js'
 import {
   createPending,
+  FRAME_MS,
+  FRESH_MS,
+  isFreshFrame,
   isPendingUsable,
+  makeFrame,
   joinLink,
   pairLink,
   parsePairCode,
@@ -17,13 +21,23 @@ describe('pairLink / parsePairCode', () => {
   it('round-trips a full link', () => {
     const link = pairLink('https://campfire.example', USER, SECRET)
     expect(link).toBe(`https://campfire.example/#pair=${USER}.${SECRET}`)
-    expect(parsePairCode(link)).toEqual({ type: 'pair', inviterId: USER, pairSecret: SECRET })
+    expect(parsePairCode(link)).toEqual({
+      type: 'pair',
+      inviterId: USER,
+      pairSecret: SECRET,
+      frame: null,
+    })
   })
 
   it('tells a group ceremony link apart from a friend link', () => {
     const link = joinLink('https://campfire.example', USER, SECRET)
     expect(link).toBe(`https://campfire.example/#join=${USER}.${SECRET}`)
-    expect(parsePairCode(link)).toEqual({ type: 'join', inviterId: USER, pairSecret: SECRET })
+    expect(parsePairCode(link)).toEqual({
+      type: 'join',
+      inviterId: USER,
+      pairSecret: SECRET,
+      frame: null,
+    })
     expect(() => parsePairCode(`#other=${USER}.${SECRET}`)).toThrow()
   })
 
@@ -104,5 +118,33 @@ describe('takePairFragment', () => {
     expect(takePairFragment({ hash: '', pathname: '/' }, hist)).toBeNull()
     expect(takePairFragment({ hash: '#about', pathname: '/' }, hist)).toBeNull()
     expect(calls).toEqual([])
+  })
+})
+
+describe('living QR frames (spec v4 D4)', () => {
+  const NOW = 1_800_000_000_000
+
+  it('a frame rides along in the link and parses back', async () => {
+    const frame = await makeFrame(SECRET, NOW)
+    const link = pairLink('https://campfire.example', USER, SECRET, frame)
+    expect(parsePairCode(link).frame).toEqual(frame)
+    expect(frame.t).toMatch(/^[A-Za-z0-9_-]{16}$/)
+  })
+
+  it('fresh frames pass; old, future, forged or missing ones fail', async () => {
+    const frame = await makeFrame(SECRET, NOW)
+    expect(await isFreshFrame(SECRET, frame, NOW + FRESH_MS - FRAME_MS)).toBe(true)
+    expect(await isFreshFrame(SECRET, frame, NOW + FRESH_MS + 2 * FRAME_MS)).toBe(false)
+    expect(await isFreshFrame(SECRET, await makeFrame(SECRET, NOW + 60_000), NOW)).toBe(false)
+    expect(await isFreshFrame(SECRET, { ...frame, t: 'A'.repeat(16) }, NOW)).toBe(false)
+    expect(await isFreshFrame(randomBase64url(32), frame, NOW)).toBe(false)
+    expect(await isFreshFrame(SECRET, null, NOW)).toBe(false)
+  })
+
+  it('the frame changes every few seconds', async () => {
+    const a = await makeFrame(SECRET, NOW)
+    const b = await makeFrame(SECRET, NOW + FRAME_MS)
+    expect(a.c).not.toBe(b.c)
+    expect(a.t).not.toBe(b.t)
   })
 })

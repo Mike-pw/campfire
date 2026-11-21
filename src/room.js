@@ -317,6 +317,16 @@ export function testRelays(timeoutMs = 6000) {
 
 // Two phones meet in a room derived from the one-time pairSecret. The scanner passes
 // expectUserId (the inviter's userId from the QR) and ignores anyone else.
+// Living QR (spec v4 D4): a hello may carry the scanned frame, or tell the scanner its frame
+// was stale. Only well-typed values get through.
+function helloExtras(data) {
+  const frame =
+    data && Number.isSafeInteger(data.c) && typeof data.t === 'string' && data.t.length === 16
+      ? { c: data.c, t: data.t }
+      : null
+  return { frame, stale: data?.stale === true }
+}
+
 export function startPairing(
   channel,
   { expectUserId, onPartner, onHello, onConfirm, onPartnerLeft, onMismatch, onError: onRoomError },
@@ -339,7 +349,8 @@ export function startPairing(
     if (partner?.userId === userId) onPartnerLeft()
   })
   hello.onMessage((data, { userId }) => {
-    if (partner?.userId === userId) onHello(typeof data?.name === 'string' ? data.name : '')
+    if (partner?.userId !== userId) return
+    onHello(typeof data?.name === 'string' ? data.name : '', helloExtras(data))
   })
   confirm.onMessage((data, { userId }) => {
     if (partner?.userId === userId && data?.ok === true) onConfirm()
@@ -350,7 +361,7 @@ export function startPairing(
   })
 
   return {
-    sendHello: (name) => hello.send({ name }, { target: partner.peerId }),
+    sendHello: (name, extras = {}) => hello.send({ name, ...extras }, { target: partner.peerId }),
     sendConfirm: () => confirm.send({ ok: true }, { target: partner.peerId }),
     leave: () => room.leave().catch(() => {}),
   }
@@ -388,7 +399,8 @@ export function startCeremony(channel, handlers) {
     if (peers.delete(userId)) onLeave(userId)
   })
   hello.onMessage((data, { userId }) => {
-    if (peers.has(userId)) onHello(userId, typeof data?.name === 'string' ? data.name : '')
+    if (!peers.has(userId)) return
+    onHello(userId, typeof data?.name === 'string' ? data.name : '', helloExtras(data))
   })
   ok.onMessage((data, { userId }) => {
     if (peers.has(userId) && data?.ok === true) onOk(userId)
@@ -403,7 +415,7 @@ export function startCeremony(channel, handlers) {
 
   const to = (userId) => ({ target: peers.get(userId) })
   return {
-    sendHello: (userId, name) => hello.send({ name }, to(userId)),
+    sendHello: (userId, name, extras = {}) => hello.send({ name, ...extras }, to(userId)),
     sendOk: (userId) => ok.send({ ok: true }, to(userId)),
     sendWelcome: (userId, group) => welcome.send(group, to(userId)),
     leave: () => room.leave().catch(() => {}),
