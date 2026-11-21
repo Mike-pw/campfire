@@ -104,6 +104,11 @@ Campfire keeps your identity key and your contacts in the browser's storage for 
 
 ## Known limitations (POC)
 
+- **Friends carry for friends (groups):** any member's open Campfire passes group posts and
+  votes on to members who were away (signed by the author, so nothing can be forged or
+  altered). Only while the app is open: phones in pockets don't carry until the native Android
+  app. Members who can't connect directly route through other members (Trystero `scale()`).
+  1:1 chats aren't carried by others yet (spec v4 D3).
 - **Groups (up to 20, formed in person):** a new member becomes visible to others once
   anyone who knows them is online at the same time as those others. Leaving a group only
   removes it from your device; there is no "kick" yet (a new group = a new ceremony).

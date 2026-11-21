@@ -10,6 +10,7 @@ import {
   renameContact,
   unblock,
 } from './contacts.js'
+import { inventory, learnKeys, missingFor, validGive, validInventory } from './carry.js'
 import { randomBase64url } from './crypto.js'
 import { absorb, timeline } from './feed.js'
 import {
@@ -19,7 +20,9 @@ import {
   fitGroupSlot,
   makeComment,
   makeTopic,
+  TOPIC_KEY_RE,
   topicList,
+  validCarriedPost,
 } from './forum.js'
 import { getGroup, listGroups, removeGroup, saveGroup } from './groups.js'
 import { fingerprint } from './fingerprint.js'
@@ -37,7 +40,9 @@ import {
   pruneOwnSlots,
   clearOwnSlots,
   seedOwnSlot,
-  updateOwnSlot,
+  sendCarry,
+  setOwnSlot,
+  ownSlot,
 } from './room.js'
 import {
   forgetCutoff,
@@ -46,8 +51,10 @@ import {
   getReadMarks,
   getRetentionDays,
   getRetentionMs,
+  getCarry,
   markRead,
   read,
+  setCarry,
   setForgetCutoff,
   setRetentionDays,
   write,
@@ -62,6 +69,7 @@ import { renderNetPanel } from './ui/netpanel.js'
 import { renderInvite, renderJoining, renderPaste } from './ui/pair.js'
 import { renderSettings } from './ui/settings.js'
 import { renderWelcome } from './ui/welcome.js'
+import { newPostKey, postBytes, sign, verify, votesBytes } from './signing.js'
 import { openVault } from './vault.js'
 
 const VERSION = import.meta.env.CAMPFIRE_VERSION ?? 'dev'
@@ -81,6 +89,7 @@ const app = {
   // and saved to the encrypted on-device vault; keeps messages on screen while a friend is away.
   seen: new Map(),
   vault: null, // vault.js, or null if this browser can't store (then memory only)
+  postKey: null, // { privateKey (non-extractable), pub } for signing group posts (spec v4 D2)
   // group id -> { slots: Map userId -> latest slot, votes: Map userId -> {topicKey: ±1} }
   groups: new Map(),
   cleanup: () => {}, // stops timers of the current screen
@@ -200,6 +209,8 @@ async function afterName(code) {
   }
   app.words = await fingerprint(app.me.userId)
   await loadStoredMessages()
+  // This device's post-signing key (kept in the vault; a fresh one each session without it).
+  app.postKey = app.vault?.postKey ?? (await newPostKey())
   await Promise.all([...listContacts().map(connect), ...listGroups().map(connectGroup)])
   setInterval(applyRetention, PRUNE_EVERY_MS)
   if (code && openCode(code)) return
@@ -240,8 +251,12 @@ async function loadStoredMessages() {
     const seen = seenFor(channelId)
     for (const p of posts) {
       if (p.ts < keepFrom || p.ts <= cutoff) continue
-      if (p.kind === 'votes') gstate(channelId.slice(6)).votes.set(p.userId, p.body)
-      else seen.set(`${p.userId}:${p.id}`, p)
+      if (p.kind === 'votes') {
+        const st = gstate(channelId.slice(6))
+        const v2 = p.body && typeof p.body.vt === 'number'
+        st.votes.set(p.userId, v2 ? p.body.votes : p.body)
+        if (v2 && p.body.vsig) st.voteMeta.set(p.userId, p.body)
+      } else seen.set(`${p.userId}:${p.id}`, p)
     }
   }
 }
@@ -376,6 +391,8 @@ async function openSettings() {
       blocked,
       version: VERSION,
       retentionDays: getRetentionDays(),
+      carry: getCarry(),
+      onCarry: (on) => setCarry(on),
       canStore: Boolean(app.vault),
       onRetention: (days) => {
         setRetentionDays(days)
@@ -412,7 +429,10 @@ function openFriend(contact) {
 async function forgetAllMessages() {
   setForgetCutoff('*', Date.now())
   app.seen.clear()
-  for (const st of app.groups.values()) st.votes.clear()
+  for (const st of app.groups.values()) {
+    st.votes.clear()
+    st.voteMeta.clear()
+  }
   await Promise.all([app.vault?.forgetAll().catch(() => {}), clearOwnSlots()])
 }
 
@@ -466,7 +486,10 @@ const SORT_KEY = 'campfire.sort.v1'
 const getSort = () => (read(SORT_KEY) === 'new' ? 'new' : 'top')
 
 function gstate(gid) {
-  if (!app.groups.has(gid)) app.groups.set(gid, { slots: new Map(), votes: new Map() })
+  if (!app.groups.has(gid)) {
+    // votes: userId -> {topicKey: ±1} (for scores); voteMeta: userId -> {votes, vt, vsig}
+    app.groups.set(gid, { slots: new Map(), votes: new Map(), voteMeta: new Map() })
+  }
   return app.groups.get(gid)
 }
 
@@ -476,8 +499,13 @@ const nameIn = (group) => (userId) =>
 async function connectGroup(group) {
   const channel = await groupChannel(group)
   channel.handlers = {
-    onPresence: () => app.refresh(),
+    onPresence: (here, userId) => {
+      if (here && userId) offerInventory(group.id, userId)
+      app.refresh()
+    },
     onFeed: (userId, slot) => groupFeed(group.id, userId, slot),
+    onCarryHave: (userId, inv) => answerInventory(group.id, userId, inv),
+    onCarryGive: (userId, give) => receiveCarried(group.id, userId, give).catch(() => {}),
   }
   channel.reseed = () => seedGroupSlot(group.id)
   app.channels.set(channel.id, channel)
@@ -485,32 +513,68 @@ async function connectGroup(group) {
   channel.reseed()
 }
 
-// Our slot = our stored topics/comments + our votes + everyone we know is a member (so a new
-// member is recognised by others even when the host who let them in is offline). Always
-// merged with what's already in the slot, never replacing it with less.
-function groupSlotFrom(prev, gid, change = (slot) => slot) {
-  const group = getGroup(gid)
-  const base = prev ?? emptyGroupSlot(getName())
-  const next = change({ ...base, name: getName(), admitted: group?.members ?? base.admitted })
-  const live = new Set(groupTopics(gid).map((t) => t.key))
-  return fitGroupSlot(next, Date.now(), getRetentionMs(), live)
+// Our slot = our stored topics/comments (signed) + our votes (signed) + everyone we know is a
+// member and their post keys (so new members and carried posts are recognised even when the
+// host or author is offline). Writes are queued per group: signing is async.
+const slotQueue = new Map()
+function writeGroupSlot(gid, change = (slot) => slot) {
+  const run = async () => {
+    const group = getGroup(gid)
+    if (!group) return
+    const channelId = gchan(gid)
+    const me = app.me.userId
+    const prev = ownSlot(channelId)
+    const base = { ...emptyGroupSlot(getName()), ...(prev ?? {}), v: 2 }
+    const live = new Set(groupTopics(gid).map((t) => t.key))
+    const next = fitGroupSlot(
+      change({
+        ...base,
+        name: getName(),
+        admitted: group.members,
+        keys: { ...group.keys, [me]: app.postKey.pub },
+      }),
+      Date.now(),
+      getRetentionMs(),
+      live,
+    )
+    next.posts = await Promise.all(
+      next.posts.map(async (p) =>
+        p.sig || !['topic', 'comment'].includes(p.kind)
+          ? p
+          : { ...p, sig: await sign(app.postKey.privateKey, postBytes(gid, me, p)) },
+      ),
+    )
+    if (!next.vsig || JSON.stringify(next.votes) !== JSON.stringify(base.votes)) {
+      next.vt = Date.now()
+      next.vsig = await sign(app.postKey.privateKey, votesBytes(gid, me, next.vt, next.votes))
+    }
+    await setOwnSlot(channelId, next)
+  }
+  const p = (slotQueue.get(gid) ?? Promise.resolve()).then(run)
+  slotQueue.set(
+    gid,
+    p.catch(() => {}),
+  )
+  return p
 }
 
 function seedGroupSlot(gid) {
   const channelId = gchan(gid)
-  const mine = myPosts(channelId, ['topic', 'comment'])
+  const mine = [...seenFor(channelId).values()]
+    .filter((p) => p.userId === app.me.userId && ['topic', 'comment'].includes(p.kind))
+    .map(({ id, kind, ts, body, sig }) =>
+      sig ? { id, kind, ts, body, sig } : { id, kind, ts, body },
+    )
   const myVotes = gstate(gid).votes.get(app.me.userId) ?? {}
-  updateOwnSlot(channelId, (prev) =>
-    groupSlotFrom(prev, gid, (slot) => {
-      const posts = [...slot.posts]
-      for (const p of mine) if (!posts.some((q) => q.id === p.id)) posts.push(p)
-      return { ...slot, votes: { ...myVotes, ...slot.votes }, posts }
-    }),
-  ).catch(() => {})
+  writeGroupSlot(gid, (slot) => {
+    const posts = [...slot.posts]
+    for (const p of mine) if (!posts.some((q) => q.id === p.id)) posts.push(p)
+    return { ...slot, votes: { ...myVotes, ...slot.votes }, posts }
+  }).catch(() => {})
 }
 
-// A member's slot arrived. Learn new members and names, then take in posts and votes from
-// members only. Slots from people we don't know yet wait in `slots` until someone vouches.
+// A member's slot arrived. Learn new members, names and post keys, then take in posts and
+// votes from members only. Slots from people we don't know yet wait until someone vouches.
 function groupFeed(gid, userId, slot) {
   const st = gstate(gid)
   st.slots.set(userId, slot)
@@ -518,10 +582,18 @@ function groupFeed(gid, userId, slot) {
   if (!group) return
   const members = closeMembership(group.members, st.slots)
   const names = { ...group.names }
-  for (const id of members) if (st.slots.get(id)?.name) names[id] = st.slots.get(id).name
+  let keys = { ...group.keys }
+  for (const id of members) {
+    const s = st.slots.get(id)
+    if (s?.name) names[id] = s.name
+    if (s?.keys) keys = learnKeys(keys, id, s.keys, members).keys
+  }
   const grew = members.length !== group.members.length
-  if (grew || JSON.stringify(names) !== JSON.stringify(group.names)) {
-    group = saveGroup({ ...group, members, names })
+  const changed =
+    JSON.stringify(names) !== JSON.stringify(group.names) ||
+    JSON.stringify(keys) !== JSON.stringify(group.keys ?? {})
+  if (grew || changed) {
+    group = saveGroup({ ...group, members, names, keys })
     syncMembers(gid, group)
   }
   const channelId = gchan(gid)
@@ -531,24 +603,90 @@ function groupFeed(gid, userId, slot) {
     if (!s) continue
     const fresh = absorb(seenFor(channelId), id, s, cutoff)
     if (fresh.length) app.vault?.save(channelId, fresh).catch(() => {})
-    setVotes(gid, id, s.votes)
+    setVotes(gid, id, s.votes, s.v === 2 ? { vt: s.vt, vsig: s.vsig } : null)
   }
   app.refresh()
 }
 
-function setVotes(gid, userId, votes) {
+function setVotes(gid, userId, votes, meta) {
   const st = gstate(gid)
-  if (JSON.stringify(st.votes.get(userId) ?? {}) === JSON.stringify(votes)) return
+  const old = st.voteMeta.get(userId)
+  if (meta && old?.vt > meta.vt) return // we already hold newer votes (carried)
+  if (
+    JSON.stringify(st.votes.get(userId) ?? {}) === JSON.stringify(votes) &&
+    old?.vt === meta?.vt
+  ) {
+    return
+  }
   st.votes.set(userId, votes)
+  if (meta?.vsig) st.voteMeta.set(userId, { votes, ...meta })
   // Kept with the messages (encrypted), so scores survive while that member is offline.
-  const record = { userId, id: 'votes', kind: 'votes', ts: Date.now(), body: votes }
+  const body = meta?.vsig ? { votes, vt: meta.vt, vsig: meta.vsig } : votes
+  const record = { userId, id: 'votes', kind: 'votes', ts: Date.now(), body }
   app.vault?.save(gchan(gid), [record]).catch(() => {})
 }
 
 function syncMembers(gid, group) {
   const channel = app.channels.get(gchan(gid))
   if (channel) channel.members.splice(0, channel.members.length, ...group.members)
-  updateOwnSlot(gchan(gid), (prev) => groupSlotFrom(prev, gid)).catch(() => {})
+  writeGroupSlot(gid).catch(() => {})
+}
+
+// ---- Carrying copies (spec v4 D2) ----------------------------------------------------------
+
+const carryOpts = (gid) => ({
+  members: getGroup(gid)?.members ?? [],
+  keepFrom: Date.now() - getRetentionMs(),
+})
+
+// A member arrived: tell them what we hold, so they can send what we're missing.
+function offerInventory(gid, userId) {
+  const group = getGroup(gid)
+  if (!group?.members.includes(userId) || userId === app.me.userId) return
+  const inv = inventory(seenFor(gchan(gid)), gstate(gid).voteMeta, carryOpts(gid))
+  sendCarry(gchan(gid), 'have', userId, inv).catch(() => {})
+}
+
+// They told us what they hold: send what they lack (unless carrying is switched off).
+function answerInventory(gid, userId, inv) {
+  if (!getCarry() || !validInventory(inv)) return
+  if (!getGroup(gid)?.members.includes(userId)) return
+  const give = missingFor(inv, userId, seenFor(gchan(gid)), gstate(gid).voteMeta, carryOpts(gid))
+  if (give.p.length || give.v.length) sendCarry(gchan(gid), 'give', userId, give).catch(() => {})
+}
+
+// Carried posts and votes: verify every signature with the author's vouched post key.
+async function receiveCarried(gid, fromUserId, give) {
+  const group = getGroup(gid)
+  if (!group?.members.includes(fromUserId) || !validGive(give)) return
+  const channelId = gchan(gid)
+  const seen = seenFor(channelId)
+  const now = Date.now()
+  const { keepFrom } = carryOpts(gid)
+  const cutoff = forgetCutoff(channelId)
+  const fresh = []
+  for (const { a, ...post } of give.p) {
+    const key = group.keys?.[a]
+    if (!key || !group.members.includes(a) || seen.has(`${a}:${post.id}`)) continue
+    if (!validCarriedPost(post, now) || post.ts < keepFrom || post.ts <= cutoff) continue
+    if (!(await verify(key, postBytes(gid, a, post), post.sig))) continue
+    const entry = { userId: a, ...post }
+    seen.set(`${a}:${post.id}`, entry)
+    fresh.push(entry)
+  }
+  if (fresh.length) app.vault?.save(channelId, fresh).catch(() => {})
+  for (const { a, vt, votes, vsig } of give.v) {
+    const key = group.keys?.[a]
+    if (!key || !group.members.includes(a)) continue
+    if ((gstate(gid).voteMeta.get(a)?.vt ?? -1) >= vt) continue
+    const clean = Object.fromEntries(
+      Object.entries(votes).filter(([k, v]) => TOPIC_KEY_RE.test(k) && (v === 1 || v === -1)),
+    )
+    if (Object.keys(clean).length !== Object.keys(votes).length) continue
+    if (!(await verify(key, votesBytes(gid, a, vt, clean), vsig))) continue
+    setVotes(gid, a, clean, { vt, vsig })
+  }
+  if (fresh.length || give.v.length) app.refresh()
 }
 
 function groupTopics(gid, sort = 'top') {
@@ -588,20 +726,16 @@ function markGroupRead(gid) {
 }
 
 async function postToGroup(gid, post) {
-  await updateOwnSlot(gchan(gid), (prev) =>
-    groupSlotFrom(prev, gid, (slot) => ({ ...slot, posts: [...slot.posts, post] })),
-  )
+  await writeGroupSlot(gid, (slot) => ({ ...slot, posts: [...slot.posts, post] }))
 }
 
 async function vote(gid, key, v) {
-  await updateOwnSlot(gchan(gid), (prev) =>
-    groupSlotFrom(prev, gid, (slot) => {
-      const votes = { ...slot.votes }
-      delete votes[key] // re-adding moves it to the end: newest votes are kept first
-      if (v) votes[key] = v
-      return { ...slot, votes }
-    }),
-  )
+  await writeGroupSlot(gid, (slot) => {
+    const votes = { ...slot.votes }
+    delete votes[key] // re-adding moves it to the end: newest votes are kept first
+    if (v) votes[key] = v
+    return { ...slot, votes }
+  })
 }
 
 async function createGroup(name) {

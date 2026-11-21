@@ -2,6 +2,7 @@
 // reach its room), its member userIds and their last-seen names. Never holds post text.
 import { MAX_GROUPS, MAX_MEMBERS } from './config.js'
 import { SECRET_RE, USER_ID_RE } from './pairing.js'
+import { POST_KEY_RE } from './signing.js'
 import { normalizeName, read, write } from './store.js'
 
 const GROUPS_KEY = 'campfire.groups.v1'
@@ -48,7 +49,13 @@ export function saveGroup(group) {
     const clean = normalizeName(group.names?.[id])
     if (clean) names[id] = clean
   }
-  const next = { ...group, names }
+  // Members' public post keys (spec v4 D2): public, so fine in localStorage.
+  const keys = {}
+  for (const id of group.members) {
+    const pub = group.keys?.[id]
+    if (typeof pub === 'string' && POST_KEY_RE.test(pub)) keys[id] = pub
+  }
+  const next = { ...group, names, keys }
   if (!isValidGroup(next)) throw new Error('Invalid group')
   const others = load().filter((g) => g.id !== group.id)
   if (others.length >= MAX_GROUPS) throw new Error('Too many groups')

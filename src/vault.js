@@ -8,6 +8,8 @@
 // key. Encrypted: who wrote it, the post id, kind and text. Never on a server; never in
 // localStorage, sessionStorage, Cache Storage or logs.
 
+import { newPostKey } from './signing.js'
+
 const DB_NAME = 'campfire'
 const DB_VERSION = 1
 const encoder = new TextEncoder()
@@ -85,9 +87,15 @@ export async function openVault() {
       key = await newKey()
       await done(db.transaction('keys', 'readwrite').objectStore('keys').put(key, 'main'))
     }
+    // This device's post-signing key (spec v4 D2): private half non-extractable.
+    let postKey = await done(db.transaction('keys').objectStore('keys').get('post'))
+    if (!postKey) {
+      postKey = await newPostKey()
+      await done(db.transaction('keys', 'readwrite').objectStore('keys').put(postKey, 'post'))
+    }
     // Ask the browser not to evict our data under storage pressure (silent in Chrome).
     navigator.storage?.persist?.().catch(() => {})
-    return makeVault(db, key)
+    return { ...makeVault(db, key), postKey }
   } catch {
     return null
   }

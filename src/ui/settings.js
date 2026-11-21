@@ -14,6 +14,8 @@ export function renderSettings(
     blocked,
     version,
     retentionDays,
+    carry,
+    onCarry,
     canStore,
     onChangeName,
     onRetention,
@@ -30,6 +32,10 @@ export function renderSettings(
   )
   select.value = String(retentionDays)
   select.addEventListener('change', () => onRetention(Number(select.value)))
+
+  const carryBox = el('input', { id: 'carry', type: 'checkbox', class: 'switch', role: 'switch' })
+  carryBox.checked = carry
+  carryBox.addEventListener('change', () => onCarry(carryBox.checked))
 
   // Two taps, like Remove: no browser confirm() dialogs.
   let armed = false
@@ -110,6 +116,21 @@ export function renderSettings(
         text: canStore
           ? 'Messages are kept only on your device and your friends’ devices, encrypted. Never on a server. Your friends keep their own copies until their own setting deletes them.'
           : 'This browser can’t store messages, so they disappear when you close Campfire.',
+      }),
+      el('p', { class: 'section-label', text: 'Friends network' }),
+      el(
+        'div',
+        { class: 'card' },
+        el(
+          'label',
+          { class: 'row', for: 'carry' },
+          el('span', { class: 'row-main row-title', text: 'Carry for friends' }),
+          carryBox,
+        ),
+      ),
+      el('p', {
+        class: 'section-note',
+        text: 'While Campfire is open, pass group posts on to members who were away. You can’t read anything you aren’t already a member of, and nothing can be altered on the way.',
       }),
       el('p', { class: 'section-label', text: 'Blocked' }),
       blockedList,

@@ -106,3 +106,8 @@ export function forgetCutoff(channelId) {
 export function setForgetCutoff(channelId, ts) {
   write(FORGOT_KEY, JSON.stringify({ ...getForgot(), [channelId]: ts }))
 }
+
+// "Carry for friends" (spec v4 D2): pass on group posts for members who are offline. Default on.
+const CARRY_KEY = 'campfire.carry.v1'
+export const getCarry = () => read(CARRY_KEY) !== '0'
+export const setCarry = (on) => write(CARRY_KEY, on ? '1' : '0')
