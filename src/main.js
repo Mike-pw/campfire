@@ -39,6 +39,7 @@ import {
   postToChannel,
   pruneOwnSlots,
   clearOwnSlots,
+  connectivity,
   seedOwnSlot,
   sendCarry,
   setOwnSlot,
@@ -70,6 +71,7 @@ import { renderInvite, renderJoining, renderPaste } from './ui/pair.js'
 import { renderSettings } from './ui/settings.js'
 import { renderWelcome } from './ui/welcome.js'
 import { newPostKey, postBytes, sign, verify, votesBytes } from './signing.js'
+import { startUptimeLog } from './uptime.js'
 import { openVault } from './vault.js'
 
 const VERSION = import.meta.env.CAMPFIRE_VERSION ?? 'dev'
@@ -213,6 +215,7 @@ async function afterName(code) {
   app.postKey = app.vault?.postKey ?? (await newPostKey())
   await Promise.all([...listContacts().map(connect), ...listGroups().map(connectGroup)])
   setInterval(applyRetention, PRUNE_EVERY_MS)
+  startUptimeLog(connectivity)
   if (code && openCode(code)) return
   goHome()
 }

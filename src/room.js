@@ -261,7 +261,11 @@ export async function getNetInfo() {
   const channels = await Promise.all(
     [...rooms.values()].map(async ({ room, channel }) => {
       const peers = Object.entries(room.getPeers())
-        .filter(([, info]) => info.userId === channel.peerUserId)
+        .filter(([, info]) =>
+          channel.type === 'group'
+            ? channel.members.includes(info.userId)
+            : info.userId === channel.peerUserId,
+        )
         .map(async ([peerId, info]) => ({
           path: info.direct ? await pathType(info.connection) : `via ${info.hops} hops`,
           state: info.connection?.connectionState ?? 'relayed',
@@ -279,6 +283,22 @@ export async function getNetInfo() {
   })
   const turnStatus = relayOnly() ? `${turn.status} (relay-only test mode)` : turn.status
   return { self, relays, turn: turnStatus, channels, errors: [...errors], unexpectedPeers }
+}
+
+// For the uptime log: how many signaling relays are open, and how many rooms have someone in
+// them right now. Counts only.
+export function connectivity() {
+  const sockets = Object.values(getRelaySockets())
+  let rooms_ = 0
+  for (const { room, channel } of rooms.values()) {
+    const users = room.getUsers()
+    const here =
+      channel.type === 'group'
+        ? channel.members.some((id) => users[id])
+        : Boolean(users[channel.peerUserId])
+    if (here) rooms_++
+  }
+  return { relays: sockets.filter((s) => s?.readyState === 1).length, roomsWithSomeone: rooms_ }
 }
 
 // Diagnostic: can this device open a WebSocket to each relay at all? Independent of rooms, so
