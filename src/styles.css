@@ -1095,3 +1095,59 @@ textarea:focus {
   transform: translateX(20px);
   background: var(--accent-text);
 }
+
+/* Tap-to-pair prompt: three soft rings pulsing outward, like a fire's glow. */
+.tap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 1.5rem 0 0.5rem;
+}
+
+.tap-rings {
+  position: relative;
+  width: 140px;
+  height: 140px;
+  margin-bottom: 0.75rem;
+}
+
+.tap-rings span {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 3px solid var(--accent);
+  opacity: 0;
+  animation: tap-glow 2.4s ease-out infinite;
+}
+
+.tap-rings span:nth-child(2) {
+  animation-delay: 0.8s;
+}
+
+.tap-rings span:nth-child(3) {
+  animation-delay: 1.6s;
+}
+
+@keyframes tap-glow {
+  0% {
+    transform: scale(0.35);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tap-rings span {
+    animation: none;
+    opacity: 0.5;
+  }
+}
+
+.tap-title {
+  font-size: 1.2rem;
+  font-weight: 650;
+}

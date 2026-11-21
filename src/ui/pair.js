@@ -13,7 +13,8 @@ import {
   parsePairCode,
 } from '../pairing.js'
 import { ensureTurn, startPairing } from '../room.js'
-import { isAndroidApp, nfcStatus, offerOverNfc, stopOfferingOverNfc } from '../native.js'
+import { offerOverNfc, stopOfferingOverNfc } from '../native.js'
+import { inviteMethods } from './invite.js'
 import { appBar, el, page } from './dom.js'
 
 const SCAN_TIMEOUT_MS = 45 * 1000
@@ -222,11 +223,6 @@ export function renderInvite(root, { me, myName, onSaved, onBack }) {
       img.src = qr.createDataURL(6, 2)
     }
     drawFrame()
-    const nfcHint = el('p', { class: 'muted small' })
-    nfcStatus().then(({ available, enabled }) => {
-      if (available && !enabled)
-        nfcHint.textContent = 'Turn on NFC in Settings to pair by tapping phones.'
-    })
     const countdown = el('p', { class: 'muted' })
     // Testing only (previews/localhost): the real app is QR-only, so the code can't be
     // casually copied into a text message.
@@ -242,13 +238,12 @@ export function renderInvite(root, { me, myName, onSaved, onBack }) {
           },
         })
     area.replaceChildren(
-      img,
-      el('p', {
-        text: isAndroidApp()
-          ? 'Hold the backs of your phones together, or let your friend scan this code with their camera.'
-          : "Ask your friend to scan this with their phone's camera. The code keeps changing: it only works live.",
+      inviteMethods({
+        img,
+        tapText: 'Your friend unlocks their phone and touches its back to yours.',
+        qrText:
+          "Ask your friend to scan this with their phone's camera. The code keeps changing: it only works live.",
       }),
-      nfcHint,
       countdown,
       copyBtn,
       el('button', { class: 'btn btn-quiet', type: 'button', text: 'New code', onclick: newCode }),
