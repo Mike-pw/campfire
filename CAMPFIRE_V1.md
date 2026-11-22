@@ -183,7 +183,7 @@ carry them. Shared conventions:
 
 | Kind | Where | Body | Notes |
 |---|---|---|---|
-| `reply` | 1:1, group | `{ re: ref, text, on?: topicRef }` | Quotes `re`. In groups `on` names the topic, and the reply shows in that topic's thread. |
+| `reply` | 1:1, group | `{ re: ref, text, on?: topicRef }` | Quotes `re`. In groups `on` names the topic, and the reply shows in that topic's thread. Text ≤ 500 in 1:1, ≤ 1000 in groups (like comments). |
 | `edit` | 1:1, group | `{ re: ref, body }` | `body` must be valid for the original post's kind. Newest edit wins; shown as "edited". |
 | `unsend` | 1:1, group | `{ re: ref }` | Hides and deletes `re` on every phone that receives it (also carried). Honest limit: can't undo what was already seen. |
 | `mention` | group | `{ re: ref, who: [userId] }` | Sent next to a topic/comment/reply that mentions people (≤ 20). Marks the group with "@" for them, no notification. |

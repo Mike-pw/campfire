@@ -72,6 +72,9 @@ export function makeComment(on, text, now) {
 export const SIGNED_KINDS = ['topic', 'comment', 'seal', 'dissolve', 'vaultdef', 'vaultnote']
 const B64_RE = /^[A-Za-z0-9_-]+$/
 
+// For edits (kinds.js applyChanges): is `body` valid for this group kind?
+export const validGroupBody = (kind, body) => validBody({ kind, body })
+
 function validBody(post) {
   const { kind, body } = post
   if (kind === 'topic') {
@@ -287,7 +290,7 @@ export function topicList(seen, votes, { members, now, keepMs = TTL_MS, sort = '
   const topics = visible.filter((p) => p.kind === 'topic')
   const commentsOn = new Map()
   for (const c of visible) {
-    if (c.kind !== 'comment') continue
+    if (!isThreadPost(c)) continue
     const list = commentsOn.get(c.body.on) ?? []
     list.push(c)
     commentsOn.set(c.body.on, list)
@@ -307,13 +310,18 @@ export function topicList(seen, votes, { members, now, keepMs = TTL_MS, sort = '
   return rows.sort(sort === 'new' ? newest : (a, b) => b.score - a.score || newest(a, b))
 }
 
+// A topic's thread: comments, and replies to a comment or the topic (CAMPFIRE_V1.md 5.4).
+const isThreadPost = (p) =>
+  (p.kind === 'comment' || p.kind === 'reply') &&
+  isPlainObject(p.body) &&
+  typeof p.body.on === 'string'
+
 export function commentsFor(seen, key, { members, now, keepMs = TTL_MS }) {
   const memberSet = new Set(members)
   const keepFrom = now - Math.min(keepMs, TTL_MS)
   return [...seen.values()]
     .filter(
-      (p) =>
-        p.kind === 'comment' && p.body.on === key && memberSet.has(p.userId) && p.ts >= keepFrom,
+      (p) => isThreadPost(p) && p.body.on === key && memberSet.has(p.userId) && p.ts >= keepFrom,
     )
     .sort((a, b) => a.ts - b.ts || (a.id < b.id ? -1 : 1))
 }

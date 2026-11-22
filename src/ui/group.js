@@ -15,6 +15,7 @@ import {
   row,
   sheet,
 } from './dom.js'
+import { REACTIONS } from '../kinds.js'
 
 const ago = (ts, now = Date.now()) => {
   const m = Math.round((now - ts) / 60000)
@@ -232,7 +233,7 @@ export function renderGroup(
   return refresh
 }
 
-export function renderNewTopic(root, { groupName, onPost, onBack }) {
+export function renderNewTopic(root, { groupName, initial, onPost, onBack }) {
   const title = el('input', {
     id: 'topic-title',
     type: 'text',
@@ -248,8 +249,16 @@ export function renderNewTopic(root, { groupName, onPost, onBack }) {
     'aria-label': 'Details',
     class: 'body-input',
   })
+  if (initial) {
+    title.value = initial.title ?? ''
+    text.value = initial.text ?? ''
+  }
   const error = el('p', { class: 'error', role: 'alert' })
-  const postBtn = el('button', { class: 'btn btn-small', type: 'button', text: 'Post' })
+  const postBtn = el('button', {
+    class: 'btn btn-small',
+    type: 'button',
+    text: initial ? 'Save' : 'Post',
+  })
   postBtn.addEventListener('click', async () => {
     error.textContent = ''
     postBtn.disabled = true
@@ -269,16 +278,40 @@ export function renderNewTopic(root, { groupName, onPost, onBack }) {
     }
   })
   root.replaceChildren(
-    appBar({ title: 'New post', subtitle: groupName, onBack, actions: [postBtn] }),
+    appBar({
+      title: initial ? 'Edit post' : 'New post',
+      subtitle: groupName,
+      onBack,
+      actions: [postBtn],
+    }),
     page(el('div', { class: 'compose-post' }, title, text, error)),
   )
   title.focus()
 }
 
 // One post: body, votes, comments, comment box. Returns refresh().
+// One topic and its thread. Tap the post or a comment: Reply, React, Copy, and for your own:
+// Edit, Unsend. "@" picks members to mention: they see "@" on the group next time they look.
 export function renderTopic(
   root,
-  { groupName, getTopic, getComments, myVote, nameOf, onVote, onComment, onBack },
+  {
+    me,
+    groupName,
+    getTopic,
+    getComments,
+    getReactions,
+    getMembers,
+    myVote,
+    nameOf,
+    onVote,
+    onComment,
+    onReply,
+    onEdit,
+    onEditTopic,
+    onUnsend,
+    onReact,
+    onBack,
+  },
 ) {
   const head = el('article', { class: 'post-full' })
   const list = el('ol', { class: 'comments' })
@@ -288,9 +321,140 @@ export function renderTopic(
     label: 'Comment',
     onSend: () => send(),
   })
+  const contextText = el('span', { class: 'compose-context-text' })
+  const context = el(
+    'div',
+    { class: 'compose-context', hidden: '' },
+    contextText,
+    el('button', { class: 'link', type: 'button', text: 'Cancel', onclick: () => setMode(null) }),
+  )
+  box.form.prepend(context)
+  // "@": pick who to mention (never guessed from text, so two Sams can't be confused).
+  let mentioned = [] // [{ userId, name }]
+  const at = el('button', {
+    class: 'icon-btn at-btn',
+    type: 'button',
+    'aria-label': 'Mention someone',
+    text: '@',
+    onclick: () =>
+      sheet(
+        getMembers().map((m) => ({
+          text: m.name,
+          onclick: () => {
+            if (!mentioned.some((x) => x.userId === m.userId)) mentioned.push(m)
+            const sep = box.input.value && !box.input.value.endsWith(' ') ? ' ' : ''
+            box.input.value = `${box.input.value}${sep}@${m.name} `
+            box.grow()
+            box.input.focus()
+          },
+        })),
+      ),
+  })
+  box.form.querySelector('.composer-row').prepend(at)
+
   const scroller = el('div', { class: 'messages' }, head, list)
   let lastSent = 0
   let shown = ''
+  let mode = null // null | { reply: item } | { edit: item }
+  const clip = (t, n = 80) => (t.length > n ? `${t.slice(0, n)}…` : t)
+
+  function setMode(next) {
+    const wasEditing = Boolean(mode?.edit)
+    mode = next
+    context.hidden = !mode
+    if (mode?.reply)
+      contextText.textContent = `Replying to ${nameOf(mode.reply.userId)}: ${clip(mode.reply.text)}`
+    if (mode?.edit) {
+      contextText.textContent = 'Editing your comment'
+      box.input.value = mode.edit.text
+      box.grow()
+    }
+    if (!mode && wasEditing) {
+      box.input.value = ''
+      box.grow()
+    }
+    box.input.focus()
+  }
+
+  const reactRow = (reactions) =>
+    reactions.length
+      ? el(
+          'span',
+          { class: 'bubble-reacts' },
+          ...reactions.map((r) =>
+            el('span', {
+              class: `react${r.mine ? ' mine' : ''}`,
+              text: r.count > 1 ? `${r.emoji} ${r.count}` : r.emoji,
+            }),
+          ),
+        )
+      : ''
+
+  function actions(item, { isTopic = false } = {}) {
+    const mine = item.userId === me
+    const myReaction = item.reactions.find((r) => r.mine)?.emoji
+    sheet([
+      { text: 'Reply', onclick: () => setMode({ reply: item }) },
+      {
+        text: 'React',
+        onclick: () =>
+          sheet([
+            ...REACTIONS.map((emoji) => ({
+              text: emoji === myReaction ? `${emoji}  (yours)` : emoji,
+              onclick: () => onReact(item.key, emoji).catch(() => {}),
+            })),
+            ...(myReaction
+              ? [
+                  {
+                    text: 'Remove my reaction',
+                    onclick: () => onReact(item.key, '').catch(() => {}),
+                  },
+                ]
+              : []),
+          ]),
+      },
+      {
+        text: 'Copy text',
+        onclick: () => navigator.clipboard?.writeText(item.text).catch(() => {}),
+      },
+      ...(mine
+        ? [
+            {
+              text: 'Edit',
+              onclick: () => (isTopic ? onEditTopic(item.topic) : setMode({ edit: item })),
+            },
+            {
+              text: 'Unsend',
+              hint: 'Removes it from everyone’s phone as it syncs',
+              onclick: () =>
+                sheet([
+                  {
+                    text: isTopic ? 'Unsend this post and its place here' : 'Unsend for everyone',
+                    hint: "Can't undo what people have already seen",
+                    onclick: () => onUnsend(item.key).catch(() => {}),
+                  },
+                ]),
+            },
+          ]
+        : []),
+    ])
+  }
+
+  const tappable = (node, open) => {
+    node.setAttribute('role', 'button')
+    node.setAttribute('tabindex', '0')
+    node.addEventListener('click', (e) => {
+      if (e.target.closest('a, button')) return
+      open()
+    })
+    node.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault()
+        open()
+      }
+    })
+    return node
+  }
 
   const refresh = () => {
     const topic = getTopic()
@@ -298,10 +462,44 @@ export function renderTopic(
       head.replaceChildren(el('p', { class: 'muted', text: 'This post is no longer here.' }))
       return
     }
+    const reactions = getReactions()
+    const topicItem = {
+      key: topic.key,
+      userId: topic.userId,
+      text: [topic.body.title, topic.body.text].filter(Boolean).join('\n'),
+      reactions: reactions.get(topic.key) ?? [],
+      topic,
+    }
+    const comments = getComments().map((c) => ({
+      ...c,
+      text: c.body.text,
+      reactions: reactions.get(c.key) ?? [],
+    }))
+    const sig = JSON.stringify([
+      topic.body,
+      topic.edited,
+      topic.score,
+      myVote(),
+      topicItem.reactions,
+      comments.map((c) => [c.key, c.text, c.edited, c.reactions]),
+    ])
+    if (sig === shown) return
+    shown = sig
     head.replaceChildren(
-      el('p', { class: 'post-meta', text: `${nameOf(topic.userId)} · ${ago(topic.ts)}` }),
-      el('h2', { class: 'post-title big', text: topic.body.title }),
-      topic.body.text ? richText('p', { class: 'post-body' }, topic.body.text) : '',
+      tappable(
+        el(
+          'div',
+          { class: 'post-tap', 'aria-label': `${topic.body.title}. Post options` },
+          el('p', {
+            class: 'post-meta',
+            text: `${nameOf(topic.userId)} · ${ago(topic.ts)}${topic.edited ? ' · edited' : ''}`,
+          }),
+          el('h2', { class: 'post-title big', text: topic.body.title }),
+          topic.body.text ? richText('p', { class: 'post-body' }, topic.body.text) : '',
+          reactRow(topicItem.reactions),
+        ),
+        () => actions(topicItem, { isTopic: true }),
+      ),
       el(
         'div',
         { class: 'post-actions' },
@@ -314,27 +512,35 @@ export function renderTopic(
         ),
       ),
     )
-    const comments = getComments()
-    const sig = comments.map((c) => c.id).join()
-    if (sig === shown) return
-    shown = sig
     list.replaceChildren(
       ...comments.map((c) =>
-        el(
-          'li',
-          { class: 'comment' },
-          avatar(nameOf(c.userId), c.userId, { small: true }),
+        tappable(
           el(
-            'div',
-            { class: 'comment-main' },
+            'li',
+            { class: 'comment', 'aria-label': `${nameOf(c.userId)}: ${c.text}. Comment options` },
+            avatar(nameOf(c.userId), c.userId, { small: true }),
             el(
-              'p',
-              { class: 'post-meta' },
-              el('strong', { text: nameOf(c.userId) }),
-              ` · ${ago(c.ts)}`,
+              'div',
+              { class: 'comment-main' },
+              el(
+                'p',
+                { class: 'post-meta' },
+                el('strong', { text: nameOf(c.userId) }),
+                ` · ${ago(c.ts)}${c.edited ? ' · edited' : ''}`,
+              ),
+              c.quote
+                ? el('span', {
+                    class: 'bubble-quote',
+                    text: c.quote.gone
+                      ? "Original isn't here"
+                      : `${nameOf(c.quote.userId)}: ${clip(c.quote.text)}`,
+                  })
+                : '',
+              richText('p', { class: 'post-body' }, c.text),
+              reactRow(c.reactions),
             ),
-            richText('p', { class: 'post-body' }, c.body.text),
           ),
+          () => actions(c),
         ),
       ),
     )
@@ -343,22 +549,29 @@ export function renderTopic(
   const send = async () => {
     box.note.textContent = ''
     if (Date.now() - lastSent < SEND_INTERVAL_MS) return
+    const text = box.input.value
+    // Only people whose "@Name" is still in the text are mentioned.
+    const who = mentioned.filter((m) => text.includes(`@${m.name}`)).map((m) => m.userId)
     lastSent = Date.now()
     box.send.disabled = true
     try {
-      await onComment(box.input.value)
+      if (mode?.edit) await onEdit(mode.edit.key, text)
+      else if (mode?.reply) await onReply(mode.reply.key, text, who)
+      else await onComment(text, who)
       box.input.value = ''
       box.grow()
+      mentioned = []
+      mode = null
+      context.hidden = true
       scroller.scrollTop = scroller.scrollHeight
     } catch (err) {
-      box.note.textContent =
-        err.message === 'Comment too long'
-          ? `Max ${MAX_COMMENT} characters.`
-          : err.message === 'Empty comment'
-            ? ''
-            : navigator.onLine
-              ? "Couldn't post that just now. Try again in a moment."
-              : "You're offline. Try again when you're back online."
+      box.note.textContent = ['Comment too long', 'Message too long'].includes(err.message)
+        ? `Max ${MAX_COMMENT} characters.`
+        : ['Empty comment', 'Empty message'].includes(err.message)
+          ? ''
+          : navigator.onLine
+            ? "Couldn't post that just now. Try again in a moment."
+            : "You're offline. Try again when you're back online."
     } finally {
       box.send.disabled = false
     }

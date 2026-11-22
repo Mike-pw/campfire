@@ -150,3 +150,55 @@ describe('search', () => {
     expect(matches('hello', 'bye')).toBe(false)
   })
 })
+
+describe('groups: edits, unsends and mentions', async () => {
+  const { applyChanges, makeMention, mentionsOf } = await import('../src/kinds.js')
+  const { makeComment, makeTopic, validGroupBody } = await import('../src/forum.js')
+  const opts = { validFor: validGroupBody }
+
+  it('edits a topic and a comment, but a comment cannot be moved to another topic', () => {
+    const t = by(ME, makeTopic('Gig', 'Fri 8pm', NOW - 5000))
+    const c = by(SAM, makeComment(refOf(t), 'in!', NOW - 4000))
+    const et = by(ME, makeEdit(t, { title: 'Gig moved', text: 'Sat 9pm' }, NOW - 3000))
+    const ec = by(SAM, makeEdit(c, 'in for sure', NOW - 2000))
+    const moved = by(SAM, {
+      ...makeEdit(c, 'x', NOW - 1000),
+      body: { re: refOf(c), body: { on: `${ME}:zzzzzzzzzzzz`, text: 'x' } },
+    })
+    const out = applyChanges([t, c, et, ec, moved], opts)
+    expect(out.find((p) => p.kind === 'topic')).toMatchObject({
+      body: { title: 'Gig moved', text: 'Sat 9pm' },
+      edited: true,
+    })
+    expect(out.find((p) => p.kind === 'comment')).toMatchObject({
+      body: { text: 'in for sure' },
+      edited: true,
+    })
+    expect(out.some((p) => p.kind === 'edit')).toBe(false)
+  })
+
+  it('rejects an edit whose body is invalid for the kind', () => {
+    const t = by(ME, makeTopic('Gig', '', NOW - 5000))
+    const bad = by(ME, {
+      ...makeEdit(t, { title: 'ok', text: '' }, NOW),
+      body: { re: refOf(t), body: { title: '' } },
+    })
+    expect(applyChanges([t, bad], opts)[0].edited).toBeUndefined()
+  })
+
+  it('group replies may be up to 1000 characters; 1:1 replies 500', () => {
+    const long = 'x'.repeat(800)
+    expect(() => makeReply(`${SAM}:aaaaaaaaaaaa`, long, NOW, `${SAM}:bbbbbbbbbbbb`)).not.toThrow()
+    expect(() => makeReply(`${SAM}:aaaaaaaaaaaa`, long, NOW)).toThrow()
+  })
+
+  it('finds mentions of me by members, newer than my last look', () => {
+    const c = by(SAM, makeComment(`${ME}:aaaaaaaaaaaa`, '@Me look', NOW - 2000))
+    const m = by(SAM, makeMention(c, [ME], NOW - 1000))
+    expect(mentionsOf([c, m], ME, { since: 0, members: [ME, SAM] })).toEqual([refOf(c)])
+    expect(mentionsOf([c, m], ME, { since: NOW, members: [ME, SAM] })).toEqual([])
+    expect(mentionsOf([c, m], ME, { since: 0, members: [ME] })).toEqual([]) // not a member
+    const forged = by(ME, makeMention(c, [ME], NOW - 500)) // can't mention on someone else's post
+    expect(mentionsOf([c, forged], ME, { since: 0 })).toEqual([])
+  })
+})
