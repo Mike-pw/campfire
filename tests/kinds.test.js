@@ -202,3 +202,68 @@ describe('groups: edits, unsends and mentions', async () => {
     expect(mentionsOf([c, forged], ME, { since: 0 })).toEqual([])
   })
 })
+
+describe("plans (Let's meet)", async () => {
+  const { makeEvent, makeRsvps, plans, upcoming, staleOwnPlans, mapUrl, ics, eventEnd } =
+    await import('../src/kinds.js')
+  const base = {
+    title: 'Band show',
+    start: NOW + DAY,
+    tz: 'America/Winnipeg',
+    place: 'The Rec Room',
+  }
+
+  it('builds and validates; bad fields are refused', () => {
+    const e = makeEvent(base, NOW)
+    expect(e.body).toMatchObject({ title: 'Band show', place: 'The Rec Room' })
+    expect(e.body.link).toBeUndefined()
+    expect(() => makeEvent({ ...base, title: ' ' }, NOW)).toThrow()
+    expect(() => makeEvent({ ...base, link: 'javascript:alert(1)' }, NOW)).toThrow()
+    expect(() => makeEvent({ ...base, link: 'http://insecure.example' }, NOW)).toThrow()
+    expect(() => makeEvent({ ...base, end: base.start - 1 }, NOW)).toThrow()
+    expect(validBody('event', { ...e.body, extra: 1 })).toBe(false)
+  })
+
+  it('newest version per author and eid wins; answers are tallied', () => {
+    const v1 = by(ME, makeEvent(base, NOW - 3000))
+    const v2 = by(ME, makeEvent({ ...base, title: 'Band show (moved)' }, NOW - 2000, v1.body.eid))
+    const key = `${ME}:${v1.body.eid}`
+    const a1 = by(SAM, makeRsvps({}, key, 'maybe', NOW - 1500))
+    const a2 = by(SAM, makeRsvps(a1.body.on, key, 'yes', NOW - 1000))
+    const mine = by(ME, makeRsvps({}, key, 'yes', NOW - 900))
+    const [p] = plans([v1, v2, a1, a2, mine], { me: ME })
+    expect(p).toMatchObject({ key, title: 'Band show (moved)', mine: 'yes' })
+    expect(p.answers.yes.sort()).toEqual([ME, SAM].sort())
+    expect(p.answers.maybe).toEqual([])
+  })
+
+  it("someone else can't edit my plan; non-members are ignored in groups", () => {
+    const v1 = by(ME, makeEvent(base, NOW - 3000))
+    const fake = by(SAM, makeEvent({ ...base, title: 'Hijacked' }, NOW - 2000, v1.body.eid))
+    const list = plans([v1, fake], { me: ME })
+    expect(list.find((e) => e.author === ME).title).toBe('Band show')
+    expect(plans([v1, fake], { me: ME, members: [ME] }).length).toBe(1)
+  })
+
+  it('upcoming, re-sharing and map links', () => {
+    const past = { start: NOW - 3 * DAY, tz: 'UTC', author: ME, ts: NOW - 4 * DAY }
+    const soon = { start: NOW + DAY, tz: 'UTC', author: ME, ts: NOW - 4 * DAY, place: 'Café Ö' }
+    expect(upcoming([past, soon], NOW)).toEqual([soon])
+    expect(staleOwnPlans([past, soon], ME, NOW)).toEqual([soon])
+    expect(eventEnd({ start: 0 })).toBe(3 * 60 * 60 * 1000)
+    expect(mapUrl(soon, { native: true })).toBe('geo:0,0?q=Caf%C3%A9%20%C3%96')
+    expect(mapUrl(soon)).toBe('https://www.openstreetmap.org/search?query=Caf%C3%A9%20%C3%96')
+    expect(mapUrl({ ...soon, link: 'https://maps.example/p' })).toBe('https://maps.example/p')
+  })
+
+  it('makes a standard calendar entry', () => {
+    const text = ics(
+      { key: `${ME}:abcdefghijkl`, title: 'A; B, C', start: Date.UTC(2026, 0, 1, 20), tz: 'UTC' },
+      NOW,
+    )
+    expect(text).toContain('BEGIN:VEVENT\r\n')
+    expect(text).toContain(String.raw`SUMMARY:A\; B\, C` + '\r\n')
+    expect(text).toContain('DTSTART:20260101T200000Z\r\n')
+    expect(text.endsWith('END:VCALENDAR\r\n')).toBe(true)
+  })
+})

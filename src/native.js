@@ -86,3 +86,18 @@ export function openUpdate() {
       globalThis.location.href = 'https://campfire.mknoel88.workers.dev./campfire.apk'
     })
 }
+
+// ---- Plans ------------------------------------------------------------------------------------
+
+// "Add to calendar" in the Android app (0.6.0+): the phone's calendar app opens, pre-filled.
+// Returns false when not available (browsers, older apps): the caller offers a .ics file.
+export async function addToCalendarNative({ title, begin, end, allDay, location, description }) {
+  const p = plugin()
+  if (!p || typeof p.addToCalendar !== 'function') return false
+  try {
+    await p.addToCalendar({ title, begin, end, allDay, location, description })
+    return true
+  } catch {
+    return false
+  }
+}

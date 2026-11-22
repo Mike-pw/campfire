@@ -10,10 +10,25 @@ import { randomBase64url } from './crypto.js'
 export const REF_RE = /^[0-9A-Za-z]{22}:[A-Za-z0-9_-]{12}$/ // "<authorUserId>:<postId>"
 export const SHOWN_KINDS = ['text', 'reply'] // kinds that appear as messages in a 1:1 chat
 // One-per-person kinds: each author keeps only their newest (by ts) in a conversation.
-export const SINGLE_KINDS = ['got', 'reacts', 'profile']
+export const SINGLE_KINDS = ['got', 'reacts', 'profile', 'rsvps']
 export const REACTIONS = ['❤️', '😂', '👍', '😮', '😢', '🔥'] // offered in the app; any emoji is accepted
 export const MAX_REACTS = 40
 export const MAX_MENTIONS = 20
+export const MAX_RSVPS = 100
+const EID_RE = /^[A-Za-z0-9_-]{12}$/
+const TZ_RE = /^[A-Za-z0-9_+\-/]{1,64}$/
+const ANSWERS = ['yes', 'maybe', 'no']
+const httpsOk = (s) => {
+  if (typeof s !== 'string' || s.length > 500) return false
+  try {
+    const u = new URL(s)
+    return u.protocol === 'https:' && Boolean(u.hostname) && !u.username && !u.password
+  } catch {
+    return false
+  }
+}
+const optText = (s, max) =>
+  s === undefined || (typeof s === 'string' && s.trim() === s && chars(s) <= max)
 export const MAX_EMOJI_UNITS = 16 // UTF-16 code units: room for flags, skin tones, ZWJ families
 export const PALETTE_SIZE = 12
 
@@ -59,6 +74,29 @@ const RULES = {
     isObj(b.on) &&
     Object.keys(b.on).length <= MAX_REACTS &&
     Object.entries(b.on).every(([ref, emoji]) => REF_RE.test(ref) && emojiOk(emoji)),
+  // "Let's meet": a plan with a time and a place (5.4 `event`). Newest version per author + eid.
+  event: (b) =>
+    onlyKeys(
+      b,
+      ['eid', 'title', 'start', 'tz'],
+      ['end', 'allDay', 'place', 'link', 'note', 'cancelled'],
+    ) &&
+    EID_RE.test(b.eid) &&
+    textOk(b.title, 120) &&
+    Number.isSafeInteger(b.start) &&
+    (b.end === undefined || (Number.isSafeInteger(b.end) && b.end >= b.start)) &&
+    (b.allDay === undefined || typeof b.allDay === 'boolean') &&
+    typeof b.tz === 'string' &&
+    TZ_RE.test(b.tz) &&
+    optText(b.place, 200) &&
+    (b.link === undefined || httpsOk(b.link)) &&
+    optText(b.note, 500) &&
+    (b.cancelled === undefined || typeof b.cancelled === 'boolean'),
+  rsvps: (b) =>
+    onlyKeys(b, ['on']) &&
+    isObj(b.on) &&
+    Object.keys(b.on).length <= MAX_RSVPS &&
+    Object.entries(b.on).every(([ref, a]) => REF_RE.test(ref) && ANSWERS.includes(a)),
   // emoji '' = "show my initial again".
   profile: (b) =>
     onlyKeys(b, ['emoji', 'color']) &&
@@ -102,6 +140,32 @@ export function makeEdit(original, next, now) {
     body = original.kind === 'text' ? clean : { ...original.body, text: clean }
   }
   return post('edit', { re: refOf(original), body }, now)
+}
+
+// A plan. `fields`: { title, start, end?, allDay?, tz, place?, link?, note?, cancelled? }; pass
+// `eid` to edit an existing one (same author). Empty optional fields are left out.
+export function makeEvent(fields, now, eid = randomBase64url(9)) {
+  const body = { eid, title: (fields.title ?? '').trim(), start: fields.start, tz: fields.tz }
+  if (!body.title) throw new Error('Title needed')
+  if (fields.end !== undefined && fields.end !== null) body.end = fields.end
+  if (fields.allDay) body.allDay = true
+  for (const k of ['place', 'link', 'note']) {
+    const v = typeof fields[k] === 'string' ? fields[k].trim() : ''
+    if (v) body[k] = v
+  }
+  if (fields.cancelled) body.cancelled = true
+  if (!validBody('event', body)) throw new Error('Check the details')
+  return post('event', body, now)
+}
+
+// My answers after setting one ('' clears it). Answers for events that are over can go.
+export function makeRsvps(current, eventRef, answer, now) {
+  const on = { ...(current ?? {}) }
+  delete on[eventRef]
+  if (answer) on[eventRef] = answer
+  const keys = Object.keys(on)
+  for (const k of keys.slice(0, Math.max(0, keys.length - MAX_RSVPS))) delete on[k]
+  return post('rsvps', { on }, now)
 }
 
 // "@Sam" in a group: sent next to the post that mentions them.
@@ -209,6 +273,112 @@ export function mentionsOf(posts, me, { since = 0, members = null } = {}) {
     if (refAuthor(p.body.re) === p.userId && p.body.who.includes(me)) refs.push(p.body.re)
   }
   return refs
+}
+
+// ---- Plans (events) --------------------------------------------------------------------------
+
+const HOUR = 60 * 60 * 1000
+// When a plan is over: its end, else 3 h after start, or the end of an all-day day.
+export const eventEnd = (e) => e.end ?? e.start + (e.allDay ? 24 * HOUR : 3 * HOUR)
+
+// The current version of every plan, with everyone's answers, soonest first.
+// [{ key, author, ts, ...body, answers: { yes: [userId], maybe: [...], no: [...] }, mine }]
+// `members`: only count posts and answers from these people (groups).
+export function plans(posts, { me, members = null }) {
+  const ok = (id) => !members || members.includes(id)
+  const latest = new Map()
+  for (const p of posts) {
+    if (p.kind !== 'event' || !ok(p.userId) || !validBody('event', p.body)) continue
+    const key = `${p.userId}:${p.body.eid}`
+    const prev = latest.get(key)
+    if (!prev || p.ts > prev.ts) latest.set(key, p)
+  }
+  const answers = new Map()
+  for (const [userId, r] of latestPerAuthor(posts, 'rsvps')) {
+    if (!ok(userId)) continue
+    for (const [ref, a] of Object.entries(r.body.on)) {
+      if (!answers.has(ref)) answers.set(ref, new Map())
+      answers.get(ref).set(userId, a)
+    }
+  }
+  return [...latest.entries()]
+    .map(([key, p]) => {
+      const byUser = answers.get(key) ?? new Map()
+      const list = (a) => [...byUser].filter(([, x]) => x === a).map(([id]) => id)
+      return {
+        key,
+        author: p.userId,
+        ts: p.ts,
+        ...p.body,
+        answers: { yes: list('yes'), maybe: list('maybe'), no: list('no') },
+        mine: byUser.get(me) ?? '',
+      }
+    })
+    .sort((a, b) => a.start - b.start || (a.key < b.key ? -1 : 1))
+}
+
+// Plans worth showing: not over for more than a day.
+export const upcoming = (list, now) => list.filter((e) => eventEnd(e) >= now - 24 * HOUR)
+
+// My own plans that need re-sharing so they outlive message retention: still upcoming, and
+// last shared more than `every` ago. Returns the current versions.
+export const staleOwnPlans = (list, me, now, every = 3 * 24 * HOUR) =>
+  list.filter((e) => e.author === me && eventEnd(e) >= now && now - e.ts > every)
+
+// "Map": the plan's own link if it has one; else the standard geo: URI (Android maps apps) or
+// OpenStreetMap search (computers). Campfire never looks the place up itself.
+export function mapUrl(e, { native = false } = {}) {
+  if (e.link) return e.link
+  if (!e.place) return null
+  const q = encodeURIComponent(e.place)
+  return native ? `geo:0,0?q=${q}` : `https://www.openstreetmap.org/search?query=${q}`
+}
+
+// iCalendar (RFC 5545) for "Add to calendar": a standard any calendar app opens.
+const icsText = (s) =>
+  String(s)
+    .replace(/\\/g, '\\\\')
+    .replace(/\n/g, '\\n')
+    .replace(/([,;])/g, '\\$1')
+const icsTime = (ms) =>
+  new Date(ms)
+    .toISOString()
+    .replace(/[-:]/g, '')
+    .replace(/\.\d{3}/, '')
+const icsDate = (ms, tz) => {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(ms))
+  return parts.replace(/-/g, '')
+}
+export function ics(e, now = Date.now()) {
+  const fold = (line) => line.match(/.{1,73}/gu)?.join('\r\n ') ?? line
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Campfire//V1//EN',
+    'BEGIN:VEVENT',
+    `UID:${e.key.replace(':', '-')}@campfire`,
+    `DTSTAMP:${icsTime(now)}`,
+    ...(e.allDay
+      ? [
+          `DTSTART;VALUE=DATE:${icsDate(e.start, e.tz)}`,
+          `DTEND;VALUE=DATE:${icsDate(eventEnd(e), e.tz)}`,
+        ]
+      : [`DTSTART:${icsTime(e.start)}`, `DTEND:${icsTime(eventEnd(e))}`]),
+    `SUMMARY:${icsText(e.title)}`,
+    ...(e.place ? [`LOCATION:${icsText(e.place)}`] : []),
+    ...(e.note || e.link
+      ? [`DESCRIPTION:${icsText([e.note, e.link].filter(Boolean).join('\n'))}`]
+      : []),
+    ...(e.cancelled ? ['STATUS:CANCELLED'] : []),
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ]
+  return `${lines.map(fold).join('\r\n')}\r\n`
 }
 
 const textOf = (kind, body) => (kind === 'text' ? body : body.text)

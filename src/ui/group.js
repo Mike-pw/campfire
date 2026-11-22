@@ -16,6 +16,7 @@ import {
   sheet,
 } from './dom.js'
 import { REACTIONS } from '../kinds.js'
+import { planRow } from './plans.js'
 
 const ago = (ts, now = Date.now()) => {
   const m = Math.round((now - ts) / 60000)
@@ -70,13 +71,23 @@ export function renderGroup(
     onVote,
     onNewTopic,
     onOpenTopic,
+    getPlans = () => [],
+    onOpenPlan,
+    onNewPlan,
     onInfo,
     onBack,
   },
 ) {
   const status = el('p', {})
   const list = el('ol', { class: 'posts' })
-  const fabBtn = fab('New post', onNewTopic)
+  // "Upcoming": the group's plans, soonest first, above the posts.
+  const upcoming = el('div', { class: 'upcoming' })
+  const fabBtn = fab('New post or plan', () =>
+    sheet([
+      { text: 'New post', hint: 'Plans, ideas, questions', onclick: onNewTopic },
+      { text: "Let's meet", hint: 'A plan with a day, time and place', onclick: onNewPlan },
+    ]),
+  )
   const tabs = el(
     'div',
     { class: 'segmented', role: 'group', 'aria-label': 'Sort posts' },
@@ -120,7 +131,16 @@ export function renderGroup(
       status.textContent = 'Ended'
       return
     }
-    content.replaceChildren(tabs, list)
+    const plans = getPlans()
+    upcoming.replaceChildren(
+      ...(plans.length
+        ? [
+            el('p', { class: 'section-label', text: 'Upcoming' }),
+            el('ul', { class: 'list card' }, ...plans.map((p) => planRow(p, onOpenPlan))),
+          ]
+        : []),
+    )
+    content.replaceChildren(upcoming, tabs, list)
     fabBtn.hidden = Boolean(circle.close?.meWaiting)
     if (circle.close) {
       const { meWaiting, waiting } = circle.close

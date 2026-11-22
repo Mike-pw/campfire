@@ -105,6 +105,39 @@ public class CampfirePlugin extends Plugin {
         call.resolve(result);
     }
 
+    // "Add to calendar": opens the phone's own calendar app with the plan filled in. Uses the
+    // standard insert screen, so Campfire needs no calendar permission and reads nothing.
+    @PluginMethod
+    public void addToCalendar(PluginCall call) {
+        String title = call.getString("title");
+        Long begin = call.getLong("begin");
+        Long end = call.getLong("end");
+        if (title == null || title.isEmpty() || begin == null) {
+            call.reject("Bad plan");
+            return;
+        }
+        Intent insert = new Intent(Intent.ACTION_INSERT)
+            .setData(android.provider.CalendarContract.Events.CONTENT_URI)
+            .putExtra(android.provider.CalendarContract.Events.TITLE, clip(title, 120))
+            .putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, (long) begin)
+            .putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, end != null ? (long) end : (long) begin)
+            .putExtra(android.provider.CalendarContract.EXTRA_EVENT_ALL_DAY, Boolean.TRUE.equals(call.getBoolean("allDay", false)))
+            .putExtra(android.provider.CalendarContract.Events.EVENT_LOCATION, clip(call.getString("location"), 200))
+            .putExtra(android.provider.CalendarContract.Events.DESCRIPTION, clip(call.getString("description"), 1000))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            getContext().startActivity(insert);
+            call.resolve();
+        } catch (android.content.ActivityNotFoundException e) {
+            call.reject("No calendar app");
+        }
+    }
+
+    private static String clip(String s, int max) {
+        if (s == null) return "";
+        return s.length() > max ? s.substring(0, max) : s;
+    }
+
     // Open the APK download in the phone's browser; Android then asks before installing.
     @PluginMethod
     public void openUpdate(PluginCall call) {
