@@ -1,9 +1,7 @@
 package app.campfire.poc;
 
-import android.Manifest;
 import android.app.Presentation;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.nfc.NfcAdapter;
 import android.graphics.PixelFormat;
@@ -47,12 +45,8 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(CampfirePlugin.class);
         super.onCreate(savedInstanceState);
-        // Android 13+: the quiet "keeping the fire going" status line needs this permission to
-        // be visible. The service runs either way.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-            && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 1);
-        }
+        // No notification permission (V1 decision D2: Campfire never notifies). On Android 13+
+        // the background service still runs; its status line just isn't shown.
         KeepFireService.start(this);
         getBridge().addWebViewListener(new WebViewListener() {
             @Override

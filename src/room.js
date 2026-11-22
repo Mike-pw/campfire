@@ -5,6 +5,7 @@ import { APP_ID, MAX_MEMBERS, MAX_SLOT_BYTES, RELAYS, TURN_CONFIG } from './conf
 import { randomBase64url } from './crypto.js'
 import { cleanSlot, prune, validate, withGot } from './feed.js'
 import { cleanGroupSlot, validateGroupSlot } from './forum.js'
+import { nativeTurn } from './native.js'
 import { read } from './store.js'
 
 const MAX_ERRORS = 10
@@ -23,10 +24,13 @@ const TURN_REFRESH_MS = 12 * 60 * 60 * 1000 // credentials last 24 h; refresh at
 export async function ensureTurn() {
   if (turn.fetchedAt && Date.now() - turn.fetchedAt < TURN_REFRESH_MS) return
   try {
-    const res = await fetch('/api/turn', { method: 'POST', signal: AbortSignal.timeout(5000) })
-    if (!res.ok) throw new Error(String(res.status))
-    const { iceServers } = await res.json()
-    const servers = Array.isArray(iceServers) ? iceServers : []
+    let servers = await nativeTurn()
+    if (servers === null) {
+      const res = await fetch('/api/turn', { method: 'POST', signal: AbortSignal.timeout(5000) })
+      if (!res.ok) throw new Error(String(res.status))
+      const { iceServers } = await res.json()
+      servers = Array.isArray(iceServers) ? iceServers : []
+    }
     turn = {
       servers,
       fetchedAt: Date.now(),

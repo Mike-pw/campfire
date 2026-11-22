@@ -40,6 +40,28 @@ export function clearNotifications(conversation) {
 
 // ---- Updates (Android app) -----------------------------------------------------------------
 
+// TURN relay credentials fetched by the app itself (bundled apps serve their own files under
+// Campfire's address, so a plain fetch('/api/turn') would never reach the website).
+// null = not the Android app, or an app older than 0.5.0 (use fetch then).
+export async function nativeTurn() {
+  const p = plugin()
+  if (!p || typeof p.turn !== 'function') return null
+  const { iceServers } = await p.turn()
+  return Array.isArray(iceServers) ? iceServers : []
+}
+
+// Newest Android app's version code, as published by the website; null if unknown.
+export async function latestAppCode() {
+  const p = plugin()
+  if (!p || typeof p.latestApp !== 'function') return null
+  try {
+    const { code } = await p.latestApp()
+    return Number.isSafeInteger(code) ? code : null
+  } catch {
+    return null
+  }
+}
+
 // Installed app version code; 0.3.0 has no appVersion method, so a missing one means 3.
 export async function appVersionCode() {
   const p = plugin()

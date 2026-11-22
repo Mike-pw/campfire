@@ -95,7 +95,7 @@ goal is that no such point is **ours**, **required** or **able to read anything*
 (replacing TURN and mostly replacing signalling); the relay list is shared friend-to-friend so
 no single list is authoritative; updates pass phone to phone (Android verifies our signature).
 
-### D1. Bundle the app's code into the Android app — **decided: yes** **[build]**
+### D1. Bundle the app's code into the Android app — **done (0.5.0, 2026-11-22)**
 
 Today the Android app loads its screens from the website. That makes updates instant, but it
 means (a) the website is a central point the app can't live without, and (b) whoever controls
@@ -235,7 +235,8 @@ Not a popularity contest: Campfire is for the people you actually know.
    ballot, introduction, sealed 1:1 envelope, device link, recovery share.
 4. **Messaging basics:** reply, edit/unsend, search, mentions, faces (emoji avatars).
 5. **Reactions**, **Event card** (`geo:` links, `.ics`), **shared lists**, **polls/Find a time**.
-6. **Bundle the code into the Android app (D1)**; test on real phones.
+6. ~~Bundle the code into the Android app (D1)~~ done in 0.5.0: same web address (so identity
+   and messages carry over), starts with no internet, TURN and update check via native requests.
 7. **1:1 carried by friends** (sealed envelopes).
 8. **Introductions** (one level).
 9. **One you, many devices.**
