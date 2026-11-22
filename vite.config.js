@@ -2,6 +2,7 @@ import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import { RELAYS } from './src/config.js'
 import { buildCsp, buildHeaders } from './src/csp.js'
+import { LATEST_APK_CODE } from './src/config.js'
 
 // Production-only security: CSP <meta> in index.html (fallback) + Cloudflare Pages `_headers`
 // (the real policy, incl. frame-ancestors). Both come from RELAYS in config.js.
@@ -18,6 +19,12 @@ function securityHeaders() {
     ],
     generateBundle() {
       this.emitFile({ type: 'asset', fileName: '_headers', source: buildHeaders(RELAYS) })
+      // Bundled Android apps ask the website "is there a newer app?" (native latestApp()).
+      this.emitFile({
+        type: 'asset',
+        fileName: 'version.json',
+        source: `${JSON.stringify({ code: LATEST_APK_CODE })}\n`,
+      })
     },
   }
 }

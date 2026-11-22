@@ -94,7 +94,13 @@ import { renderScan } from './ui/scan.js'
 import { renderSettings } from './ui/settings.js'
 import { renderWelcome } from './ui/welcome.js'
 import { newPostKey, postBytes, sign, verify, votesBytes } from './signing.js'
-import { appVersionCode, clearNotifications, openUpdate } from './native.js'
+import {
+  appVersionCode,
+  clearNotifications,
+  isAndroidApp,
+  latestAppCode,
+  openUpdate,
+} from './native.js'
 import { needsTheApp, platform } from './platform.js'
 import { renderGetApp } from './ui/getapp.js'
 import { startUptimeLog } from './uptime.js'
@@ -304,9 +310,13 @@ async function afterName(code) {
 }
 
 // Older Android app than the one on the website? Offer it on the home screen.
+// Bundled apps (0.5.0+) ask the website for the newest version; older ones load the website,
+// whose LATEST_APK_CODE is current anyway. No website? No prompt, and the app keeps working.
 async function checkForUpdate() {
   const code = await appVersionCode()
-  if (code === null || code >= LATEST_APK_CODE) return
+  if (code === null) return
+  const latest = (await latestAppCode()) ?? LATEST_APK_CODE
+  if (code >= latest) return
   app.update = true
   app.refresh()
 }
@@ -1610,6 +1620,20 @@ function setupInstallButton() {
 // registerType 'prompt': a new version never swaps in silently; the user taps Reload.
 function setupServiceWorker() {
   if (!('serviceWorker' in navigator)) return
+  // The Android app carries its own code (V1 decision D1): no service worker, and remove the one
+  // the website-loading apps (0.3/0.4) registered, so the bundled code is what runs.
+  if (isAndroidApp()) {
+    navigator.serviceWorker
+      .getRegistrations()
+      .then(async (regs) => {
+        if (!regs.length) return
+        await Promise.all(regs.map((r) => r.unregister()))
+        if (globalThis.caches) await Promise.all((await caches.keys()).map((k) => caches.delete(k)))
+        if (navigator.serviceWorker.controller) location.reload()
+      })
+      .catch(() => {})
+    return
+  }
   const banner = document.getElementById('update')
   const updateSW = registerSW({
     onNeedRefresh() {

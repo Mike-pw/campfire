@@ -1,10 +1,7 @@
 package app.campfire.poc;
 
 import android.app.Activity;
-import android.app.Notification;
-import android.app.NotificationChannel;
 import android.app.NotificationManager;
-import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ComponentName;
@@ -19,8 +16,8 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import java.util.regex.Pattern;
 
 /**
- * The web app's small window into the Android app (spec v4 D5): tap-to-pair over NFC, and
- * message notifications created on the phone itself (no push server, nothing leaves the phone).
+ * The web app's small window into the Android app (spec v4 D5): tap-to-pair over NFC, the
+ * installed/newest version, relay credentials, and clearing notifications left by app 0.4.0.
  */
 @CapacitorPlugin(name = "Campfire")
 public class CampfirePlugin extends Plugin {
@@ -29,61 +26,68 @@ public class CampfirePlugin extends Plugin {
         "^https://campfire\\.mknoel88\\.workers\\.dev/#(pair|join)=[0-9A-Za-z]{22}\\.[A-Za-z0-9_-]{43}"
             + "(\\.[0-9]{1,12}\\.[A-Za-z0-9_-]{16})?$");
 
-    // 0.4.0: a new channel, because Android never lets an app make an existing channel louder.
-    // Messages now buzz and pop up like any messenger's; the quiet 0.3.0 channel is removed.
-    static final String MESSAGES_CHANNEL = "campfire-chat";
-    private static final String OLD_MESSAGES_CHANNEL = "campfire-messages";
+    // V1 decision D2: Campfire never notifies. The channels earlier versions created are removed.
+    private static final String[] OLD_CHANNELS = { "campfire-chat", "campfire-messages" };
+    // The website is optional for the app (its code is bundled inside, V1 decision D1). These are
+    // the only two things the app ever asks it for: relay credentials and "is there a newer app?".
+    private static final String SITE = "https://campfire.mknoel88.workers.dev";
     // Updates are downloaded by the phone's browser (the app itself never installs anything).
-    private static final String APK_URL = "https://campfire.mknoel88.workers.dev/campfire.apk";
+    private static final String APK_URL = SITE + "/campfire.apk";
+    private static final int MAX_RESPONSE = 16 * 1024;
     static final String EXTRA_OPEN = "app.campfire.poc.OPEN";
     // Conversation ids the page may use: direct:<userId> or group:<groupId>.
     static final Pattern CONVERSATION = Pattern.compile("^(direct:[0-9A-Za-z]{22}|group:[A-Za-z0-9_-]{16})$");
-    private static final int MAX_TEXT = 200;
 
-    private static String clip(String s, int max) {
-        if (s == null) return "";
-        s = s.replaceAll("\\s+", " ").trim();
-        return s.length() > max ? s.substring(0, max - 1) + "…" : s;
+    @Override
+    public void load() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationManager nm = getContext().getSystemService(NotificationManager.class);
+            for (String id : OLD_CHANNELS) nm.deleteNotificationChannel(id);
+        }
     }
 
+    // A small JSON request to Campfire's website, off the main thread. Native so that the bundled
+    // app (which serves its own files under the same address) can still reach the real site.
+    private void fetchJson(PluginCall call, String path, String method) {
+        new Thread(() -> {
+            java.net.HttpURLConnection conn = null;
+            try {
+                conn = (java.net.HttpURLConnection) new java.net.URL(SITE + path).openConnection();
+                conn.setRequestMethod(method);
+                conn.setConnectTimeout(5000);
+                conn.setReadTimeout(5000);
+                conn.setUseCaches(false);
+                if ("POST".equals(method)) {
+                    // The Worker only serves its own pages (it checks Origin, as browsers send it).
+                    conn.setRequestProperty("Origin", SITE);
+                    conn.setDoOutput(true);
+                    conn.setFixedLengthStreamingMode(0);
+                }
+                if (conn.getResponseCode() != 200) throw new java.io.IOException("HTTP " + conn.getResponseCode());
+                java.io.InputStream in = conn.getInputStream();
+                byte[] buf = new byte[MAX_RESPONSE + 1];
+                int n = 0, r;
+                while (n <= MAX_RESPONSE && (r = in.read(buf, n, buf.length - n)) > 0) n += r;
+                if (n > MAX_RESPONSE) throw new java.io.IOException("Too large");
+                call.resolve(new JSObject(new String(buf, 0, n, java.nio.charset.StandardCharsets.UTF_8)));
+            } catch (Exception e) {
+                call.reject("Unavailable");
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }).start();
+    }
+
+    // Short-lived TURN relay credentials (same Worker endpoint the website uses).
     @PluginMethod
-    public void notify(PluginCall call) {
-        String conversation = call.getString("conversation");
-        if (conversation == null || !CONVERSATION.matcher(conversation).matches()) {
-            call.reject("Bad conversation");
-            return;
-        }
-        Context context = getContext();
-        NotificationManager nm = context.getSystemService(NotificationManager.class);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            nm.deleteNotificationChannel(OLD_MESSAGES_CHANNEL);
-            NotificationChannel channel = new NotificationChannel(
-                MESSAGES_CHANNEL, "Messages", NotificationManager.IMPORTANCE_HIGH);
-            channel.setDescription("New messages and posts from your friends.");
-            channel.enableVibration(true);
-            nm.createNotificationChannel(channel);
-        }
-        Intent open = new Intent(context, MainActivity.class)
-            .putExtra(EXTRA_OPEN, conversation)
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        PendingIntent tap = PendingIntent.getActivity(
-            context, conversation.hashCode(), open,
-            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-            ? new Notification.Builder(context, MESSAGES_CHANNEL)
-            : new Notification.Builder(context);
-        Notification notification = builder
-            .setSmallIcon(R.drawable.ic_stat_campfire)
-            .setContentTitle(clip(call.getString("title"), 64))
-            .setContentText(clip(call.getString("text"), MAX_TEXT))
-            .setStyle(new Notification.BigTextStyle().bigText(clip(call.getString("text"), MAX_TEXT)))
-            .setCategory(Notification.CATEGORY_MESSAGE)
-            .setVisibility(Notification.VISIBILITY_PRIVATE) // lock screen: "Campfire", no content
-            .setAutoCancel(true)
-            .setContentIntent(tap)
-            .build();
-        nm.notify(conversation, 1, notification);
-        call.resolve();
+    public void turn(PluginCall call) {
+        fetchJson(call, "/api/turn", "POST");
+    }
+
+    // { code }: the newest Android app's version code, published by the website.
+    @PluginMethod
+    public void latestApp(PluginCall call) {
+        fetchJson(call, "/version.json", "GET");
     }
 
     // Which version of the Android app is installed (so the page can offer an update).
