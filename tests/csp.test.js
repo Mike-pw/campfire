@@ -13,15 +13,18 @@ describe('relay list', () => {
 describe('buildCsp', () => {
   const csp = buildCsp(RELAYS)
 
-  it('allows exactly self + the configured relays in connect-src', () => {
+  it('allows self + any secure websocket in connect-src (Q2), nothing else', () => {
     const connect = csp.split('; ').find((d) => d.startsWith('connect-src'))
-    expect(connect).toBe(`connect-src 'self' ${RELAYS.join(' ')}`)
+    expect(connect).toBe("connect-src 'self' wss:")
   })
 
-  it('has no wildcard or scheme-only sources', () => {
+  it('has no wildcards, no plain http(s) schemes, nothing unsafe', () => {
     expect(csp).not.toMatch(/\*/)
-    expect(csp).not.toMatch(/(^|\s)(wss|https|http):(\s|;|$)/)
+    expect(csp).not.toMatch(/(^|\s)(https|http|ws):(\s|;|$)/)
     expect(csp).not.toMatch(/unsafe-/)
+    // The only scheme source is wss:, and only in connect-src.
+    for (const d of csp.split('; '))
+      if (!d.startsWith('connect-src')) expect(d).not.toContain('wss:')
   })
 
   it('locks down scripts, styles, objects, base and forms', () => {

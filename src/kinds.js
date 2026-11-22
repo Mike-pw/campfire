@@ -10,7 +10,7 @@ import { randomBase64url } from './crypto.js'
 export const REF_RE = /^[0-9A-Za-z]{22}:[A-Za-z0-9_-]{12}$/ // "<authorUserId>:<postId>"
 export const SHOWN_KINDS = ['text', 'reply'] // kinds that appear as messages in a 1:1 chat
 // One-per-person kinds: each author keeps only their newest (by ts) in a conversation.
-export const SINGLE_KINDS = ['got', 'reacts', 'profile', 'rsvps', 'bkey']
+export const SINGLE_KINDS = ['got', 'reacts', 'profile', 'rsvps', 'bkey', 'relays']
 export const REACTIONS = ['❤️', '😂', '👍', '😮', '😢', '🔥'] // offered in the app; any emoji is accepted
 export const MAX_REACTS = 40
 export const MAX_MENTIONS = 20
@@ -163,6 +163,14 @@ const RULES = {
       (x) => Array.isArray(x) && x.length === 2 && EID_RE.test(x[0]) && textOk(x[1], 100),
     ),
   bkey: (b) => onlyKeys(b, ['pub']) && typeof b.pub === 'string' && BKEY_RE.test(b.pub),
+  // Signalling relays that work for this friend (D6): bare wss:// origins only.
+  relays: (b) =>
+    onlyKeys(b, ['urls']) &&
+    Array.isArray(b.urls) &&
+    b.urls.length <= 10 &&
+    b.urls.every(
+      (u) => typeof u === 'string' && /^wss:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+(:\d{1,5})?$/.test(u),
+    ),
   // "Meet Alex": an introduction (one level). `secret` seeds the two friends' new private room.
   intro: (b) =>
     onlyKeys(b, ['iid', 'who', 'name', 'secret']) &&
@@ -352,6 +360,23 @@ export function makeAddedOption(pollRef, mine, text, now) {
 }
 
 export const makeBallotKeyPost = (pub, now) => post('bkey', { pub }, now)
+export const makeRelays = (urls, now) =>
+  post('relays', { urls: [...new Set(urls)].slice(0, 10) }, now)
+
+// Relays friends recommend that I don't use yet: the most-recommended first (ties: name).
+export function recommendedRelays(postsByFriend, builtIn, max) {
+  const votes = new Map()
+  for (const posts of postsByFriend) {
+    const mine = [...latestPerAuthor(posts, 'relays').values()]
+    for (const p of mine)
+      for (const u of new Set(p.body.urls))
+        if (!builtIn.includes(u)) votes.set(u, (votes.get(u) ?? 0) + 1)
+  }
+  return [...votes]
+    .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
+    .slice(0, max)
+    .map(([u]) => u)
+}
 
 // The same introduction goes to both friends: same iid and secret, each told about the other.
 export function makeIntros(a, b, now) {

@@ -16,6 +16,8 @@ export const isRealApp = () => globalThis.location?.origin === CANONICAL_ORIGIN
 // Changing relays = a new build (no user-editable relays: that would conflict with the CSP).
 // Trystero 0.27: when relayConfig.urls is set, `redundancy` is ignored — every relay here is used.
 // Chosen from Trystero's own default Nostr list; reachability checked 2026-11-20.
+// Friends can recommend up to this many more (D6); used from the next start.
+export const MAX_EXTRA_RELAYS = 3
 export const RELAYS = [
   'wss://relay.primal.net',
   'wss://relay.snort.social',

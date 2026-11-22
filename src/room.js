@@ -46,7 +46,21 @@ export async function ensureTurn() {
 // through TURN (proves the relay works; also hides your IP from the other device).
 const relayOnly = () => read('campfire.debug.relayOnly') === '1'
 
-function roomConfig(password, relays = RELAYS, maxUsers = 2, relayThroughPeers = false) {
+// The relays in use: the built-in list plus up to MAX_EXTRA_RELAYS that friends recommended (D6),
+// set once at startup before any room is joined.
+let relayList = RELAYS
+export function useExtraRelays(extra) {
+  relayList = [...new Set([...RELAYS, ...extra])]
+}
+export const relaysInUse = () => relayList
+
+// The relays this device can reach right now (to recommend to friends).
+export function workingRelays() {
+  const sockets = getRelaySockets()
+  return relayList.filter((url) => (sockets[url] ?? sockets[`${url}/`])?.readyState === 1)
+}
+
+function roomConfig(password, relays = relayList, maxUsers = 2, relayThroughPeers = false) {
   // maxUsers 2 for pairing and 1:1 chats; groups and ceremonies allow up to MAX_MEMBERS.
   const config = { appId: APP_ID, password, maxUsers, relayConfig: { urls: relays } }
   // Groups: members who can't connect directly reach each other through members who can
@@ -131,7 +145,7 @@ export function joinChannel(
   if (rooms.has(channel.id)) return
   const isGroup = channel.type === 'group'
   const room = joinRoom(
-    roomConfig(channel.password, RELAYS, isGroup ? MAX_MEMBERS : 2, isGroup),
+    roomConfig(channel.password, relayList, isGroup ? MAX_MEMBERS : 2, isGroup),
     channel.roomId,
   )
   // 1:1 envelopes carried by friends (mailbox.js): in every room, so any friend can carry.
@@ -366,7 +380,7 @@ export async function getNetInfo() {
   )
   // Which signaling relays this device can actually reach right now (1 = OPEN).
   const sockets = getRelaySockets()
-  const relays = RELAYS.map((url) => {
+  const relays = relayList.map((url) => {
     const socket = sockets[url] ?? sockets[`${url}/`]
     const state = !socket ? 'not connected' : socket.readyState === 1 ? 'connected' : 'connecting'
     return { url, state }
@@ -395,7 +409,7 @@ export function connectivity() {
 // it works with no friends. Opens, times the handshake, closes cleanly. Sends nothing.
 export function testRelays(timeoutMs = 6000) {
   return Promise.all(
-    RELAYS.map(
+    relayList.map(
       (url) =>
         new Promise((resolve) => {
           const started = performance.now()
@@ -493,7 +507,7 @@ export function startCeremony(channel, handlers) {
     onWelcome,
     onError: onRoomError,
   } = handlers
-  const room = joinRoom(roomConfig(channel.password, RELAYS, MAX_MEMBERS + 1), channel.roomId)
+  const room = joinRoom(roomConfig(channel.password, relayList, MAX_MEMBERS + 1), channel.roomId)
   const hello = room.makeAction('cer:hello')
   const ok = room.makeAction('cer:ok')
   const welcome = room.makeAction('cer:welcome')

@@ -299,7 +299,9 @@ Not a popularity contest: Campfire is for the people you actually know.
 11. **Secret ballots** (5.5).
 12. **Embers** + measure how many friends a phone can keep.
 13. **Hold the flame.**
-14. **Signalling that outlives trends (D6).**
+14. **Signalling that outlives trends (D6):** ~~relay sharing~~ done (CSP `wss:`, `relays` posts,
+    up to 3 friend-recommended relays from the next start); still to evaluate: a second, older
+    standard (MQTT).
 15. **Field test** with real friends for weeks; fix only bugs. Then **lock V1**: tag it, freeze
     the formats, publish this spec.
 
