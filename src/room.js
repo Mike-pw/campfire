@@ -124,6 +124,8 @@ export function joinChannel(
     onBallotFwd,
     onBallotHold,
     onBallotPub,
+    onEnvHave,
+    onEnvGive,
   },
 ) {
   if (rooms.has(channel.id)) return
@@ -132,6 +134,10 @@ export function joinChannel(
     roomConfig(channel.password, RELAYS, isGroup ? MAX_MEMBERS : 2, isGroup),
     channel.roomId,
   )
+  // 1:1 envelopes carried by friends (mailbox.js): in every room, so any friend can carry.
+  const env = { have: room.makeAction('env:have'), give: room.makeAction('env:give') }
+  env.have.onMessage((data, { userId }) => onEnvHave?.(userId, data))
+  env.give.onMessage((data, { userId }) => onEnvGive?.(userId, data))
   // Carrying copies (spec v4 D2): inventories and missing posts, member to member.
   let carry = null
   if (isGroup) {
@@ -176,7 +182,7 @@ export function joinChannel(
     },
     { replay: true },
   )
-  rooms.set(channel.id, { room, channel, feed, carry })
+  rooms.set(channel.id, { room, channel, feed, carry, env })
   room.onUserJoin(({ userId }) => {
     if (isGroup) {
       if (!channel.members.includes(userId)) unexpectedPeers++ // may be a brand-new member
@@ -257,6 +263,28 @@ export async function sendCarry(channelId, kind, userId, data) {
   const target = entry?.room.getUsers()[userId]?.peerIds
   if (!entry?.carry || !target?.length) return
   await entry.carry[kind].send(data, { target })
+}
+
+// Envelopes ('have' | 'give') to one person in any room.
+export async function sendEnv(channelId, kind, userId, data) {
+  const entry = rooms.get(channelId)
+  const target = entry?.room.getUsers()[userId]?.peerIds
+  if (!entry?.env || !target?.length) return
+  await entry.env[kind].send(data, { target })
+}
+
+// Everyone online in each room right now: [[channelId, userId]] (not counting me).
+export function everyoneHere() {
+  const out = []
+  for (const [channelId, { room, channel }] of rooms) {
+    for (const userId of Object.keys(room.getUsers())) {
+      if (
+        channel.type === 'group' ? channel.members.includes(userId) : userId === channel.peerUserId
+      )
+        out.push([channelId, userId])
+    }
+  }
+  return out
 }
 
 // Group slots: replace our own slot (callers build + sign it first).
