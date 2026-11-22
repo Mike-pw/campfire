@@ -24,6 +24,11 @@ export const RELAYS = [
   'wss://yabu.me',
 ]
 
+// The newest Android app (android/app/build.gradle versionCode). The app loads its screens from
+// the website, so screen changes reach everyone at once; only phone-level changes (notifications,
+// NFC, background) need a new APK, and older apps then offer "Update". Bump with every APK.
+export const LATEST_APK_CODE = 4
+
 export const MAX_TEXT = 500
 export const MAX_UNKNOWN_BODY = 2048 // bytes of JSON, per post of an unknown kind
 export const MAX_SLOT_BYTES = 65536 // one person's whole feed slot (Trystero's maximum)

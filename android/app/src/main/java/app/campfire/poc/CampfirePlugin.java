@@ -29,7 +29,12 @@ public class CampfirePlugin extends Plugin {
         "^https://campfire\\.mknoel88\\.workers\\.dev/#(pair|join)=[0-9A-Za-z]{22}\\.[A-Za-z0-9_-]{43}"
             + "(\\.[0-9]{1,12}\\.[A-Za-z0-9_-]{16})?$");
 
-    static final String MESSAGES_CHANNEL = "campfire-messages";
+    // 0.4.0: a new channel, because Android never lets an app make an existing channel louder.
+    // Messages now buzz and pop up like any messenger's; the quiet 0.3.0 channel is removed.
+    static final String MESSAGES_CHANNEL = "campfire-chat";
+    private static final String OLD_MESSAGES_CHANNEL = "campfire-messages";
+    // Updates are downloaded by the phone's browser (the app itself never installs anything).
+    private static final String APK_URL = "https://campfire.mknoel88.workers.dev/campfire.apk";
     static final String EXTRA_OPEN = "app.campfire.poc.OPEN";
     // Conversation ids the page may use: direct:<userId> or group:<groupId>.
     static final Pattern CONVERSATION = Pattern.compile("^(direct:[0-9A-Za-z]{22}|group:[A-Za-z0-9_-]{16})$");
@@ -51,9 +56,11 @@ public class CampfirePlugin extends Plugin {
         Context context = getContext();
         NotificationManager nm = context.getSystemService(NotificationManager.class);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            nm.deleteNotificationChannel(OLD_MESSAGES_CHANNEL);
             NotificationChannel channel = new NotificationChannel(
-                MESSAGES_CHANNEL, "Messages", NotificationManager.IMPORTANCE_DEFAULT);
+                MESSAGES_CHANNEL, "Messages", NotificationManager.IMPORTANCE_HIGH);
             channel.setDescription("New messages and posts from your friends.");
+            channel.enableVibration(true);
             nm.createNotificationChannel(channel);
         }
         Intent open = new Intent(context, MainActivity.class)
@@ -77,6 +84,34 @@ public class CampfirePlugin extends Plugin {
             .build();
         nm.notify(conversation, 1, notification);
         call.resolve();
+    }
+
+    // Which version of the Android app is installed (so the page can offer an update).
+    @PluginMethod
+    public void appVersion(PluginCall call) {
+        JSObject result = new JSObject();
+        try {
+            android.content.pm.PackageInfo info = getContext().getPackageManager()
+                .getPackageInfo(getContext().getPackageName(), 0);
+            result.put("code", Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode);
+            result.put("name", info.versionName);
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            result.put("code", 0);
+        }
+        call.resolve(result);
+    }
+
+    // Open the APK download in the phone's browser; Android then asks before installing.
+    @PluginMethod
+    public void openUpdate(PluginCall call) {
+        Intent view = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(APK_URL))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            getContext().startActivity(view);
+            call.resolve();
+        } catch (android.content.ActivityNotFoundException e) {
+            call.reject("No browser");
+        }
     }
 
     @PluginMethod

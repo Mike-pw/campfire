@@ -45,3 +45,30 @@ export function clearNotifications(conversation) {
     ?.clearNotifications({ conversation })
     .catch(() => {})
 }
+
+// ---- Updates (Android app) -----------------------------------------------------------------
+
+// Installed app version code; 0.3.0 has no appVersion method, so a missing one means 3.
+export async function appVersionCode() {
+  const p = plugin()
+  if (!p) return null
+  try {
+    const { code } = await p.appVersion()
+    return Number(code) || 0
+  } catch {
+    return 3
+  }
+}
+
+// Hand the APK download to the phone's browser. 0.3.0 has no openUpdate, and it opens links to
+// Campfire's own address inside itself (where downloads don't work) — but the same address
+// with a trailing dot counts as "elsewhere", so the browser gets it.
+export function openUpdate() {
+  const p = plugin()
+  if (!p) return
+  Promise.resolve()
+    .then(() => p.openUpdate())
+    .catch(() => {
+      globalThis.location.href = 'https://campfire.mknoel88.workers.dev./campfire.apk'
+    })
+}

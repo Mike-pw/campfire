@@ -1,7 +1,7 @@
 import './styles.css'
 import { registerSW } from 'virtual:pwa-register'
 import { directChannel, groupChannel, groupKeys } from './channels.js'
-import { CANONICAL_ORIGIN, isRealApp, MAX_MEMBERS } from './config.js'
+import { CANONICAL_ORIGIN, isRealApp, LATEST_APK_CODE, MAX_MEMBERS } from './config.js'
 import {
   getContact,
   isBlocked,
@@ -94,7 +94,14 @@ import { renderScan } from './ui/scan.js'
 import { renderSettings } from './ui/settings.js'
 import { renderWelcome } from './ui/welcome.js'
 import { newPostKey, postBytes, sign, verify, votesBytes } from './signing.js'
-import { clearNotifications, inBackground, isAndroidApp, notifyNative } from './native.js'
+import {
+  appVersionCode,
+  clearNotifications,
+  inBackground,
+  isAndroidApp,
+  notifyNative,
+  openUpdate,
+} from './native.js'
 import { needsTheApp, platform } from './platform.js'
 import { renderGetApp } from './ui/getapp.js'
 import { startUptimeLog } from './uptime.js'
@@ -127,6 +134,7 @@ const app = {
   groups: new Map(),
   // group id -> { from, fromName, group } : vouch invites from friends, not yet joined
   invites: new Map(),
+  update: false, // a newer Android app is out (until "Later", for this session)
   cleanup: () => {}, // stops timers of the current screen
   refresh: () => {}, // redraws the current screen after a post or presence change
 }
@@ -285,6 +293,7 @@ async function afterName(code) {
   sweepEnded()
   setInterval(applyRetention, PRUNE_EVERY_MS)
   startUptimeLog(connectivity)
+  checkForUpdate()
   const scanned = code || app.pendingCode
   app.pendingCode = null
   globalThis.campfireOpen = openConversation
@@ -295,6 +304,14 @@ async function afterName(code) {
   }
   if (scanned && openCode(scanned)) return
   goHome()
+}
+
+// Older Android app than the one on the website? Offer it on the home screen.
+async function checkForUpdate() {
+  const code = await appVersionCode()
+  if (code === null || code >= LATEST_APK_CODE) return
+  app.update = true
+  app.refresh()
 }
 
 // A scanned code: add a friend (#pair=) or join a group ceremony (#join=). Never echoes it.
@@ -577,6 +594,9 @@ function goHome() {
         groupName: inv.group.name,
         fromName: inv.fromName,
       })),
+      update: app.update,
+      onUpdate: openUpdate,
+      onLaterUpdate: () => ((app.update = false), goHome()),
       onJoinInvite: (id) => joinInvite(id).catch(() => goHome()),
       onDismissInvite: (id) => (dismissInvite(id), goHome()),
       onStartGroup: () =>
