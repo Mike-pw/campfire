@@ -114,7 +114,17 @@ export function loadIdentity() {
 // is already here, so the member filter can't be a one-time gate).
 export function joinChannel(
   channel,
-  { onPresence, onFeed, onCarryHave, onCarryGive, onVaultShare, onVaultGive },
+  {
+    onPresence,
+    onFeed,
+    onCarryHave,
+    onCarryGive,
+    onVaultShare,
+    onVaultGive,
+    onBallotFwd,
+    onBallotHold,
+    onBallotPub,
+  },
 ) {
   if (rooms.has(channel.id)) return
   const isGroup = channel.type === 'group'
@@ -131,11 +141,18 @@ export function joinChannel(
       // Vault: a holder's key piece (at creation), and a piece sent to whoever is opening it.
       vshare: room.makeAction('vault:share'),
       vgive: room.makeAction('vault:give'),
+      // Secret ballots (pollnet.js): sealed hand-off to a relay, relay to holder, publication.
+      bfwd: room.makeAction('bal:fwd'),
+      bhold: room.makeAction('bal:hold'),
+      bpub: room.makeAction('bal:pub'),
     }
     carry.have.onMessage((data, { userId }) => onCarryHave?.(userId, data))
     carry.give.onMessage((data, { userId }) => onCarryGive?.(userId, data))
     carry.vshare.onMessage((data, { userId }) => onVaultShare?.(userId, data))
     carry.vgive.onMessage((data, { userId }) => onVaultGive?.(userId, data))
+    carry.bfwd.onMessage((data, { userId }) => onBallotFwd?.(userId, data))
+    carry.bhold.onMessage((data, { userId }) => onBallotHold?.(userId, data))
+    carry.bpub.onMessage((data, { userId }) => onBallotPub?.(userId, data))
   }
   // One signed slot per person in this room. Initial value null = "nothing written yet": it is
   // never broadcast, so a fresh start can't overwrite anything. We only write on a real send.

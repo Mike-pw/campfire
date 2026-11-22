@@ -152,3 +152,36 @@ export function tally(ballots, ring, { options, multi }) {
   }
   return { counts, voters }
 }
+
+// ---- Sealing a ballot for its holder (two-hop delivery, 5.5) --------------------------------
+// The voter seals the ballot so only the chosen holder can open it (ECDH on ristretto255 with a
+// fresh key, then AES-GCM), and hands it to a relay member who can't read it.
+
+async function sealKey(sharedPoint, ephBytes) {
+  const raw = sha256(concat(enc.encode('campfire/ballot/v1/seal'), ephBytes, sharedPoint.toBytes()))
+  return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt'])
+}
+
+export async function sealFor(holderPub, ballot) {
+  const r = randomScalar()
+  const eph = G.multiply(r).toBytes()
+  const key = await sealKey(pointFrom(holderPub).multiply(r), eph)
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const ct = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    enc.encode(JSON.stringify(ballot)),
+  )
+  return { e: toBase64url(eph), iv: toBase64url(iv), ct: toBase64url(new Uint8Array(ct)) }
+}
+
+export async function openSealed(secret, { e, iv, ct }) {
+  const x = scalarFrom(fromBase64url(secret))
+  const key = await sealKey(pointFrom(e).multiply(x), fromBase64url(e))
+  const plain = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: fromBase64url(iv) },
+    key,
+    fromBase64url(ct),
+  )
+  return JSON.parse(new TextDecoder().decode(plain))
+}

@@ -34,6 +34,11 @@ import {
   eventEnd,
   ics,
   makeEvent,
+  makeAddedOption,
+  makeBallotKeyPost,
+  makePoll,
+  ballotKeys,
+  polls,
   makeItems,
   makeList,
   lists,
@@ -119,6 +124,9 @@ import { renderFace } from './ui/face.js'
 import { renderSearch } from './ui/search.js'
 import { renderPlan, renderPlanForm } from './ui/plans.js'
 import { renderList, renderListForm } from './ui/lists.js'
+import { renderPoll, renderPollForm } from './ui/polls.js'
+import { newBallotKey } from './ballot.js'
+import { createPollNet } from './pollnet.js'
 import { renderCeremonyHost, renderCeremonyJoin, renderStartGroup } from './ui/ceremony.js'
 import { renderChat } from './ui/chat.js'
 import { renderFriend } from './ui/friend.js'
@@ -324,6 +332,7 @@ async function afterName(code) {
   }
   app.words = await fingerprint(app.me.userId)
   await loadStoredMessages()
+  startPollNet() // before groups connect: their rooms hand ballots to it
   // This device's post-signing key (kept in the vault; a fresh one each session without it).
   app.postKey = app.vault?.postKey ?? (await newPostKey())
   await Promise.all([...listContacts().map(connect), ...listGroups().map(connectGroup)])
@@ -909,6 +918,7 @@ async function connectGroup(group) {
   channel.handlers = {
     onPresence: (here, userId) => {
       if (here && userId) offerInventory(group.id, userId)
+      if (here && userId) pollNet?.onJoin(group.id, userId).catch(() => {})
       app.refresh()
     },
     onFeed: (userId, slot) => groupFeed(group.id, userId, slot),
@@ -916,6 +926,9 @@ async function connectGroup(group) {
     onCarryGive: (userId, give) => receiveCarried(group.id, userId, give).catch(() => {}),
     onVaultShare: (userId, data) => receiveVaultShare(group.id, userId, data).catch(() => {}),
     onVaultGive: (userId, data) => receiveVaultGive(group.id, userId, data).catch(() => {}),
+    onBallotFwd: (userId, data) => pollNet?.onFwd(group.id, userId, data).catch(() => {}),
+    onBallotHold: (userId, data) => pollNet?.onHold(group.id, userId, data).catch(() => {}),
+    onBallotPub: (userId, data) => pollNet?.onPub(group.id, userId, data).catch(() => {}),
   }
   channel.reseed = () => seedGroupSlot(group.id)
   app.channels.set(channel.id, channel)
@@ -990,6 +1003,7 @@ function seedGroupSlot(gid) {
     return { ...slot, votes: { ...myVotes, ...slot.votes }, posts }
   })
     .then(() => shareFace(channelId))
+    .then(() => shareBallotKey(gid))
     .catch(() => {})
 }
 
@@ -1154,6 +1168,126 @@ function openList(channelId, key, back) {
         return postIn(channelId, makeList(l.title, Date.now(), key.slice(23), true))
       },
       onBack: back,
+    })
+  })
+}
+
+// ---- Polls (secret ballots, CAMPFIRE_V1.md 5.5) ----------------------------------------------
+
+// This device's ballot key: made once, kept encrypted in the vault. Its public half is shared in
+// each group ('bkey') so polls can include me in their ring of voters.
+let ballotKeyPromise = null
+function myBallotKey() {
+  ballotKeyPromise ??= (async () => {
+    const saved = await app.vault?.getShare('ballot-key-v1').catch(() => null)
+    if (saved?.secret && saved?.pub) return saved
+    const key = newBallotKey()
+    await app.vault?.saveShare('ballot-key-v1', key).catch(() => {})
+    return key
+  })()
+  return ballotKeyPromise.then((k) => ((app.ballotPub = k.pub), k))
+}
+
+async function shareBallotKey(gid) {
+  const { pub } = await myBallotKey()
+  const channelId = gchan(gid)
+  if (ballotKeys([...seenFor(channelId).values()]).get(app.me.userId) === pub) return
+  await putSingleIn(channelId, makeBallotKeyPost(pub, Date.now()))
+}
+
+function pollsIn(gid) {
+  const members = getGroup(gid)?.members ?? []
+  return polls([...seenFor(gchan(gid)).values()], { members, now: Date.now() })
+}
+
+let pollNet = null
+function startPollNet() {
+  let saveTimer = null
+  pollNet = createPollNet({
+    me: app.me.userId,
+    ballotKey: myBallotKey,
+    load: async () => (app.vault ? app.vault.getShare('polls-v1') : null),
+    save: (state) => {
+      clearTimeout(saveTimer)
+      saveTimer = setTimeout(() => app.vault?.saveShare('polls-v1', state).catch(() => {}), 500)
+    },
+    send: (gid, kind, userId, data) => sendCarry(gchan(gid), kind, userId, data),
+    online: (gid) => onlineMembers(gchan(gid)),
+    members: (gid) => getGroup(gid)?.members ?? [],
+    keys: (gid) => ballotKeys([...seenFor(gchan(gid)).values()], getGroup(gid)?.members ?? []),
+    poll: (gid, ref) => pollsIn(gid).find((p) => p.key === ref) ?? null,
+    pollsOf: pollsIn,
+    groups: () => listGroups().map((g) => g.id),
+    now: Date.now,
+    changed: () => app.refresh(),
+  })
+  setInterval(() => pollNet.tick().catch(() => {}), 60_000)
+}
+
+function openPollForm(gid) {
+  show((root) =>
+    renderPollForm(root, {
+      onCreate: async (fields) => {
+        await shareBallotKey(gid)
+        const ring = [
+          ...ballotKeys([...seenFor(gchan(gid)).values()], getGroup(gid).members).values(),
+        ]
+        const post = makePoll(fields, ring, Date.now())
+        await postToGroup(gid, post)
+        openPoll(gid, `${app.me.userId}:${post.body.pid}`)
+      },
+      onBack: () => openGroup(gid),
+    }),
+  )
+}
+
+function openPoll(gid, key) {
+  myBallotKey().catch(() => {})
+  show((root) => {
+    app.refresh = renderPoll(root, {
+      me: app.me.userId,
+      getPoll: () => pollsIn(gid).find((p) => p.key === key),
+      myKey: () => app.ballotPub,
+      myChoice: (ref) => pollNet?.myChoice(ref) ?? null,
+      results: (p) => pollNet?.results(p) ?? null,
+      nameOf: nameInChannel(gchan(gid)),
+      onVote: (p, choice) => pollNet.vote(gid, p, choice),
+      onAddOption: (p, text) => {
+        const mine = [...seenFor(gchan(gid)).values()]
+          .filter((x) => x.userId === app.me.userId && x.kind === 'popts' && x.body?.poll === p.key)
+          .sort((a, b) => b.ts - a.ts)[0]
+        return putSingleIn(gchan(gid), makeAddedOption(p.key, mine?.body, text, Date.now()))
+      },
+      onClose: (p) => {
+        const raw = [...seenFor(gchan(gid)).values()]
+          .filter((x) => x.kind === 'poll' && `${x.userId}:${x.body?.pid}` === p.key)
+          .sort((a, b) => b.ts - a.ts)[0]
+        const b = raw.body
+        const fields = {
+          q: b.q,
+          opts: b.opts,
+          multi: b.multi,
+          open: b.open,
+          when: b.when,
+          closes: Date.now(),
+        }
+        return postToGroup(gid, makePoll(fields, b.ring, Date.now(), b.pid)).then(() =>
+          pollNet.tick(),
+        )
+      },
+      onMakePlan: (p, start) =>
+        show((r) =>
+          renderPlanForm(r, {
+            initial: { title: p.q.replace(/\?$/, ''), start },
+            onSave: async (fields) => {
+              const post = makeEvent(fields, Date.now())
+              await postToGroup(gid, post)
+              openPlan(gchan(gid), `${app.me.userId}:${post.body.eid}`, () => openGroup(gid))
+            },
+            onBack: () => openPoll(gid, key),
+          }),
+        ),
+      onBack: () => openGroup(gid),
     })
   })
 }
@@ -1942,6 +2076,9 @@ function openGroup(gid) {
       getPlans: () => upcoming(plansIn(gchan(gid)), Date.now()),
       onOpenPlan: (key) => openPlan(gchan(gid), key, () => openGroup(gid)),
       onNewPlan: () => openPlanForm(gchan(gid), () => openGroup(gid)),
+      getPolls: () => pollsIn(gid),
+      onOpenPoll: (key) => openPoll(gid, key),
+      onNewPoll: () => openPollForm(gid),
       getLists: () => listsIn(gchan(gid)),
       onOpenList: (key) => openList(gchan(gid), key, () => openGroup(gid)),
       onNewList: () => openListForm(gchan(gid), () => openGroup(gid)),
