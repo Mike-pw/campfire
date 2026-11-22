@@ -1455,3 +1455,18 @@ a.btn {
   flex: none;
   accent-color: var(--accent);
 }
+
+/* Embers: quiet friends, folded away */
+.embers summary {
+  cursor: pointer;
+  list-style: none;
+}
+.embers summary::before {
+  content: '▸ ';
+}
+.embers[open] summary::before {
+  content: '▾ ';
+}
+.embers .row {
+  opacity: 0.8;
+}

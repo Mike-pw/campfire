@@ -297,7 +297,9 @@ Not a popularity contest: Campfire is for the people you actually know.
 9. **One you, many devices.**
 10. **Social recovery.**
 11. **Secret ballots** (5.5).
-12. **Embers** + measure how many friends a phone can keep.
+12. ~~Embers~~ done (quiet ~90 days → folded section; 5-min check-ins every 6 h; relight on
+    open; a message either way brings them back). Still to do: measure how many friends a phone
+    can keep.
 13. **Hold the flame.**
 14. **Signalling that outlives trends (D6):** ~~relay sharing~~ done (CSP `wss:`, `relays` posts,
     up to 3 friend-recommended relays from the next start); still to evaluate: a second, older

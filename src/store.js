@@ -135,6 +135,23 @@ export function setForgetCutoff(channelId, ts) {
   write(FORGOT_KEY, JSON.stringify({ ...getForgot(), [channelId]: ts }))
 }
 
+// When I last talked with each friend (userId -> ts), for Embers. Timestamps only. Kept apart
+// from messages, which expire after 30 days at most.
+const ACTIVITY_KEY = 'campfire.activity.v1'
+export function getActivity() {
+  try {
+    const a = JSON.parse(read(ACTIVITY_KEY) ?? '{}')
+    return a && typeof a === 'object' && !Array.isArray(a) ? a : {}
+  } catch {
+    return {}
+  }
+}
+export function touchActivity(userId, ts) {
+  const a = getActivity()
+  if (!Number.isSafeInteger(ts) || (a[userId] ?? 0) >= ts) return
+  write(ACTIVITY_KEY, JSON.stringify({ ...a, [userId]: ts }))
+}
+
 // Relays friends recommended (D6), used from the next start in addition to the built-in list.
 const RELAYS_KEY = 'campfire.relays.v1'
 const RELAY_URL_RE = /^wss:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+(:\d{1,5})?$/
