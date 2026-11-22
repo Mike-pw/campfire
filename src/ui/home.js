@@ -16,6 +16,9 @@ export function renderHome(
     onOpenGroup,
     onJoinInvite,
     onDismissInvite,
+    update = false,
+    onUpdate,
+    onLaterUpdate,
   },
 ) {
   const items = [
@@ -101,6 +104,28 @@ export function renderHome(
     ),
   )
 
+  // A newer Android app is out: the phone's browser downloads it, Android asks before installing,
+  // and everything you have stays (same app, same signature).
+  const updateCard = update
+    ? el(
+        'div',
+        { class: 'card invite' },
+        el('p', {}, el('strong', { text: 'A new Campfire app is ready' })),
+        el('p', { class: 'muted small', text: 'Your friends and messages stay as they are.' }),
+        el(
+          'div',
+          { class: 'invite-actions' },
+          el('button', {
+            class: 'btn btn-small',
+            type: 'button',
+            text: 'Update',
+            onclick: onUpdate,
+          }),
+          el('button', { class: 'link', type: 'button', text: 'Later', onclick: onLaterUpdate }),
+        ),
+      )
+    : ''
+
   root.replaceChildren(
     appBar({
       title: 'Campfire',
@@ -108,6 +133,7 @@ export function renderHome(
       actions: [iconButton('settings', 'Settings', onSettings)],
     }),
     page(
+      updateCard,
       ...inviteCards,
       items.length ? el('ul', { class: 'list' }, ...items.map((i) => i.node)) : empty,
     ),
