@@ -1189,3 +1189,11 @@ a.btn {
 .list.card > .vault-note + .vault-note {
   border-top: 1px solid var(--line);
 }
+
+/* Links in messages: underlined so they're obviously links, and long URLs wrap. */
+.msg-link {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}

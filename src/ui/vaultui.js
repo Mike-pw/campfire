@@ -7,7 +7,7 @@
 //   { kind: 'open', notes: [{ who, when, text }] }
 //   { kind: 'message', text }
 import { MAX_NOTE } from '../safe.js'
-import { appBar, el, page } from './dom.js'
+import { appBar, el, page, richText } from './dom.js'
 
 export function renderVault(
   root,
@@ -104,7 +104,7 @@ export function renderVault(
                   'li',
                   { class: 'vault-note' },
                   el('p', { class: 'post-meta', text: `${n.who} · ${n.when}` }),
-                  el('p', { class: 'post-body', text: n.text }),
+                  richText('p', { class: 'post-body' }, n.text),
                 ),
               ),
             )
