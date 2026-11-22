@@ -1,6 +1,7 @@
 import { MAX_TEXT, SEND_INTERVAL_MS } from '../config.js'
 import { REACTIONS } from '../kinds.js'
 import { appBar, avatar, composerBar, el, iconButton, richText, sheet } from './dom.js'
+import { planRow } from './plans.js'
 
 const hhmm = (ts) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 const chars = (s) => [...s].length
@@ -31,6 +32,9 @@ export function renderChat(
     onEdit,
     onUnsend,
     onReact,
+    getPlans = () => [],
+    onOpenPlan,
+    onNewPlan,
     onInfo,
     onBack,
   },
@@ -41,6 +45,8 @@ export function renderChat(
     text: `Say hi. Messages go straight to ${friend.name}'s phone and are kept only on your two devices.`,
   })
   const scroller = el('div', { class: 'messages' }, empty, list)
+  // "Plans": upcoming plans in this chat, pinned under the header.
+  const plansStrip = el('ul', { class: 'list plans-strip', 'aria-label': 'Plans' })
   const box = composerBar({
     id: 'composer',
     placeholder: 'Message',
@@ -61,6 +67,19 @@ export function renderChat(
     }),
   )
   box.form.prepend(context)
+  // "+": make something to share here (a plan; lists and polls join later).
+  box.form.querySelector('.composer-row').prepend(
+    el('button', {
+      class: 'icon-btn at-btn',
+      type: 'button',
+      'aria-label': 'Share a plan',
+      text: '+',
+      onclick: () =>
+        sheet([
+          { text: "Let's meet", hint: 'A plan with a day, time and place', onclick: onNewPlan },
+        ]),
+    }),
+  )
 
   let lastSent = 0
   let shownSig = ''
@@ -185,7 +204,15 @@ export function renderChat(
     return node
   }
 
+  let plansSig = ''
   const refresh = () => {
+    const plans = getPlans()
+    const ps = JSON.stringify(plans.map((p) => [p.key, p.title, p.start, p.cancelled, p.answers]))
+    if (ps !== plansSig) {
+      plansSig = ps
+      plansStrip.replaceChildren(...plans.map((p) => planRow(p, onOpenPlan)))
+      plansStrip.hidden = plans.length === 0
+    }
     const items = getTimeline()
     // "Sending…" / "Delivered" under your newest message, if it's the last thing said.
     const last = items.at(-1)
@@ -263,6 +290,7 @@ export function renderChat(
         lead: avatar(friend.name, friend.userId ?? friend.name),
         actions: [iconButton('info', `About ${friend.name}: verify, rename, remove`, onInfo)],
       }),
+      plansStrip,
       scroller,
       box.form,
     ),

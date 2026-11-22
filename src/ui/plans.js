@@ -1,0 +1,267 @@
+// "Let's meet": plans with a time and a place (CAMPFIRE_V1.md 5.4 `event`). Everything links out
+// to the tools people already use: "Map" opens their maps app, "Add to calendar" their calendar.
+// No location permission: the place is text someone typed.
+import { appBar, el, page, row } from './dom.js'
+
+const ANSWERS = [
+  ['yes', 'Going'],
+  ['maybe', 'Maybe'],
+  ['no', "Can't"],
+]
+
+// "Fri 5 Dec · 8:00 PM" in the viewer's own zone; all-day plans show the date in the plan's zone.
+export function when(e) {
+  if (e.allDay) {
+    return new Date(e.start).toLocaleDateString([], {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      timeZone: e.tz,
+    })
+  }
+  const day = new Date(e.start).toLocaleDateString([], {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  })
+  const time = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  return `${day} · ${time(e.start)}${e.end ? `–${time(e.end)}` : ''}`
+}
+
+const counts = (e) =>
+  [
+    e.answers.yes.length ? `${e.answers.yes.length} going` : '',
+    e.answers.maybe.length ? `${e.answers.maybe.length} maybe` : '',
+  ]
+    .filter(Boolean)
+    .join(', ')
+
+// A compact row for the "Plans" strip (1:1) and "Upcoming" (groups).
+export function planRow(e, onOpen) {
+  return row({
+    lead: el('span', { class: 'plan-icon', 'aria-hidden': 'true', text: e.cancelled ? '✕' : '📅' }),
+    title: e.cancelled ? `${e.title} (cancelled)` : e.title,
+    subtitle: [when(e), e.place, counts(e)].filter(Boolean).join(' · '),
+    label: `Plan: ${e.title}, ${when(e)}${e.cancelled ? ', cancelled' : ''}`,
+    onclick: () => onOpen(e.key),
+  })
+}
+
+// One plan: details, answers, Map, Add to calendar; the person who made it can edit or cancel.
+export function renderPlan(
+  root,
+  { me, getPlan, nameOf, onAnswer, onMap, onCalendar, onEdit, onCancel, onBack },
+) {
+  const body = el('div', { class: 'plan-full' })
+  const refresh = () => {
+    const e = getPlan()
+    if (!e) {
+      body.replaceChildren(el('p', { class: 'muted', text: 'This plan is no longer here.' }))
+      return
+    }
+    const names = (ids) => ids.map((id) => (id === me ? 'You' : nameOf(id))).join(', ')
+    body.replaceChildren(
+      el('p', {
+        class: 'post-meta',
+        text: `Plan by ${e.author === me ? 'you' : nameOf(e.author)}`,
+      }),
+      el('h2', { class: 'post-title big', text: e.cancelled ? `${e.title} (cancelled)` : e.title }),
+      el('p', { class: 'plan-when', text: when(e) }),
+      e.place ? el('p', { class: 'plan-place', text: e.place }) : '',
+      e.note ? el('p', { class: 'post-body', text: e.note }) : '',
+      e.link ? el('p', { class: 'post-meta', text: new URL(e.link).hostname }) : '',
+      e.cancelled
+        ? ''
+        : el(
+            'div',
+            { class: 'plan-answers', role: 'group', 'aria-label': 'Your answer' },
+            ...ANSWERS.map(([a, label]) =>
+              el('button', {
+                type: 'button',
+                class: `btn btn-small${e.mine === a ? '' : ' btn-quiet'}`,
+                'aria-pressed': String(e.mine === a),
+                text: label,
+                onclick: () => onAnswer(e.key, e.mine === a ? '' : a).catch(() => {}),
+              }),
+            ),
+          ),
+      el(
+        'div',
+        { class: 'plan-who' },
+        ...ANSWERS.filter(([a]) => e.answers[a].length).map(([a, label]) =>
+          el('p', { class: 'post-meta', text: `${label}: ${names(e.answers[a])}` }),
+        ),
+      ),
+      el(
+        'div',
+        { class: 'stack' },
+        e.place || e.link
+          ? el('button', {
+              class: 'btn btn-quiet',
+              type: 'button',
+              text: 'Map',
+              onclick: () => onMap(e),
+            })
+          : '',
+        e.cancelled
+          ? ''
+          : el('button', {
+              class: 'btn btn-quiet',
+              type: 'button',
+              text: 'Add to calendar',
+              onclick: () => onCalendar(e),
+            }),
+        e.author === me
+          ? el('button', {
+              class: 'btn btn-quiet',
+              type: 'button',
+              text: 'Edit plan',
+              onclick: () => onEdit(e),
+            })
+          : '',
+        e.author === me && !e.cancelled
+          ? el('button', {
+              class: 'link danger',
+              type: 'button',
+              text: 'Cancel this plan',
+              onclick: () => onCancel(e),
+            })
+          : '',
+      ),
+    )
+  }
+  root.replaceChildren(appBar({ title: 'Plan', onBack }), page(body))
+  refresh()
+  return refresh
+}
+
+// New plan / edit plan. Times are entered in this phone's time zone.
+export function renderPlanForm(root, { initial, onSave, onBack }) {
+  const pad = (n) => String(n).padStart(2, '0')
+  const localDate = (ms) => {
+    const d = new Date(ms)
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+  }
+  const localTime = (ms) => {
+    const d = new Date(ms)
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}`
+  }
+  const start = initial?.start ?? Date.now() + 24 * 60 * 60 * 1000
+  const field = (label, input) =>
+    el('label', { class: 'field' }, el('span', { text: label }), input)
+  const title = el('input', {
+    id: 'plan-title',
+    maxlength: '120',
+    autocomplete: 'off',
+    value: initial?.title ?? '',
+  })
+  const date = el('input', { id: 'plan-date', type: 'date', value: localDate(start) })
+  const time = el('input', {
+    id: 'plan-time',
+    type: 'time',
+    value: initial?.allDay ? '19:00' : localTime(start),
+  })
+  const endTime = el('input', {
+    id: 'plan-end',
+    type: 'time',
+    value: initial?.end ? localTime(initial.end) : '',
+  })
+  const allDay = el('input', {
+    id: 'plan-allday',
+    type: 'checkbox',
+    class: 'switch',
+    role: 'switch',
+  })
+  allDay.checked = Boolean(initial?.allDay)
+  const place = el('input', {
+    id: 'plan-place',
+    maxlength: '200',
+    autocomplete: 'off',
+    value: initial?.place ?? '',
+  })
+  const link = el('input', {
+    id: 'plan-link',
+    type: 'url',
+    maxlength: '500',
+    autocomplete: 'off',
+    value: initial?.link ?? '',
+    placeholder: 'https://… (map pin, venue, tickets)',
+  })
+  const note = el('textarea', { id: 'plan-note', rows: '3', maxlength: '500' })
+  note.value = initial?.note ?? ''
+  const timeRow = el(
+    'div',
+    { class: 'field-row' },
+    field('Starts', time),
+    field('Ends (optional)', endTime),
+  )
+  const sync = () => (timeRow.hidden = allDay.checked)
+  allDay.addEventListener('change', sync)
+  sync()
+  const error = el('p', { class: 'error', role: 'alert' })
+  const save = el('button', {
+    class: 'btn btn-small',
+    type: 'button',
+    text: initial ? 'Save' : 'Share',
+  })
+  save.addEventListener('click', async () => {
+    error.textContent = ''
+    const startMs = new Date(
+      `${date.value}T${allDay.checked ? '00:00' : time.value || '00:00'}`,
+    ).getTime()
+    let endMs = null
+    if (!allDay.checked && endTime.value) {
+      endMs = new Date(`${date.value}T${endTime.value}`).getTime()
+      if (endMs < startMs) endMs += 24 * 60 * 60 * 1000 // ends after midnight
+    }
+    if (!date.value || Number.isNaN(startMs)) return (error.textContent = 'Pick a date.')
+    if (link.value.trim() && !/^https:\/\//i.test(link.value.trim()))
+      return (error.textContent = 'Links must start with https://')
+    save.disabled = true
+    try {
+      await onSave({
+        title: title.value,
+        start: startMs,
+        end: endMs,
+        allDay: allDay.checked,
+        tz: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+        place: place.value,
+        link: link.value,
+        note: note.value,
+      })
+    } catch (err) {
+      error.textContent =
+        err.message === 'Title needed'
+          ? 'What’s the plan? Give it a name.'
+          : err.message === 'Check the details'
+            ? 'Check the details (dates, link).'
+            : navigator.onLine
+              ? "Couldn't share that just now. Try again in a moment."
+              : "You're offline. Your plan is still here: share it when you're back online."
+      save.disabled = false
+    }
+  })
+  root.replaceChildren(
+    appBar({ title: initial ? 'Edit plan' : "Let's meet", onBack, actions: [save] }),
+    page(
+      el(
+        'div',
+        { class: 'compose-post plan-form' },
+        field('What', title),
+        field('Day', date),
+        el(
+          'label',
+          { class: 'row', for: 'plan-allday' },
+          el('span', { class: 'row-main row-title', text: 'All day' }),
+          allDay,
+        ),
+        timeRow,
+        field('Where', place),
+        field('Link (optional)', link),
+        field('Note (optional)', note),
+        error,
+      ),
+    ),
+  )
+  title.focus()
+}

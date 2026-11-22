@@ -31,6 +31,14 @@ import {
   conversation,
   latestPerAuthor,
   applyChanges,
+  eventEnd,
+  ics,
+  makeEvent,
+  makeRsvps,
+  mapUrl,
+  plans,
+  staleOwnPlans,
+  upcoming,
   makeEdit,
   makeMention,
   mentionsOf,
@@ -106,6 +114,7 @@ import {
 import { el, setFaceLookup, shortTime } from './ui/dom.js'
 import { renderFace } from './ui/face.js'
 import { renderSearch } from './ui/search.js'
+import { renderPlan, renderPlanForm } from './ui/plans.js'
 import { renderCeremonyHost, renderCeremonyJoin, renderStartGroup } from './ui/ceremony.js'
 import { renderChat } from './ui/chat.js'
 import { renderFriend } from './ui/friend.js'
@@ -123,6 +132,7 @@ import {
   appVersionCode,
   clearNotifications,
   isAndroidApp,
+  addToCalendarNative,
   latestAppCode,
   openUpdate,
 } from './native.js'
@@ -316,6 +326,9 @@ async function afterName(code) {
   await scanInvites()
   sweepEnded()
   setInterval(applyRetention, PRUNE_EVERY_MS)
+  // Keep my plans alive past retention (after friends' slots have had a minute to arrive).
+  setTimeout(resharePlans, 60_000)
+  setInterval(resharePlans, 6 * 60 * 60 * 1000)
   startUptimeLog(connectivity)
   checkForUpdate()
   const scanned = code || app.pendingCode
@@ -794,6 +807,9 @@ function openChat(contact) {
       },
       getDelivered: () => getDelivered(channelId),
       ...chatActions(channelId),
+      getPlans: () => upcoming(plansIn(channelId), Date.now()),
+      onOpenPlan: (key) => openPlan(channelId, key, () => openChat(contact)),
+      onNewPlan: () => openPlanForm(channelId, () => openChat(contact)),
       onInfo: () => openFriend(contact),
       onBack: goHome,
     })
@@ -969,6 +985,140 @@ function seedGroupSlot(gid) {
   })
     .then(() => shareFace(channelId))
     .catch(() => {})
+}
+
+// ---- Plans ("Let's meet", CAMPFIRE_V1.md 5.4 `event`) ----------------------------------------
+
+const isGroupChannel = (channelId) => channelId.startsWith('group:')
+
+function plansIn(channelId) {
+  const members = isGroupChannel(channelId) ? (getGroup(channelId.slice(6))?.members ?? []) : null
+  return plans([...seenFor(channelId).values()], { me: app.me.userId, members })
+}
+
+// Post into a 1:1 chat or a group, whichever this is.
+function postIn(channelId, post) {
+  return isGroupChannel(channelId)
+    ? postToGroup(channelId.slice(6), post)
+    : postToChannel(channelId, getName(), post, getRetentionMs())
+}
+
+// Replace my one-per-person post of this kind (answers, reactions) in a chat or a group.
+function putSingleIn(channelId, post) {
+  if (!isGroupChannel(channelId)) return setSingle(channelId, getName(), post, getRetentionMs())
+  return writeGroupSlot(channelId.slice(6), (slot) => ({
+    ...slot,
+    posts: [...slot.posts.filter((p) => p.kind !== post.kind), post],
+  }))
+}
+
+const planFields = (e) => ({
+  title: e.title,
+  start: e.start,
+  end: e.end,
+  allDay: e.allDay,
+  tz: e.tz,
+  place: e.place,
+  link: e.link,
+  note: e.note,
+  cancelled: e.cancelled,
+})
+
+const nameInChannel = (channelId) => (userId) => {
+  if (userId === app.me.userId) return getName()
+  if (isGroupChannel(channelId)) return nameIn(getGroup(channelId.slice(6)))(userId)
+  return getContact(userId)?.name ?? 'Someone'
+}
+
+// Open a link in the phone's own app (maps, browser). The Android app hands anything that isn't
+// Campfire's own address to the system.
+function openOutside(url) {
+  const a = el('a', { href: url, target: '_blank', rel: 'noopener noreferrer' })
+  document.body.append(a)
+  a.click()
+  a.remove()
+}
+
+async function addToCalendar(e) {
+  const description = [e.note, e.link].filter(Boolean).join('\n')
+  const done = await addToCalendarNative({
+    title: e.title,
+    begin: e.start,
+    end: eventEnd(e),
+    allDay: Boolean(e.allDay),
+    location: e.place ?? '',
+    description,
+  })
+  if (done) return
+  // Computers: a standard .ics file the calendar app opens.
+  const url = URL.createObjectURL(new Blob([ics(e)], { type: 'text/calendar' }))
+  const a = el('a', { href: url, download: 'campfire-plan.ics' })
+  document.body.append(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
+
+function openPlan(channelId, key, back) {
+  show((root) => {
+    app.refresh = renderPlan(root, {
+      me: app.me.userId,
+      getPlan: () => plansIn(channelId).find((e) => e.key === key),
+      nameOf: nameInChannel(channelId),
+      onAnswer: (k, answer) =>
+        putSingleIn(
+          channelId,
+          makeRsvps(myLatest(channelId, 'rsvps')?.body.on, k, answer, Date.now()),
+        ),
+      onMap: (e) => {
+        const url = mapUrl(e, { native: isAndroidApp() })
+        if (url) openOutside(url)
+      },
+      onCalendar: (e) => addToCalendar(e).catch(() => {}),
+      onEdit: (e) => openPlanForm(channelId, () => openPlan(channelId, key, back), e),
+      onCancel: (e) =>
+        postIn(
+          channelId,
+          makeEvent({ ...planFields(e), cancelled: true }, Date.now(), e.eid),
+        ).catch(() => {}),
+      onBack: back,
+    })
+  })
+}
+
+function openPlanForm(channelId, back, existing = null) {
+  show((root) =>
+    renderPlanForm(root, {
+      initial: existing,
+      onSave: async (fields) => {
+        const post = makeEvent(fields, Date.now(), existing?.eid)
+        await postIn(channelId, post)
+        openPlan(channelId, `${app.me.userId}:${post.body.eid}`, back)
+      },
+      onBack: back,
+    }),
+  )
+}
+
+// Plans must outlive message retention: re-share my upcoming plans (and my answers) every few
+// days until they're over, as the same plan with a newer copy.
+const RESHARE_MS = 3 * 24 * 60 * 60 * 1000
+function resharePlans() {
+  const now = Date.now()
+  for (const channelId of app.seen.keys()) {
+    if (!channelId.startsWith('direct:') && !isGroupChannel(channelId)) continue
+    const list = plansIn(channelId)
+    for (const e of staleOwnPlans(list, app.me.userId, now, RESHARE_MS)) {
+      postIn(channelId, makeEvent(planFields(e), now, e.eid)).catch(() => {})
+    }
+    const answers = myLatest(channelId, 'rsvps')
+    const live = new Set(upcoming(list, now).map((e) => e.key))
+    if (answers && now - answers.ts > RESHARE_MS) {
+      const on = Object.fromEntries(Object.entries(answers.body.on).filter(([k]) => live.has(k)))
+      if (Object.keys(on).length)
+        putSingleIn(channelId, makeRsvps(on, null, '', now)).catch(() => {})
+    }
+  }
 }
 
 // ---- Search (only what this phone keeps) ----------------------------------------------------
@@ -1718,6 +1868,9 @@ function openGroup(gid) {
       onSort: (sort) => (write(SORT_KEY, sort), openGroup(gid)),
       onNewTopic: () => openNewTopic(gid),
       onOpenTopic: (key) => openTopic(gid, key),
+      getPlans: () => upcoming(plansIn(gchan(gid)), Date.now()),
+      onOpenPlan: (key) => openPlan(gchan(gid), key, () => openGroup(gid)),
+      onNewPlan: () => openPlanForm(gchan(gid), () => openGroup(gid)),
       onInfo: () => openGroupInfo(gid),
       onBack: goHome,
     })

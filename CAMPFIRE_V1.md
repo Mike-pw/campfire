@@ -190,7 +190,7 @@ carry them. Shared conventions:
 | `profile` ① | 1:1, group | `{ emoji, color }` | Your face: one emoji (≤ 16 UTF-16 units; `''` = show my initial) and a colour index 0–11 from a frozen palette. |
 | `gprofile` ① | group | `{ emoji }` | The group's face; only the creator's counts. |
 | `reacts` ① | 1:1, group | `{ on: { ref: emoji } }` | Your reactions, ≤ 40 (oldest dropped). Empty object = none. |
-| `event` | 1:1, group | `{ eid, title, start, end?, allDay?, tz, place?, link?, note?, cancelled? }` | `start`/`end` epoch ms; `tz` IANA zone (≤ 64); `link` an https URL (map pin, venue, tickets). "Map" opens `link`, else a standard `geo:0,0?q=<place>` link; "Add to calendar" builds an iCalendar (RFC 5545) event. |
+| `event` | 1:1, group | `{ eid, title, start, end?, allDay?, tz, place?, link?, note?, cancelled? }` | `start`/`end` epoch ms; `tz` IANA zone (≤ 64); `link` an https URL (map pin, venue, tickets). "Map" opens `link`, else a standard `geo:0,0?q=<place>` link (Android) or an OpenStreetMap search (computers); "Add to calendar" opens the phone's calendar pre-filled (Android, no permission) or downloads an iCalendar (RFC 5545) file. The author re-shares an upcoming plan every 3 days (same `eid`, newer copy) so it outlives message retention. |
 | `rsvps` ① | 1:1, group | `{ on: { eventRef: "yes" \| "maybe" \| "no" } }` | Visible to the conversation: answering is a choice. |
 | `list` | 1:1, group | `{ lid, title }` | Creates/renames a shared list. |
 | `items` ① per list | 1:1, group | `{ list: listRef, add: [[iid, text]], marks: { "<adder>.<iid>": [state, ts] } }` | Items *you* added, plus your ticks. `state` = `open` / `done` / `gone`; the newest `ts` across everyone wins. Anyone in the conversation can add and tick. |
