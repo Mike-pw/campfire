@@ -257,8 +257,9 @@ export function makeList(title, now, lid = randomBase64url(9), closed = false) {
   return post('list', body, now)
 }
 
-// My items post for a list after a change. `mine`: my current { add, marks } (or none).
-// change: { add: text } | { mark: [itemKey, state] }.
+// My items post for a note (list) after a change. `mine`: my current { add, marks } (or none).
+// change: { add: text } | { mark: [itemKey, state] } | { edit: [iid, text] } (my own lines only).
+// A line starting with "[ ] " is a to-do (plain-text convention); others are plain lines.
 export function makeItems(listRef, mine, change, now) {
   const add = [...(mine?.add ?? [])]
   const marks = { ...(mine?.marks ?? {}) }
@@ -268,6 +269,15 @@ export function makeItems(listRef, mine, change, now) {
     if (chars(text) > 200) throw new Error('Item too long')
     if (add.length >= MAX_ITEMS) throw new Error('List full')
     add.push([randomBase64url(9), text, now])
+  }
+  if (change.edit) {
+    const [iid, raw] = change.edit
+    const text = String(raw).trim()
+    if (!text) throw new Error('Empty item')
+    if (chars(text) > 200) throw new Error('Item too long')
+    const i = add.findIndex(([id]) => id === iid)
+    if (i < 0) throw new Error('Not yours')
+    add[i] = [iid, text, add[i][2]]
   }
   if (change.mark) {
     const [key, state] = change.mark
@@ -279,6 +289,13 @@ export function makeItems(listRef, mine, change, now) {
   for (const k of keys.slice(0, Math.max(0, keys.length - MAX_MARKS))) delete marks[k]
   return post('items', { list: listRef, add, marks }, now)
 }
+
+// A note line: "[ ] text" is a to-do (checkbox), anything else a plain line.
+export const TODO_PREFIX = '[ ] '
+export const lineOf = (text) =>
+  text.startsWith(TODO_PREFIX)
+    ? { todo: true, body: text.slice(TODO_PREFIX.length) }
+    : { todo: false, body: text }
 
 // Every list with its items as they now stand. Newest list version per author + lid; items are
 // everyone's adds; each item's state is the newest mark by anyone (`open` if never marked).
@@ -324,7 +341,7 @@ export function lists(posts, { members = null } = {}) {
         title: h.body.title,
         ts: h.ts,
         closed: Boolean(h.body.closed),
-        items,
+        items: items.map((it) => ({ ...it, ...lineOf(it.text) })),
       }
     })
     .filter((l) => !l.closed)

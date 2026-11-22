@@ -1070,7 +1070,7 @@ function openChat(contact) {
       onNewPlan: () => openPlanForm(channelId, () => openChat(contact)),
       getLists: () => listsIn(channelId),
       onOpenList: (key) => openList(channelId, key, () => openChat(contact)),
-      onNewList: () => openListForm(channelId, () => openChat(contact)),
+      onNewList: (asList) => openListForm(channelId, () => openChat(contact), null, asList),
       onInfo: () => openFriend(contact),
       onBack: goHome,
     })
@@ -1385,31 +1385,34 @@ function myItems(channelId, listRef) {
   return best
 }
 
-function openListForm(channelId, back, existing = null) {
+function openListForm(channelId, back, existing = null, asList = false) {
   show((root) =>
     renderListForm(root, {
       initial: existing?.title ?? '',
+      asList,
       onCreate: async (title) => {
         const lid = existing ? existing.key.slice(23) : undefined
         const post = makeList(title, Date.now(), lid)
         await postIn(channelId, post)
-        openList(channelId, `${app.me.userId}:${post.body.lid}`, back)
+        openList(channelId, `${app.me.userId}:${post.body.lid}`, back, existing ? null : asList)
       },
       onBack: existing ? () => openList(channelId, existing.key, back) : back,
     }),
   )
 }
 
-function openList(channelId, key, back) {
+function openList(channelId, key, back, asList = null) {
   const change = (c) =>
     putSingleIn(channelId, makeItems(key, myItems(channelId, key)?.body, c, Date.now()))
   show((root) => {
     app.refresh = renderList(root, {
       me: app.me.userId,
       getList: () => listsIn(channelId).find((l) => l.key === key),
+      asList,
       nameOf: nameInChannel(channelId),
       onAdd: (text) => change({ add: text }),
       onMark: (itemKey, state) => change({ mark: [itemKey, state] }),
+      onEdit: (iid, text) => change({ edit: [iid, text] }),
       onRename: (l) => openListForm(channelId, back, l),
       onClose: () => {
         const l = listsIn(channelId).find((x) => x.key === key)
@@ -2351,7 +2354,7 @@ function openGroup(gid) {
       onNewPoll: () => openPollForm(gid),
       getLists: () => listsIn(gchan(gid)),
       onOpenList: (key) => openList(gchan(gid), key, () => openGroup(gid)),
-      onNewList: () => openListForm(gchan(gid), () => openGroup(gid)),
+      onNewList: (asList) => openListForm(gchan(gid), () => openGroup(gid), null, asList),
       onInfo: () => openGroupInfo(gid),
       onBack: goHome,
     })
