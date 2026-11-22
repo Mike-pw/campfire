@@ -1197,3 +1197,52 @@ a.btn {
   text-underline-offset: 2px;
   overflow-wrap: anywhere;
 }
+
+/* Tap a message for Reply / React / Edit / Unsend. */
+.bubble[role='button'] {
+  cursor: pointer;
+}
+.bubble-quote {
+  display: block;
+  margin: 0.1rem 0 0.3rem;
+  padding: 0.2rem 0.5rem;
+  border-left: 3px solid currentColor;
+  border-radius: 4px;
+  font-size: 0.82rem;
+  opacity: 0.75;
+  overflow-wrap: anywhere;
+}
+.bubble-reacts {
+  display: flex;
+  gap: 0.25rem;
+  clear: both;
+  margin: 0.3rem 0 -0.1rem;
+}
+.react {
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text, inherit);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+.react.mine {
+  outline: 1px solid var(--accent);
+}
+.compose-context {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0 0.4rem 0.4rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.compose-context[hidden] {
+  display: none;
+}
+.compose-context-text {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

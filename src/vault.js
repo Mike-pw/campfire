@@ -156,6 +156,13 @@ function makeVault(db, key) {
       return deleteWhere('ts', IDBKeyRange.upperBound(cutoff, true))
     },
 
+    // One post (unsend): its record key is channel + author + post id.
+    async remove(channelId, userId, postId) {
+      const { tx, posts: os } = store('readwrite')
+      os.delete(recordKey(channelId, { userId, id: postId }))
+      await finished(tx)
+    },
+
     forgetChannel(channelId) {
       return deleteWhere('channelId', IDBKeyRange.only(channelId))
     },
