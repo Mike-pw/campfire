@@ -50,7 +50,6 @@ export function renderGroup(
     onRemoveEnded = () => {},
     getMemberCount,
     getTopics,
-    getOnline,
     myVote,
     nameOf,
     sort,
@@ -158,14 +157,13 @@ export function renderGroup(
             ]
           : []),
       )
-    const here = getOnline().length
     const kindLabel =
       circle.type === 'sealed' && circle.sealed
         ? 'Sealed circle · '
         : circle.type === 'close'
           ? 'Close circle · '
           : ''
-    status.textContent = `${kindLabel}${plural(getMemberCount(), 'member')}${here ? ` · ${here} here` : ''}`
+    status.textContent = `${kindLabel}${plural(getMemberCount(), 'member')}`
     const topics = getTopics()
     list.replaceChildren(
       ...(topics.length
@@ -367,7 +365,7 @@ export function renderTopic(
   return refresh
 }
 
-// Members (with words, dot if here), invite in person, leave.
+// Members (with words), invite in person, leave. No online dots: presence is private.
 export function renderGroupInfo(
   root,
   {
@@ -423,7 +421,7 @@ export function renderGroupInfo(
         { class: 'list card' },
         ...members.map((m) =>
           row({
-            lead: avatar(m.name, m.userId ?? m.name, { online: m.online }),
+            lead: avatar(m.name, m.userId ?? m.name),
             title: m.isMe ? `${m.name} (you)` : m.name,
             subtitle: m.words,
           }),

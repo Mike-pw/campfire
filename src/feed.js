@@ -80,6 +80,38 @@ export function validate(value, now) {
   return jsonBytes(value) <= MAX_SLOT_BYTES
 }
 
+// ---- "Delivered" (1:1 only) ------------------------------------------------------------------
+// When my phone receives a friend's messages, my slot carries one tiny 'got' post: "I have your
+// posts up to ts X". It says the message reached their phone, never whether they read it.
+// Older clients see an unknown kind and ignore it (forward compatibility, above).
+export const GOT_KIND = 'got'
+
+export const makeGot = (upTo, now) => ({
+  id: randomBase64url(9),
+  kind: GOT_KIND,
+  ts: now,
+  body: { upTo },
+})
+
+// The newest "got up to" in a friend's slot (0 if none or malformed).
+export function gotUpTo(slot) {
+  let best = 0
+  for (const p of Array.isArray(slot?.posts) ? slot.posts : []) {
+    const upTo = p?.kind === GOT_KIND ? p.body?.upTo : undefined
+    if (Number.isSafeInteger(upTo) && upTo > best) best = upTo
+  }
+  return best
+}
+
+// A slot's posts with the old 'got' replaced by `got` (there is only ever one).
+export const withGot = (posts, got) => [...posts.filter((p) => p.kind !== GOT_KIND), got]
+
+// The slot minus 'got' posts: those are status, never stored or shown as messages.
+export const withoutGot = (slot) =>
+  slot && Array.isArray(slot.posts)
+    ? { ...slot, posts: slot.posts.filter((p) => p?.kind !== GOT_KIND) }
+    : slot
+
 // ---- What the screen shows ----------------------------------------------------------------
 
 // Every post seen, keyed by `${userId}:${id}`: keeps a friend's messages on screen after they

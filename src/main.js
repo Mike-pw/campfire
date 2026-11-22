@@ -26,7 +26,7 @@ import {
   sealShare,
   splitKey,
 } from './safe.js'
-import { absorb, timeline } from './feed.js'
+import { absorb, gotUpTo, makeGot, timeline, withoutGot } from './feed.js'
 import {
   closeMembership,
   commentsFor,
@@ -60,6 +60,7 @@ import {
   connectivity,
   seedOwnSlot,
   sendCarry,
+  setGot,
   setOwnSlot,
   ownSlot,
 } from './room.js'
@@ -67,11 +68,13 @@ import {
   forgetCutoff,
   forgetReadMark,
   getName,
+  getDelivered,
   getReadMarks,
   getRetentionDays,
   getRetentionMs,
   getCarry,
   getNotify,
+  markDelivered,
   markRead,
   read,
   setCarry,
@@ -387,14 +390,31 @@ const seenFor = (channelId) => {
 const channelHandlers = (channelId) => ({
   onPresence: () => app.refresh(),
   onFeed: (userId, slot) => {
-    const fresh = absorb(seenFor(channelId), userId, slot, forgetCutoff(channelId))
+    const theirs = userId !== app.me.userId // our own slot comes back through here too
+    // Their 'got' tells us how far our messages reached their phone ("Delivered").
+    if (theirs && markDelivered(channelId, gotUpTo(slot))) app.refresh()
+    const fresh = absorb(seenFor(channelId), userId, withoutGot(slot), forgetCutoff(channelId))
     if (!fresh.length) return
+    if (theirs) acknowledge(channelId)
     app.vault?.save(channelId, fresh).catch(() => {})
     notifyFresh(channelId, fresh)
     if (fresh.some((p) => p.kind === 'invite')) scanInvites().then(() => app.refresh())
     app.refresh()
   },
 })
+
+// Tell a friend how far their messages have reached this phone (1:1 "Delivered").
+const acked = new Map() // channelId -> upTo we last wrote this session
+function acknowledge(channelId) {
+  const friendId = channelId.slice(7)
+  let upTo = 0
+  for (const p of seenFor(channelId).values()) if (p.userId === friendId && p.ts > upTo) upTo = p.ts
+  if (!upTo || (acked.get(channelId) ?? 0) >= upTo) return
+  acked.set(channelId, upTo)
+  setGot(channelId, getName(), makeGot(upTo, Date.now()), getRetentionMs()).catch(() =>
+    acked.delete(channelId),
+  )
+}
 
 // ---- Vouching: a friend you met in person brings you into a group ------------------------
 
@@ -523,7 +543,10 @@ async function connect(contact) {
   channel.handlers = channelHandlers(channel.id)
   channel.reseed = () => {
     const mine = myPosts(channel.id, ['text'])
-    seedOwnSlot(channel.id, getName(), mine, getRetentionMs()).catch(() => {})
+    acked.delete(channel.id) // a fresh room starts with our slot empty: say 'got' again
+    seedOwnSlot(channel.id, getName(), mine, getRetentionMs())
+      .catch(() => {})
+      .then(() => acknowledge(channel.id))
   }
   app.channels.set(channel.id, channel)
   joinChannel(channel, channel.handlers)
@@ -576,14 +599,12 @@ function goHome() {
     const marks = getReadMarks()
     const contacts = listContacts().map((c) => ({
       ...c,
-      online: isOnline(`direct:${c.userId}`),
       ...preview(`direct:${c.userId}`, marks),
     }))
     const groups = listGroups().map((g) => ({
       id: g.id,
       name: g.name,
       members: g.members.length,
-      here: onlineMembers(`group:${g.id}`).length,
       ...groupPreview(g, marks),
     }))
     renderHome(root, {
@@ -709,7 +730,7 @@ function openChat(contact) {
         if (posts.length) markRead(channelId, posts.at(-1).ts) // on screen = read
         return posts
       },
-      isOnline: () => isOnline(channelId),
+      getDelivered: () => getDelivered(channelId),
       onSend: (post) => postToChannel(channelId, getName(), post, getRetentionMs()),
       onInfo: () => openFriend(contact),
       onBack: goHome,
@@ -1492,7 +1513,6 @@ function openGroup(gid) {
       getMemberCount: () => getGroup(gid)?.members.length ?? 0,
       sort: getSort(),
       getTopics: () => groupTopics(gid, getSort()),
-      getOnline: () => onlineMembers(gchan(gid)),
       myVote: (key) => gstate(gid).votes.get(app.me.userId)?.[key] ?? 0,
       onVote: (key, v) => vote(gid, key, v).catch(() => {}),
       nameOf: (id) => nameIn(getGroup(gid))(id),
@@ -1543,12 +1563,10 @@ function openTopic(gid, key) {
 
 async function openGroupInfo(gid, note = '') {
   const group = getGroup(gid)
-  const online = new Set(onlineMembers(gchan(gid)))
   const members = await Promise.all(
     group.members.map(async (id) => ({
       name: id === app.me.userId ? getName() : (group.names[id] ?? 'Someone'),
       words: await fingerprint(id),
-      online: online.has(id),
       isMe: id === app.me.userId,
       userId: id,
     })),

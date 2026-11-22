@@ -78,3 +78,22 @@ describe('retention and forget cutoffs', () => {
     expect(forgetCutoff('direct:y')).toBe(20)
   })
 })
+
+describe('delivered marks', () => {
+  it('only move forward', async () => {
+    const mem = new Map()
+    globalThis.localStorage = {
+      getItem: (k) => mem.get(k) ?? null,
+      setItem: (k, v) => mem.set(k, String(v)),
+      removeItem: (k) => mem.delete(k),
+    }
+    const { getDelivered, markDelivered } = await import('../src/store.js')
+    expect(getDelivered('direct:a')).toBe(0)
+    expect(markDelivered('direct:a', 50)).toBe(true)
+    expect(markDelivered('direct:a', 40)).toBe(false)
+    expect(markDelivered('direct:a', 'x')).toBe(false)
+    expect(getDelivered('direct:a')).toBe(50)
+    expect(getDelivered('direct:b')).toBe(0)
+    delete globalThis.localStorage
+  })
+})

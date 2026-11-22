@@ -69,6 +69,34 @@ export function forgetReadMark(channelId) {
   write(READ_KEY, JSON.stringify(marks))
 }
 
+// 1:1 "Delivered": how far each friend's phone has received my messages (channelId -> post
+// timestamp, from their 'got'). Timestamps only. Says it reached their phone, not that they read it.
+const DELIVERED_KEY = 'campfire.delivered.v1'
+
+export function getDelivered(channelId) {
+  try {
+    const marks = JSON.parse(read(DELIVERED_KEY) ?? '{}')
+    const ts = marks && typeof marks === 'object' ? marks[channelId] : 0
+    return Number.isSafeInteger(ts) ? ts : 0
+  } catch {
+    return 0
+  }
+}
+
+// Returns true if this moved the mark forward.
+export function markDelivered(channelId, ts) {
+  if (!Number.isSafeInteger(ts) || getDelivered(channelId) >= ts) return false
+  let marks = {}
+  try {
+    const parsed = JSON.parse(read(DELIVERED_KEY) ?? '{}')
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) marks = parsed
+  } catch {
+    // start over
+  }
+  write(DELIVERED_KEY, JSON.stringify({ ...marks, [channelId]: ts }))
+  return true
+}
+
 // How many days messages are kept on this device (1 / 7 / 30).
 const RETENTION_KEY = 'campfire.retention.v1'
 const DAY_MS = 24 * 60 * 60 * 1000
