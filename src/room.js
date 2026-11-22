@@ -3,7 +3,7 @@
 import { getRelaySockets, joinRoom, scale } from 'trystero'
 import { APP_ID, MAX_MEMBERS, MAX_SLOT_BYTES, RELAYS, TURN_CONFIG } from './config.js'
 import { randomBase64url } from './crypto.js'
-import { cleanSlot, prune, validate, withGot } from './feed.js'
+import { cleanSlot, prune, validate, withSingle } from './feed.js'
 import { cleanGroupSlot, validateGroupSlot } from './forum.js'
 import { nativeTurn } from './native.js'
 import { read } from './store.js'
@@ -207,14 +207,30 @@ export async function seedOwnSlot(channelId, name, posts, keepMs) {
   }))
 }
 
-// 1:1: say "I have your posts up to ts" (replaces our previous 'got'; see feed.js).
-export async function setGot(channelId, name, got, keepMs) {
+// 1:1: publish a one-per-person post ('got', 'reacts', 'profile'), replacing our previous one.
+export async function setSingle(channelId, name, post, keepMs) {
   const entry = rooms.get(channelId)
-  if (!entry) return
+  if (!entry) throw new Error('Not connected')
   await entry.feed.set((prev) => ({
     v: 1,
     name,
-    posts: prune(withGot(prev?.posts ?? [], got), Date.now(), keepMs),
+    posts: prune(withSingle(prev?.posts ?? [], post), Date.now(), keepMs),
+  }))
+}
+export const setGot = setSingle
+
+// 1:1 unsend: drop the post from our slot (so it stops reaching anyone) and say so.
+export async function unsendFromChannel(channelId, name, targetId, unsend, keepMs) {
+  const entry = rooms.get(channelId)
+  if (!entry) throw new Error('Not connected')
+  await entry.feed.set((prev) => ({
+    v: 1,
+    name,
+    posts: prune(
+      [...(prev?.posts ?? []).filter((p) => p.id !== targetId), unsend],
+      Date.now(),
+      keepMs,
+    ),
   }))
 }
 

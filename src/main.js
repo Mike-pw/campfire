@@ -26,7 +26,17 @@ import {
   sealShare,
   splitKey,
 } from './safe.js'
-import { absorb, gotUpTo, makeGot, timeline, withoutGot } from './feed.js'
+import { absorb, gotUpTo, makeGot, makePost, withoutGot } from './feed.js'
+import {
+  conversation,
+  latestPerAuthor,
+  makeEdit,
+  makeReacts,
+  makeReply,
+  makeUnsend,
+  ownForReseed,
+  unsentRefs,
+} from './kinds.js'
 import {
   closeMembership,
   commentsFor,
@@ -61,6 +71,8 @@ import {
   sendCarry,
   setGot,
   setOwnSlot,
+  setSingle,
+  unsendFromChannel,
   ownSlot,
 } from './room.js'
 import {
@@ -401,9 +413,69 @@ const channelHandlers = (channelId) => ({
     if (!fresh.length) return
     if (theirs) acknowledge(channelId)
     app.vault?.save(channelId, fresh).catch(() => {})
+    if (fresh.some((p) => p.kind === 'unsend')) purgeUnsent(channelId)
     if (fresh.some((p) => p.kind === 'invite')) scanInvites().then(() => app.refresh())
     app.refresh()
   },
+})
+
+// Unsent messages are deleted from this phone, not just hidden (CAMPFIRE_V1.md 5.4).
+function purgeUnsent(channelId) {
+  const seen = seenFor(channelId)
+  for (const ref of unsentRefs([...seen.values()])) {
+    if (!seen.delete(ref)) continue
+    const [userId, id] = ref.split(':')
+    app.vault?.remove(channelId, userId, id).catch(() => {})
+  }
+}
+
+// ---- 1:1 chat actions ------------------------------------------------------------------------
+
+const chatView = (channelId) =>
+  conversation([...seenFor(channelId).values()], {
+    me: app.me.userId,
+    now: Date.now(),
+    keepMs: getRetentionMs(),
+  })
+
+const myLatest = (channelId, kind) =>
+  latestPerAuthor([...seenFor(channelId).values()], kind).get(app.me.userId)
+
+const chatActions = (channelId) => ({
+  onSend: (text) =>
+    postToChannel(channelId, getName(), makePost(text, Date.now()), getRetentionMs()),
+  onReply: (ref, text) =>
+    postToChannel(channelId, getName(), makeReply(ref, text, Date.now()), getRetentionMs()),
+  onEdit: (key, text) => {
+    const original = seenFor(channelId).get(key)
+    if (!original || original.userId !== app.me.userId) throw new Error('Not yours')
+    return postToChannel(
+      channelId,
+      getName(),
+      makeEdit(original, text, Date.now()),
+      getRetentionMs(),
+    )
+  },
+  onUnsend: async (key) => {
+    const target = seenFor(channelId).get(key)
+    if (!target || target.userId !== app.me.userId) return
+    await unsendFromChannel(
+      channelId,
+      getName(),
+      target.id,
+      makeUnsend(target, Date.now()),
+      getRetentionMs(),
+    )
+    purgeUnsent(channelId)
+    app.refresh()
+  },
+  onReact: (ref, emoji) =>
+    setSingle(
+      channelId,
+      getName(),
+      makeReacts(myLatest(channelId, 'reacts')?.body.on, ref, emoji, Date.now()),
+      getRetentionMs(),
+    ),
 })
 
 // Tell a friend how far their messages have reached this phone (1:1 "Delivered").
@@ -514,7 +586,7 @@ async function connect(contact) {
   const channel = await directChannel(app.me.userId, contact)
   channel.handlers = channelHandlers(channel.id)
   channel.reseed = () => {
-    const mine = myPosts(channel.id, ['text'])
+    const mine = ownForReseed([...seenFor(channel.id).values()], app.me.userId)
     acked.delete(channel.id) // a fresh room starts with our slot empty: say 'got' again
     seedOwnSlot(channel.id, getName(), mine, getRetentionMs())
       .catch(() => {})
@@ -524,12 +596,6 @@ async function connect(contact) {
   joinChannel(channel, channel.handlers)
   channel.reseed()
 }
-
-// Our own stored posts in a channel, as slot posts (no userId).
-const myPosts = (channelId, kinds) =>
-  [...seenFor(channelId).values()]
-    .filter((p) => p.userId === app.me.userId && kinds.includes(p.kind))
-    .map(({ id, kind, ts, body }) => ({ id, kind, ts, body }))
 
 // Is anyone else in this room right now? (1:1: the friend; group: any member.)
 const anyoneHere = (channelId) =>
@@ -554,10 +620,10 @@ function rejoinIfQuiet() {
 // Last message with a friend (shown under their name on the home screen). Unread = the last
 // message is theirs and newer than when we last had the chat open. No notifications, ever.
 function preview(channelId, marks) {
-  const last = timeline(seenFor(channelId), Date.now(), getRetentionMs()).at(-1)
+  const last = chatView(channelId).at(-1)
   if (!last) return { preview: '', unread: false }
   const mine = last.userId === app.me.userId
-  const text = last.body.replace(/\s+/g, ' ')
+  const text = last.text.replace(/\s+/g, ' ')
   return {
     ts: last.ts,
     preview: `${mine ? 'You: ' : ''}${text.length > 60 ? `${text.slice(0, 60)}…` : text}`,
@@ -696,12 +762,12 @@ function openChat(contact) {
       me: { userId: app.me.userId },
       friend: { name: contact.name, userId: contact.userId },
       getTimeline: () => {
-        const posts = timeline(seenFor(channelId), Date.now(), getRetentionMs())
-        if (posts.length) markRead(channelId, posts.at(-1).ts) // on screen = read
-        return posts
+        const items = chatView(channelId)
+        if (items.length) markRead(channelId, items.at(-1).ts) // on screen = read
+        return items
       },
       getDelivered: () => getDelivered(channelId),
-      onSend: (post) => postToChannel(channelId, getName(), post, getRetentionMs()),
+      ...chatActions(channelId),
       onInfo: () => openFriend(contact),
       onBack: goHome,
     })

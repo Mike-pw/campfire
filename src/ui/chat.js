@@ -1,6 +1,6 @@
 import { MAX_TEXT, SEND_INTERVAL_MS } from '../config.js'
-import { makePost } from '../feed.js'
-import { appBar, avatar, composerBar, el, iconButton, richText } from './dom.js'
+import { REACTIONS } from '../kinds.js'
+import { appBar, avatar, composerBar, el, iconButton, richText, sheet } from './dom.js'
 
 const hhmm = (ts) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 const chars = (s) => [...s].length
@@ -15,12 +15,25 @@ function dayLabel(ts, now = Date.now()) {
   return d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })
 }
 
-// 1:1 chat. `getTimeline()` returns the merged posts; `refresh` is called by main.js whenever
-// something changes (new post, a friend's 'got'). User text only ever goes through textContent.
+// 1:1 chat. `getTimeline()` returns what to show (kinds.js conversation()); `refresh` is called
+// by main.js whenever something changes. User text only ever goes through textContent.
 // No online status, no read receipts, no typing: only whether your message reached their phone.
+// Tap a message: Reply, React, Copy, and for your own: Edit, Unsend.
 export function renderChat(
   root,
-  { me, friend, getTimeline, getDelivered, onSend, onInfo, onBack },
+  {
+    me,
+    friend,
+    getTimeline,
+    getDelivered,
+    onSend,
+    onReply,
+    onEdit,
+    onUnsend,
+    onReact,
+    onInfo,
+    onBack,
+  },
 ) {
   const list = el('ol', { class: 'bubbles', 'aria-live': 'polite' })
   const empty = el('p', {
@@ -34,68 +47,194 @@ export function renderChat(
     label: `Message ${friend.name}`,
     onSend: () => send(),
   })
+  // Replying to / editing a message: a small bar above the box, with a way out.
+  const contextText = el('span', { class: 'compose-context-text' })
+  const context = el(
+    'div',
+    { class: 'compose-context', hidden: '' },
+    contextText,
+    el('button', {
+      class: 'link',
+      type: 'button',
+      text: 'Cancel',
+      onclick: () => setMode(null),
+    }),
+  )
+  box.form.prepend(context)
 
   let lastSent = 0
-  let shown = -1
-  let shownStatus = ''
+  let shownSig = ''
+  let mode = null // null | { reply: item } | { edit: item }
+
+  const nameOf = (userId) => (userId === me.userId ? 'You' : friend.name)
+  const clip = (t, n = 80) => (t.length > n ? `${t.slice(0, n)}…` : t)
+
+  function setMode(next) {
+    const wasEditing = Boolean(mode?.edit)
+    mode = next
+    context.hidden = !mode
+    if (mode?.reply)
+      contextText.textContent = `Replying to ${nameOf(mode.reply.userId)}: ${clip(mode.reply.text)}`
+    if (mode?.edit) {
+      contextText.textContent = 'Editing your message'
+      box.input.value = mode.edit.text
+      box.grow()
+    }
+    if (!mode && wasEditing) {
+      box.input.value = '' // cancelling an edit drops the half-edited text
+      box.grow()
+    }
+    box.input.focus()
+  }
 
   const atBottom = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 60
 
+  function actions(item) {
+    const mine = item.userId === me.userId
+    const myReaction = item.reactions.find((r) => r.mine)?.emoji
+    sheet([
+      { text: 'Reply', onclick: () => setMode({ reply: item }) },
+      {
+        text: 'React',
+        onclick: () =>
+          sheet([
+            ...REACTIONS.map((emoji) => ({
+              text: emoji === myReaction ? `${emoji}  (yours)` : emoji,
+              onclick: () => onReact(item.key, emoji).catch(() => {}),
+            })),
+            ...(myReaction
+              ? [
+                  {
+                    text: 'Remove my reaction',
+                    onclick: () => onReact(item.key, '').catch(() => {}),
+                  },
+                ]
+              : []),
+          ]),
+      },
+      {
+        text: 'Copy text',
+        onclick: () => navigator.clipboard?.writeText(item.text).catch(() => {}),
+      },
+      ...(mine
+        ? [
+            { text: 'Edit', onclick: () => setMode({ edit: item }) },
+            {
+              text: 'Unsend',
+              hint: `Removes it from ${friend.name}'s phone too, as soon as it syncs`,
+              onclick: () =>
+                sheet([
+                  {
+                    text: 'Unsend for everyone',
+                    hint: "Can't undo what they've already seen",
+                    onclick: () => onUnsend(item.key).catch(() => {}),
+                  },
+                ]),
+            },
+          ]
+        : []),
+    ])
+  }
+
+  function bubble(item, joined) {
+    const mine = item.userId === me.userId
+    const node = el(
+      'li',
+      {
+        class: `bubble ${mine ? 'mine' : 'theirs'}${joined ? ' joined' : ''}`,
+        tabindex: '0',
+        role: 'button',
+        'aria-label': `${nameOf(item.userId)}: ${item.text}. Message options`,
+      },
+      item.quote
+        ? el('span', {
+            class: 'bubble-quote',
+            text: item.quote.gone
+              ? "Original message isn't here"
+              : `${nameOf(item.quote.userId)}: ${clip(item.quote.text)}`,
+          })
+        : '',
+      richText('span', { class: 'bubble-text' }, item.text),
+      el('span', {
+        class: 'bubble-time',
+        text: `${item.edited ? 'edited · ' : ''}${hhmm(item.ts)}`,
+      }),
+      item.reactions.length
+        ? el(
+            'span',
+            { class: 'bubble-reacts' },
+            ...item.reactions.map((r) =>
+              el('span', {
+                class: `react${r.mine ? ' mine' : ''}`,
+                text: r.count > 1 ? `${r.emoji} ${r.count}` : r.emoji,
+              }),
+            ),
+          )
+        : '',
+    )
+    node.addEventListener('click', (event) => {
+      if (event.target.closest('a')) return // links open, they don't open the menu
+      actions(item)
+    })
+    node.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault()
+        actions(item)
+      }
+    })
+    return node
+  }
+
   const refresh = () => {
-    const posts = getTimeline()
+    const items = getTimeline()
     // "Sending…" / "Delivered" under your newest message, if it's the last thing said.
-    const last = posts.at(-1)
+    const last = items.at(-1)
     const state =
       last && last.userId === me.userId
         ? last.ts <= getDelivered()
           ? 'Delivered'
           : 'Sending…'
         : ''
-    if (posts.length === shown && state === shownStatus) return
-    shownStatus = state
-    const stick = shown === -1 || atBottom() // auto-scroll only if already at the bottom
-    shown = posts.length
-    const items = []
+    const sig = JSON.stringify([items.map((i) => [i.key, i.text, i.edited, i.reactions]), state])
+    if (sig === shownSig) return
+    const stick = !shownSig || atBottom() // auto-scroll only if already at the bottom
+    shownSig = sig
+    const nodes = []
     let prev = null
-    for (const p of posts) {
-      if (!prev || dayLabel(prev.ts) !== dayLabel(p.ts)) {
-        items.push(el('li', { class: 'day' }, el('span', { text: dayLabel(p.ts) })))
+    for (const item of items) {
+      if (!prev || dayLabel(prev.ts) !== dayLabel(item.ts)) {
+        nodes.push(el('li', { class: 'day' }, el('span', { text: dayLabel(item.ts) })))
         prev = null
       }
-      const mine = p.userId === me.userId
-      const joined = prev && prev.userId === p.userId && p.ts - prev.ts < GROUP_GAP_MS
-      items.push(
-        el(
-          'li',
-          { class: `bubble ${mine ? 'mine' : 'theirs'}${joined ? ' joined' : ''}` },
-          richText('span', { class: 'bubble-text' }, p.body),
-          el('span', { class: 'bubble-time', text: hhmm(p.ts) }),
-        ),
-      )
-      prev = p
+      const joined = prev && prev.userId === item.userId && item.ts - prev.ts < GROUP_GAP_MS
+      nodes.push(bubble(item, joined))
+      prev = item
     }
-    if (state) items.push(el('li', { class: 'delivery', text: state }))
-    list.replaceChildren(...items)
-    empty.hidden = posts.length > 0
+    if (state) nodes.push(el('li', { class: 'delivery', text: state }))
+    list.replaceChildren(...nodes)
+    empty.hidden = items.length > 0
     if (stick) scroller.scrollTop = scroller.scrollHeight
   }
 
   const send = async () => {
     box.note.textContent = ''
     if (Date.now() - lastSent < SEND_INTERVAL_MS) return
-    let post
-    try {
-      post = makePost(box.input.value, Date.now())
-    } catch (err) {
-      if (err.message === 'Message too long') box.note.textContent = `Max ${MAX_TEXT} characters.`
+    const text = box.input.value
+    if (!text.trim()) return
+    if (chars(text.trim()) > MAX_TEXT) {
+      box.note.textContent = `Max ${MAX_TEXT} characters.`
       return
     }
     lastSent = Date.now()
     box.send.disabled = true
     try {
-      await onSend(post) // allowed while the friend is away: it syncs when they come back
+      if (mode?.edit) await onEdit(mode.edit.key, text)
+      else if (mode?.reply) await onReply(mode.reply.key, text)
+      else await onSend(text) // allowed while the friend is away: it syncs when they come back
       box.input.value = ''
       box.grow()
+      mode = null
+      context.hidden = true
       scroller.scrollTop = scroller.scrollHeight
     } catch {
       box.note.textContent = navigator.onLine

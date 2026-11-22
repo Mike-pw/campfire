@@ -111,8 +111,10 @@ export function gotUpTo(slot) {
   return best
 }
 
-// A slot's posts with the old 'got' replaced by `got` (there is only ever one).
-export const withGot = (posts, got) => [...posts.filter((p) => p.kind !== GOT_KIND), got]
+// A slot's posts with the previous post of the same one-per-person kind replaced by `post`
+// ('got', 'reacts', 'profile': CAMPFIRE_V1.md 5.4 ①).
+export const withSingle = (posts, post) => [...posts.filter((p) => p.kind !== post.kind), post]
+export const withGot = withSingle
 
 // The slot minus 'got' posts: those are status, never stored or shown as messages.
 export const withoutGot = (slot) =>
