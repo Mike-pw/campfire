@@ -216,17 +216,13 @@ carry them. Shared conventions:
   where `blob` is your encrypted identity + contacts + groups, held by each recovery friend;
   any k shares open it.
 
-**Open questions for Mike** (flagged, not blocking):
+**Decided 2026-11-22:**
 
-- **Q1. Secret 👍/👎 on group topics.** A secret ballot is about 32 bytes × group size, so a
-  vote in a 150-person group is ~5 KB, and every vote is carried to everyone. Fine for polls;
-  heavy for casual 👍 on every topic in big groups. Options: secret 👍/👎 only in groups up to
-  ~30 people (larger groups show totals only), or keep 👍/👎 as "totals only" everywhere and use
-  polls for real decisions. *Recommended: the second.*
-- **Q2. Relay sharing vs the security policy.** The app's built-in security policy only allows
-  connections to the five listed relays (this protects you if a bug ever let a message run
-  code). Sharing new relays friend to friend (D6) needs that loosened to "any secure websocket".
-  *Recommended: allow it, since messages are end-to-end encrypted either way.*
+- **Q1. Group 👍/👎 on topics stay "totals only"**: the app shows totals and never who voted,
+  but they're not a cryptographic secret ballot (they'd cost ~5 KB per vote in a 150-person
+  group). Real decisions use **polls**, which are secret ballots (5.5).
+- **Q2. The security policy allows any secure websocket (`wss:`)**, so friends can share relay
+  addresses that work (D6). Messages are end-to-end encrypted either way.
 
 ### 5.5 Secret ballots (polls and group votes) **[build]**
 
@@ -235,9 +231,9 @@ vote**. Design: **linkable ring signatures (LSAG, 2004; used by Monero since 201
 group members' keys. A ballot proves "signed by *some* member" without saying which, and a
 *key image* makes a second ballot from the same member detectable, so only one counts.
 
-- **Self-contained:** built on **@noble/curves** (audited, no dependencies), compiled into the
-  app at build time. Nothing is fetched at runtime; the app never depends on the library's
-  authors or any server. (Dependency to be confirmed with Mike at build time, pinned.)
+- **Self-contained:** built on **@noble/curves 2.4.0** + **@noble/hashes 2.4.0** (audited, MIT,
+  approved by Mike 2026-11-22, pinned exactly), compiled into the app at build time. Nothing is
+  fetched at runtime; the app never depends on the library's authors or any server.
 - **Where a ballot appears must not reveal its voter:** ballots never go in the voter's own
   slot. They're handed to another member to carry (two hops, so no single member links ballot
   to voter) and published when the poll closes, so timing doesn't reveal votes either.
