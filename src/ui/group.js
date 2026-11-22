@@ -99,7 +99,12 @@ export function renderGroup(
         hint: 'Decide together, by secret ballot (or find a time)',
         onclick: onNewPoll,
       },
-      { text: 'Shared list', hint: 'Groceries, to-dos, set lists', onclick: onNewList },
+      { text: 'Shared list', hint: 'Groceries, to-dos, set lists', onclick: () => onNewList(true) },
+      {
+        text: 'Shared note',
+        hint: 'Ideas, plans, anything to write down together',
+        onclick: () => onNewList(false),
+      },
     ]),
   )
   const tabs = el(
@@ -163,7 +168,7 @@ export function renderGroup(
         : []),
       ...(lists.length
         ? [
-            el('p', { class: 'section-label', text: 'Lists' }),
+            el('p', { class: 'section-label', text: 'Notes & lists' }),
             el('ul', { class: 'list card' }, ...lists.map((l) => listRow(l, onOpenList))),
           ]
         : []),

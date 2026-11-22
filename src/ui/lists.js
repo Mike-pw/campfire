@@ -1,24 +1,34 @@
-// Shared lists (CAMPFIRE_V1.md 5.4 `list` / `items`): groceries, to-dos, set lists. Anyone in the
-// chat or group can add and tick; the newest tick by anyone wins.
+// Shared notes (CAMPFIRE_V1.md 5.4 `list` / `items`): a mini doc anyone in the chat or group can
+// add to. Lines written as "[ ] …" are to-dos with a checkbox anyone can tick (the newest tick
+// wins); other lines are plain text. You can edit your own lines; anyone can remove a line.
+import { TODO_PREFIX } from '../kinds.js'
 import { appBar, el, page, row, sheet } from './dom.js'
 
-export function listRow(l, onOpen) {
-  const open = l.items.filter((i) => i.state === 'open').length
+export function listRow(l, onOpen, where = '') {
+  const todos = l.items.filter((i) => i.todo)
+  const open = todos.filter((i) => i.state === 'open').length
+  const summary = todos.length
+    ? `${open} to do · ${todos.length - open} done`
+    : l.items.length
+      ? `${l.items.length} ${l.items.length === 1 ? 'line' : 'lines'}`
+      : 'Empty note'
+  const isList = l.items.length > 0 && todos.length === l.items.length
   return row({
-    lead: el('span', { class: 'plan-icon', 'aria-hidden': 'true', text: '📝' }),
+    lead: el('span', { class: 'plan-icon', 'aria-hidden': 'true', text: isList ? '☑️' : '📝' }),
     title: l.title,
-    subtitle: l.items.length ? `${open} to do · ${l.items.length - open} done` : 'Empty list',
-    label: `List: ${l.title}`,
+    subtitle: [where, summary].filter(Boolean).join(' · '),
+    label: `${isList ? 'List' : 'Note'}: ${l.title}`,
     onclick: () => onOpen(l.key),
   })
 }
 
-export function renderListForm(root, { initial = '', onCreate, onBack }) {
+// `asList`: a shared list (lines start as to-dos) rather than a note (plain lines).
+export function renderListForm(root, { initial = '', asList = false, onCreate, onBack }) {
   const title = el('input', {
     id: 'list-title',
     maxlength: '120',
     autocomplete: 'off',
-    placeholder: 'Groceries, set list, to-dos…',
+    placeholder: asList ? 'Groceries, set list, to-dos…' : 'Trip ideas, band notes…',
   })
   title.value = initial
   const error = el('p', { class: 'error', role: 'alert' })
@@ -34,17 +44,25 @@ export function renderListForm(root, { initial = '', onCreate, onBack }) {
       await onCreate(title.value)
     } catch (err) {
       error.textContent =
-        err.message === 'Title needed' ? 'Give the list a name.' : "Couldn't create it just now."
+        err.message === 'Title needed' ? 'Give the note a name.' : "Couldn't create it just now."
       create.disabled = false
     }
   })
   root.replaceChildren(
-    appBar({ title: initial ? 'Rename list' : 'Shared list', onBack, actions: [create] }),
+    appBar({
+      title: initial ? 'Rename' : asList ? 'Shared list' : 'Shared note',
+      onBack,
+      actions: [create],
+    }),
     page(
       el(
         'div',
         { class: 'compose-post' },
         el('label', { class: 'field' }, el('span', { text: 'Name' }), title),
+        el('p', {
+          class: 'section-note',
+          text: 'Everyone here can add lines. Make a line a to-do and anyone can tick it off.',
+        }),
         error,
       ),
     ),
@@ -54,50 +72,66 @@ export function renderListForm(root, { initial = '', onCreate, onBack }) {
 
 export function renderList(
   root,
-  { me, getList, nameOf, onAdd, onMark, onRename, onClose, onBack },
+  { me, getList, nameOf, onAdd, onMark, onEdit, onRename, onClose, onBack, asList = null },
 ) {
-  const items = el('ul', { class: 'list card list-items' })
+  const lines = el('ul', { class: 'list card list-items' })
   const titleEl = el('h2', { class: 'post-title big' })
   const input = el('input', {
     id: 'list-add',
-    maxlength: '200',
+    maxlength: '196',
     autocomplete: 'off',
-    placeholder: 'Add an item',
-    'aria-label': 'Add an item',
+    placeholder: 'Add a line',
+    'aria-label': 'Add a line',
   })
+  // Add as a to-do (checkbox) or a plain line.
+  const todo = el('input', { id: 'list-todo', type: 'checkbox', 'aria-label': 'As a to-do' })
+  // New lines start as to-dos in a list, plain in a note (whichever this mostly is).
+  const first = getList()
+  todo.checked =
+    asList ??
+    (first?.items.length
+      ? first.items.filter((i) => i.todo).length * 2 >= first.items.length
+      : false)
   const error = el('p', { class: 'error', role: 'alert' })
+  let editing = null // iid of my line being edited
   const form = el(
     'form',
     { class: 'list-add' },
+    el('label', { class: 'todo-toggle', for: 'list-todo' }, todo, el('span', { text: 'To-do' })),
     input,
     el('button', { class: 'btn btn-small', type: 'submit', text: 'Add' }),
   )
   form.addEventListener('submit', async (e) => {
     e.preventDefault()
     error.textContent = ''
-    if (!input.value.trim()) return
+    const text = input.value.trim()
+    if (!text) return
+    const full = todo.checked ? `${TODO_PREFIX}${text}` : text
     try {
-      await onAdd(input.value)
+      if (editing) await onEdit(editing, full)
+      else await onAdd(full)
+      editing = null
+      form.querySelector('button[type=submit]').textContent = 'Add'
       input.value = ''
       input.focus()
     } catch (err) {
       error.textContent =
         err.message === 'List full'
-          ? "You've added as many items as one person can (100)."
-          : "Couldn't add that just now."
+          ? "You've added as many lines as one person can (100)."
+          : "Couldn't save that just now."
     }
   })
   const more = el('button', {
     class: 'link',
     type: 'button',
-    text: 'List options',
+    text: 'Note options',
     onclick: () => {
       const l = getList()
       if (!l || l.author !== me) return
       sheet([
         { text: 'Rename', onclick: () => onRename(l) },
         {
-          text: 'Remove this list',
+          text: 'Remove this note',
           hint: 'For everyone in this conversation',
           onclick: () =>
             onClose()
@@ -107,11 +141,29 @@ export function renderList(
       ])
     },
   })
+  const lineMenu = (it) =>
+    sheet([
+      ...(it.by === me
+        ? [
+            {
+              text: 'Edit',
+              onclick: () => {
+                editing = it.key.slice(23)
+                todo.checked = it.todo
+                input.value = it.body
+                form.querySelector('button[type=submit]').textContent = 'Save'
+                input.focus()
+              },
+            },
+          ]
+        : []),
+      { text: 'Remove', onclick: () => onMark(it.key, 'gone').catch(() => {}) },
+    ])
   let shown = ''
   const refresh = () => {
     const l = getList()
     if (!l) {
-      items.replaceChildren(el('li', { class: 'row-empty', text: 'This list is no longer here.' }))
+      lines.replaceChildren(el('li', { class: 'row-empty', text: 'This note is no longer here.' }))
       return
     }
     const sig = JSON.stringify([l.title, l.items])
@@ -119,10 +171,21 @@ export function renderList(
     shown = sig
     titleEl.textContent = l.title
     more.hidden = l.author !== me
-    items.replaceChildren(
+    lines.replaceChildren(
       ...(l.items.length
         ? l.items.map((it) => {
-            const box = el('input', { type: 'checkbox', 'aria-label': it.text })
+            const by = it.by !== me ? el('p', { class: 'row-sub', text: nameOf(it.by) }) : ''
+            const text = el(
+              'div',
+              { class: 'row-main' },
+              el('p', { class: 'row-title', text: it.body }),
+              by,
+            )
+            text.addEventListener('click', () => lineMenu(it))
+            if (!it.todo) {
+              return el('li', { class: 'row list-item note-line' }, text)
+            }
+            const box = el('input', { type: 'checkbox', 'aria-label': it.body })
             box.checked = it.state === 'done'
             box.addEventListener('change', () =>
               onMark(it.key, box.checked ? 'done' : 'open').catch(() => {}),
@@ -131,27 +194,15 @@ export function renderList(
               'li',
               { class: `row list-item${it.state === 'done' ? ' done' : ''}` },
               box,
-              el(
-                'div',
-                { class: 'row-main' },
-                el('p', { class: 'row-title', text: it.text }),
-                it.by !== me ? el('p', { class: 'row-sub', text: nameOf(it.by) }) : '',
-              ),
-              el('button', {
-                class: 'link',
-                type: 'button',
-                text: 'Remove',
-                'aria-label': `Remove ${it.text}`,
-                onclick: () => onMark(it.key, 'gone').catch(() => {}),
-              }),
+              text,
             )
           })
-        : [el('li', { class: 'row-empty', text: 'Nothing on the list yet.' })]),
+        : [el('li', { class: 'row-empty', text: 'Nothing here yet. Add the first line.' })]),
     )
   }
   root.replaceChildren(
-    appBar({ title: 'List', onBack }),
-    page(el('div', { class: 'plan-full' }, titleEl, more), form, error, items),
+    appBar({ title: todo.checked ? 'List' : 'Note', onBack }),
+    page(el('div', { class: 'plan-full' }, titleEl, more), form, error, lines),
   )
   refresh()
   input.focus()

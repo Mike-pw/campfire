@@ -50,7 +50,7 @@ export function renderChat(
   })
   const scroller = el('div', { class: 'messages' }, empty, list)
   // Upcoming plans and shared lists in this chat, pinned under the header.
-  const plansStrip = el('ul', { class: 'list plans-strip', 'aria-label': 'Plans and lists' })
+  const plansStrip = el('ul', { class: 'list plans-strip', 'aria-label': 'Plans and notes' })
   const box = composerBar({
     id: 'composer',
     placeholder: 'Message',
@@ -76,12 +76,21 @@ export function renderChat(
     el('button', {
       class: 'icon-btn at-btn',
       type: 'button',
-      'aria-label': 'Share a plan or a list',
+      'aria-label': 'Share a plan or a note',
       text: '+',
       onclick: () =>
         sheet([
           { text: "Let's meet", hint: 'A plan with a day, time and place', onclick: onNewPlan },
-          { text: 'Shared list', hint: 'Groceries, to-dos, set lists', onclick: onNewList },
+          {
+            text: 'Shared list',
+            hint: 'Groceries, to-dos, set lists',
+            onclick: () => onNewList(true),
+          },
+          {
+            text: 'Shared note',
+            hint: 'Ideas, plans, anything to write down together',
+            onclick: () => onNewList(false),
+          },
         ]),
     }),
   )
