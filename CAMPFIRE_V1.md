@@ -164,15 +164,69 @@ update, so do them first.
 - **C3. Golden fixtures** (5.2 rule 6) + a test that runs the V1 validators over future kinds.
 - **C4. Document limits as part of the contract** (section 7), since older phones enforce them.
 
-### 5.4 New V1 kinds (specified now, so they're frozen with V1) **[build]**
+### 5.4 V1 message formats (all new kinds) **[build]**
 
-- `react` (one per person per conversation, replaced):
-  `{ on: { "<authorId>:<postId>": "<emoji>" } }` — at most 40 entries; an empty string removes one.
-- `event`: `{ eid, title, start, end?, tz, place, note?, cancelled? }`
-  — `start`/`end` are epoch ms, `tz` an IANA zone (shown in your own zone), `place` free text
-  (≤ 200), `note` ≤ 500. An edit is a newer `event` with the same `eid` from the same author.
-- `rsvp` (one per person per conversation, replaced): `{ on: { "<authorId>:<eid>": "yes" | "maybe" | "no" } }`.
-- In groups all three are signed with the generic form (C2) and carried.
+Every new feature is a **post kind** in the existing envelope `{ id, kind, ts, body }` (groups:
+plus `sig`, generic canonical form, rule C2). Older phones ignore kinds they don't know and still
+carry them. Shared conventions:
+
+- **ref** = `"<authorUserId>:<postId>"` (the form `comment.on` already uses). An event, list or
+  poll is referred to by `"<authorUserId>:<eid|lid|pid>"`, its stable id, not by post id.
+- **Stable id** (`eid`, `lid`, `pid`, `iid`): 12 base64url characters, chosen by the author.
+  A newer post with the same stable id **from the same author** replaces the older one (edits).
+- **One-per-person posts** (marked ①): each person keeps at most one in a conversation (or one
+  per list/poll) and replaces it with a new `id` when it changes; readers keep the newest by `ts`
+  per author. This keeps status from crowding real messages out of the 50-post slot.
+- **Text limits:** message/reply 500, title 120, place 200, note 500, list item 200, poll
+  option 100 characters. Every body ≤ 8 KB.
+- **Only the author** can edit or unsend; a ref whose author isn't the poster is ignored.
+
+| Kind | Where | Body | Notes |
+|---|---|---|---|
+| `reply` | 1:1, group | `{ re: ref, text, on?: topicRef }` | Quotes `re`. In groups `on` names the topic, and the reply shows in that topic's thread. |
+| `edit` | 1:1, group | `{ re: ref, body }` | `body` must be valid for the original post's kind. Newest edit wins; shown as "edited". |
+| `unsend` | 1:1, group | `{ re: ref }` | Hides and deletes `re` on every phone that receives it (also carried). Honest limit: can't undo what was already seen. |
+| `mention` | group | `{ re: ref, who: [userId] }` | Sent next to a topic/comment/reply that mentions people (≤ 20). Marks the group with "@" for them, no notification. |
+| `profile` ① | 1:1, group | `{ emoji, color }` | Your face: one emoji (≤ 16 UTF-16 units) and a colour index 0–11 from a frozen palette. |
+| `gprofile` ① | group | `{ emoji }` | The group's face; only the creator's counts. |
+| `reacts` ① | 1:1, group | `{ on: { ref: emoji } }` | Your reactions, ≤ 40 (oldest dropped). Empty object = none. |
+| `event` | 1:1, group | `{ eid, title, start, end?, allDay?, tz, place?, link?, note?, cancelled? }` | `start`/`end` epoch ms; `tz` IANA zone (≤ 64); `link` an https URL (map pin, venue, tickets). "Map" opens `link`, else a standard `geo:0,0?q=<place>` link; "Add to calendar" builds an iCalendar (RFC 5545) event. |
+| `rsvps` ① | 1:1, group | `{ on: { eventRef: "yes" \| "maybe" \| "no" } }` | Visible to the conversation: answering is a choice. |
+| `list` | 1:1, group | `{ lid, title }` | Creates/renames a shared list. |
+| `items` ① per list | 1:1, group | `{ list: listRef, add: [[iid, text]], marks: { "<adder>.<iid>": [state, ts] } }` | Items *you* added, plus your ticks. `state` = `open` / `done` / `gone`; the newest `ts` across everyone wins. Anyone in the conversation can add and tick. |
+| `poll` | 1:1, group | `{ pid, q, opts: [text], multi, open, closes, when? }` | ≤ 10 options; `multi` = several choices; `open` = members may add options; `closes` epoch ms (default 24 h; creator may close early by editing `closes`); `when: true` = "Find a time" (options are times as epoch-ms strings). |
+| `popts` ① per poll | 1:1, group | `{ poll: pollRef, opts: [[oid, text]] }` | Options added by members when `open`. |
+| `intro` | 1:1 | `{ iid, who, name, words, secret }` | "Meet Alex": sent by the introducer to both people; `secret` seeds their new private room. Both must accept. Contacts made this way are marked "introduced by …" and **can't be introduced onward** (one level). |
+| `link` | 1:1 | `{ devices: [userId] }` | "These are all my devices" (one you, many devices). Friends' apps accept the listed devices into the same conversation and show them as one person. |
+| `relays` ① | 1:1 | `{ urls: [wss URL] }` | Signalling relays that work for you, shared friend to friend (D6). ≤ 10. |
+
+**Not posts** (they travel as their own actions, never in anyone's slot):
+
+- **Ballots** (5.5): `{ poll: pollRef, choice: [optionKey], n, ring, ki, c, s }`, carried
+  anonymously and published at close; one counts per key image `ki` (highest `n` wins, so you
+  can change your vote until the poll closes).
+- **1:1 envelopes** (carried by friends): `{ tag, iv, ct, exp }`. `tag` =
+  `HMAC(pairSecret, "campfire/mailbox/v1" ‖ day)` so carriers can't tell who it's for; `ct` =
+  AES-GCM of the post under a key derived from the pair secret; `exp` ≤ 7 days. Carriers keep at
+  most 200 envelopes / 1 MB and offer them by tag to friends they meet; the recipient asks for
+  the tags of each friend for the last 7 days.
+- **Device linking and recovery** happen in person over a living QR (like pairing): the new
+  device receives contacts, groups and their secrets directly. **Recovery shares** (k-of-n,
+  Shamir over GF(256)) are handed to chosen friends in person: `{ rid, k, n, x, share, blob }`,
+  where `blob` is your encrypted identity + contacts + groups, held by each recovery friend;
+  any k shares open it.
+
+**Open questions for Mike** (flagged, not blocking):
+
+- **Q1. Secret 👍/👎 on group topics.** A secret ballot is about 32 bytes × group size, so a
+  vote in a 150-person group is ~5 KB, and every vote is carried to everyone. Fine for polls;
+  heavy for casual 👍 on every topic in big groups. Options: secret 👍/👎 only in groups up to
+  ~30 people (larger groups show totals only), or keep 👍/👎 as "totals only" everywhere and use
+  polls for real decisions. *Recommended: the second.*
+- **Q2. Relay sharing vs the security policy.** The app's built-in security policy only allows
+  connections to the five listed relays (this protects you if a bug ever let a message run
+  code). Sharing new relays friend to friend (D6) needs that loosened to "any secure websocket".
+  *Recommended: allow it, since messages are end-to-end encrypted either way.*
 
 ### 5.5 Secret ballots (polls and group votes) **[build]**
 
@@ -230,9 +284,7 @@ Not a popularity contest: Campfire is for the people you actually know.
 1. ~~Compatibility fixes C1–C4 and group members → 150~~ done (`tests/compat.test.js`,
    `tests/fixtures/v1.json`).
 2. ~~Remove notifications (D2)~~ done (PR #52).
-3. **Message formats for everything below, specified in 5.4 before building**, so V1 freezes
-   once: reply, edit/unsend, mentions, profile (emoji + colour), reactions, event, list, poll,
-   ballot, introduction, sealed 1:1 envelope, device link, recovery share.
+3. ~~Message formats for everything below~~ specified in 5.4 (2026-11-22).
 4. **Messaging basics:** reply, edit/unsend, search, mentions, faces (emoji avatars).
 5. **Reactions**, **Event card** (`geo:` links, `.ics`), **shared lists**, **polls/Find a time**.
 6. ~~Bundle the code into the Android app (D1)~~ done in 0.5.0: same web address (so identity
