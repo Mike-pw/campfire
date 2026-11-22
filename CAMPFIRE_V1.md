@@ -325,8 +325,28 @@ Not a popularity contest: Campfire is for the people you actually know.
   1:1 rooms and show one name; groups admit the device via the owner. Considerably more
   complex (room membership, groups and circles all learn about linked devices).
   *Recommended: (a) first, then (b).*
-- **Social recovery:** k-of-n friends hold Shamir shares of a recovery key; each also holds the
-  encrypted recovery bundle (identity + friends + groups). *Proposed default: 3 of 5 friends.*
+- **Social recovery and moving to a new phone (designed 2026-11-22, needs Mike's OK).**
+  Finding: each phone's identity key is generated **non-extractable** (Trystero stores it so it
+  can never be exported). That's good security, but no backup can carry the same key. So:
+  1. **What's backed up:** your name, face, friends (their user ids, names, pairing secrets) and
+     groups (secrets, members), encrypted with a recovery key. **Every friend met in person**
+     holds the encrypted backup plus one Shamir share of the recovery key (Mike: "we share in
+     each other's identity"). Threshold: 3 (≤ 9 friends), 4 (≤ 20), 5 beyond. Refreshed when
+     friends or groups change.
+  2. **Recovering:** on a new phone, meet that many friends in person (scan, as when pairing);
+     each hands over their share and the backup. The phone rebuilds the recovery key and opens
+     the backup. It has a **new identity key**.
+  3. **Telling friends:** in each 1:1 room, the new phone sends "I'm now user Y", sealed with a
+     key derived from your pairing secret with that friend (only you two, or the friends who
+     helped restore you, could make it). Their app switches the contact to Y and shows
+     "Mike moved to a new phone: compare words when you next meet". Groups: the same, sealed
+     with the group secret; members swap the old id for the new one.
+  4. **Moving to a new phone** is the same, with the backup handed over in person by your old
+     phone instead of by friends.
+  Honest limits: enough friends acting together could restore "you" on their own phone (that's
+  why the threshold grows with your circle); messages aren't in the backup (they never leave
+  devices), only your friends and groups.
+
 - **Hold the flame:** keeping relays alive after a swipe-away needs the web view to live in the
   background service instead of the screen (native work, tested on a phone).
 
