@@ -73,12 +73,10 @@ import {
   getRetentionDays,
   getRetentionMs,
   getCarry,
-  getNotify,
   markDelivered,
   markRead,
   read,
   setCarry,
-  setNotify,
   setForgetCutoff,
   setRetentionDays,
   write,
@@ -97,14 +95,7 @@ import { renderScan } from './ui/scan.js'
 import { renderSettings } from './ui/settings.js'
 import { renderWelcome } from './ui/welcome.js'
 import { newPostKey, postBytes, sign, verify, votesBytes } from './signing.js'
-import {
-  appVersionCode,
-  clearNotifications,
-  inBackground,
-  isAndroidApp,
-  notifyNative,
-  openUpdate,
-} from './native.js'
+import { appVersionCode, clearNotifications, openUpdate } from './native.js'
 import { needsTheApp, platform } from './platform.js'
 import { renderGetApp } from './ui/getapp.js'
 import { startUptimeLog } from './uptime.js'
@@ -299,6 +290,10 @@ async function afterName(code) {
   checkForUpdate()
   const scanned = code || app.pendingCode
   app.pendingCode = null
+  // No notifications (V1 decision D2). Clear any that the 0.4.0 app left behind; tapping an old
+  // one still opens its conversation.
+  for (const c of listContacts()) clearNotifications(`direct:${c.userId}`)
+  for (const g of listGroups()) clearNotifications(`group:${g.id}`)
   globalThis.campfireOpen = openConversation
   if (globalThis.campfirePendingOpen) {
     const pending = globalThis.campfirePendingOpen
@@ -397,7 +392,6 @@ const channelHandlers = (channelId) => ({
     if (!fresh.length) return
     if (theirs) acknowledge(channelId)
     app.vault?.save(channelId, fresh).catch(() => {})
-    notifyFresh(channelId, fresh)
     if (fresh.some((p) => p.kind === 'invite')) scanInvites().then(() => app.refresh())
     app.refresh()
   },
@@ -494,37 +488,6 @@ async function joinInvite(gid) {
   const group = saveGroup(incoming)
   await connectGroup(group)
   openGroup(group.id)
-}
-
-// Android app, nobody looking: one notification per conversation, created on the phone. Only
-// friends' posts newer than when you last read that conversation. Lock screen hides the text.
-function notifyFresh(channelId, fresh) {
-  if (!isAndroidApp() || !getNotify() || !inBackground()) return
-  const since = getReadMarks()[channelId] ?? 0
-  const theirs = fresh.filter((p) => p.userId !== app.me.userId && p.ts > since)
-  const invite = theirs.findLast((p) => p.kind === 'invite')
-  if (invite && channelId.startsWith('direct:')) {
-    const contact = getContact(channelId.slice(7))
-    const name = typeof invite.body?.name === 'string' ? invite.body.name.slice(0, 40) : 'a group'
-    if (contact) notifyNative(channelId, contact.name, `Invited you to join "${name}"`)
-  }
-  const last = theirs.filter((p) => ['text', 'topic', 'comment'].includes(p.kind)).at(-1)
-  if (!last) return
-  const text =
-    last.kind === 'text' ? last.body : last.kind === 'topic' ? last.body.title : last.body.text
-  if (channelId.startsWith('direct:')) {
-    const contact = getContact(channelId.slice(7))
-    if (contact) notifyNative(channelId, contact.name, text)
-    return
-  }
-  const group = getGroup(channelId.slice(6))
-  if (!group) return
-  const who = group.names[last.userId] ?? 'Someone'
-  notifyNative(
-    channelId,
-    group.name,
-    last.kind === 'topic' ? `${who} posted: ${text}` : `${who}: ${text}`,
-  )
 }
 
 // Tapping a notification opens that conversation (called by the Android app).
@@ -660,8 +623,6 @@ async function openSettings() {
       retentionDays: getRetentionDays(),
       carry: getCarry(),
       onCarry: (on) => setCarry(on),
-      notify: isAndroidApp() ? getNotify() : null,
-      onNotify: (on) => setNotify(on),
       canStore: Boolean(app.vault),
       onRetention: (days) => {
         setRetentionDays(days)
@@ -949,7 +910,6 @@ function groupFeed(gid, userId, slot) {
     const fresh = absorb(seenFor(channelId), id, s, cutoff)
     if (fresh.length) {
       app.vault?.save(channelId, fresh).catch(() => {})
-      notifyFresh(channelId, fresh)
     }
     setVotes(gid, id, s.votes, s.v === 2 ? { vt: s.vt, vsig: s.vsig } : null)
   }
@@ -1356,7 +1316,6 @@ async function receiveCarried(gid, fromUserId, give) {
   }
   if (fresh.length) {
     app.vault?.save(channelId, fresh).catch(() => {})
-    notifyFresh(channelId, fresh)
     checkEnded(gid) // a carried "ended" record counts too
   }
   for (const { a, vt, votes, vsig } of give.v) {

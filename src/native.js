@@ -29,17 +29,9 @@ export function stopOfferingOverNfc() {
     .catch(() => {})
 }
 
-// ---- Message notifications (Android app; created on the phone, no push server) ----------
+// ---- Notifications: none (V1 D2) ------------------------------------------------------------
 
-// Is anyone looking at Campfire right now? (Set by the Android app when it leaves the screen.)
-export const inBackground = () => globalThis.campfireBackground === true
-
-export function notifyNative(conversation, title, text) {
-  plugin()
-    ?.notify({ conversation, title, text })
-    .catch(() => {})
-}
-
+// V1 decision D2: Campfire never notifies. Only clearing notifications left by app 0.4.0 remains.
 export function clearNotifications(conversation) {
   plugin()
     ?.clearNotifications({ conversation })
