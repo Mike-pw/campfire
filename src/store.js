@@ -139,8 +139,3 @@ export function setForgetCutoff(channelId, ts) {
 const CARRY_KEY = 'campfire.carry.v1'
 export const getCarry = () => read(CARRY_KEY) !== '0'
 export const setCarry = (on) => write(CARRY_KEY, on ? '1' : '0')
-
-// Message notifications (Android app). Default on.
-const NOTIFY_KEY = 'campfire.notify.v1'
-export const getNotify = () => read(NOTIFY_KEY) !== '0'
-export const setNotify = (on) => write(NOTIFY_KEY, on ? '1' : '0')
