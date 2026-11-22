@@ -135,6 +135,19 @@ export function setForgetCutoff(channelId, ts) {
   write(FORGOT_KEY, JSON.stringify({ ...getForgot(), [channelId]: ts }))
 }
 
+// Relays friends recommended (D6), used from the next start in addition to the built-in list.
+const RELAYS_KEY = 'campfire.relays.v1'
+const RELAY_URL_RE = /^wss:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+(:\d{1,5})?$/
+export function getExtraRelays(max = 3) {
+  try {
+    const list = JSON.parse(read(RELAYS_KEY) ?? '[]')
+    return Array.isArray(list) ? list.filter((u) => RELAY_URL_RE.test(u)).slice(0, max) : []
+  } catch {
+    return []
+  }
+}
+export const setExtraRelays = (list) => write(RELAYS_KEY, JSON.stringify(list))
+
 // Your face (emoji + colour), or null for your initial. Published as a 'profile' post.
 const FACE_KEY = 'campfire.face.v1'
 export function getFace() {

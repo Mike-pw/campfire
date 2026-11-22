@@ -340,3 +340,20 @@ describe('introductions', async () => {
     expect(validBody('intro', { ...toA.body, who: 'nope' })).toBe(false)
   })
 })
+
+describe('relays shared by friends (D6)', async () => {
+  const { makeRelays, recommendedRelays } = await import('../src/kinds.js')
+  it('validates bare wss origins and ranks recommendations', () => {
+    expect(validBody('relays', { urls: ['wss://relay.example.org'] })).toBe(true)
+    for (const bad of ['ws://x.org', 'wss://x.org/path', 'wss://*.x.org', 'https://x.org']) {
+      expect(validBody('relays', { urls: [bad] })).toBe(false)
+    }
+    const sam = [by(SAM, makeRelays(['wss://a.example', 'wss://built.in', 'wss://b.example'], NOW))]
+    const alex = [by('X'.repeat(22), makeRelays(['wss://b.example'], NOW))]
+    expect(recommendedRelays([sam, alex], ['wss://built.in'], 3)).toEqual([
+      'wss://b.example',
+      'wss://a.example',
+    ])
+    expect(recommendedRelays([sam, alex], ['wss://built.in'], 1)).toEqual(['wss://b.example'])
+  })
+})

@@ -1,8 +1,8 @@
 // Builds the Content-Security-Policy and Cloudflare Pages `_headers` from the relay list.
 // Used only at build time (vite.config.js). Dev mode has no CSP because Vite injects styles via JS.
 
-// Only bare wss:// origins: no paths, no wildcards, nothing that could widen connect-src.
-const RELAY_RE = /^wss:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+(:\d{1,5})?$/
+// Only bare wss:// origins: no paths, no wildcards. Also the rule for relays friends share (D6).
+export const RELAY_RE = /^wss:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+(:\d{1,5})?$/
 
 export function buildCsp(relays, { header = false } = {}) {
   if (!Array.isArray(relays) || relays.length < 4) throw new Error('Need at least 4 relays')
@@ -15,7 +15,9 @@ export function buildCsp(relays, { header = false } = {}) {
     "style-src 'self'",
     "img-src 'self' data:",
     // WebRTC and STUN traffic are NOT governed by connect-src; this only limits fetch/WebSocket.
-    `connect-src 'self' ${relays.join(' ')}`,
+    // Any secure websocket (V1 decision Q2): friends share relays that work (D6), so the list
+    // isn't fixed at build time. Messages are end-to-end encrypted either way.
+    "connect-src 'self' wss:",
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",

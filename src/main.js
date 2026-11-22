@@ -1,7 +1,14 @@
 import './styles.css'
 import { registerSW } from 'virtual:pwa-register'
 import { directChannel, groupChannel, groupKeys } from './channels.js'
-import { CANONICAL_ORIGIN, isRealApp, LATEST_APK_CODE, MAX_MEMBERS } from './config.js'
+import {
+  CANONICAL_ORIGIN,
+  isRealApp,
+  LATEST_APK_CODE,
+  MAX_EXTRA_RELAYS,
+  MAX_MEMBERS,
+  RELAYS,
+} from './config.js'
 import {
   addContact,
   getContact,
@@ -36,6 +43,8 @@ import {
   eventEnd,
   ics,
   makeEvent,
+  makeRelays,
+  recommendedRelays,
   makeIntros,
   validBody as validKindBody,
   makeAddedOption,
@@ -99,6 +108,8 @@ import {
   seedOwnSlot,
   sendCarry,
   sendEnv,
+  useExtraRelays,
+  workingRelays,
   everyoneHere,
   setGot,
   setOwnSlot,
@@ -116,6 +127,8 @@ import {
   getRetentionMs,
   getCarry,
   getFace,
+  getExtraRelays,
+  setExtraRelays,
   markDelivered,
   markRead,
   read,
@@ -342,6 +355,7 @@ async function afterName(code) {
   app.words = await fingerprint(app.me.userId)
   await loadStoredMessages()
   startPollNet() // before groups connect: their rooms hand ballots to it
+  useExtraRelays(getExtraRelays(MAX_EXTRA_RELAYS)) // before any room is joined
   await loadEnvPool()
   // This device's post-signing key (kept in the vault; a fresh one each session without it).
   app.postKey = app.vault?.postKey ?? (await newPostKey())
@@ -352,6 +366,9 @@ async function afterName(code) {
   setInterval(applyRetention, PRUNE_EVERY_MS)
   // Keep my plans alive past retention (after friends' slots have had a minute to arrive).
   setTimeout(resharePlans, 60_000)
+  // Relays: tell friends which work for me, and remember what they recommend (D6).
+  setTimeout(shareRelays, 120_000)
+  setInterval(shareRelays, 6 * 60 * 60 * 1000)
   setInterval(resharePlans, 6 * 60 * 60 * 1000)
   startUptimeLog(connectivity)
   checkForUpdate()
@@ -1505,6 +1522,28 @@ function resharePlans() {
         putSingleIn(channelId, makeRsvps(on, null, '', now)).catch(() => {})
     }
   }
+}
+
+// ---- Relays shared friend to friend (D6) -----------------------------------------------------
+
+// Share the relays this phone can reach in each 1:1 chat (one post per friend, replaced), and keep
+// the ones friends recommend for next time. Nobody's list is authoritative, not even Campfire's.
+function shareRelays() {
+  const urls = workingRelays()
+  if (urls.length) {
+    for (const c of listContacts()) {
+      const channelId = `direct:${c.userId}`
+      const mine = myLatest(channelId, 'relays')?.body.urls ?? []
+      if (JSON.stringify([...mine].sort()) === JSON.stringify([...urls].sort())) continue
+      setSingle(channelId, getName(), makeRelays(urls, Date.now()), getRetentionMs()).catch(
+        () => {},
+      )
+    }
+  }
+  const friends = listContacts().map((c) =>
+    [...seenFor(`direct:${c.userId}`).values()].filter((p) => p.userId === c.userId),
+  )
+  setExtraRelays(recommendedRelays(friends, RELAYS, MAX_EXTRA_RELAYS))
 }
 
 // ---- Search (only what this phone keeps) ----------------------------------------------------
