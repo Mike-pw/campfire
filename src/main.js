@@ -145,6 +145,7 @@ import { renderFace } from './ui/face.js'
 import { renderSearch } from './ui/search.js'
 import { renderPlan, renderPlanForm } from './ui/plans.js'
 import { renderList, renderListForm } from './ui/lists.js'
+import { renderJustMe } from './ui/justme.js'
 import { renderPoll, renderPollForm } from './ui/polls.js'
 import { newBallotKey } from './ballot.js'
 import { createPollNet } from './pollnet.js'
@@ -434,6 +435,7 @@ async function loadStoredMessages() {
   const keepFrom = Date.now() - getRetentionMs()
   await app.vault.pruneBefore(keepFrom).catch(() => {})
   const live = new Set([
+    SELF, // "Just me": kept until you remove it
     ...listContacts().map((c) => `direct:${c.userId}`),
     ...listGroups().map((g) => `group:${g.id}`),
   ])
@@ -443,10 +445,10 @@ async function loadStoredMessages() {
       app.vault.forgetChannel(channelId).catch(() => {})
       continue
     }
-    const cutoff = forgetCutoff(channelId)
+    const cutoff = channelId === SELF ? 0 : forgetCutoff(channelId)
     const seen = seenFor(channelId)
     for (const p of posts) {
-      if (p.ts < keepFrom || p.ts <= cutoff) continue
+      if ((p.ts < keepFrom && channelId !== SELF) || p.ts <= cutoff) continue
       if (p.kind === 'votes') {
         const st = gstate(channelId.slice(6))
         const v2 = p.body && typeof p.body.vt === 'number'
@@ -461,7 +463,8 @@ async function loadStoredMessages() {
 function applyRetention() {
   const keepMs = getRetentionMs()
   const keepFrom = Date.now() - keepMs
-  for (const seen of app.seen.values()) {
+  for (const [channelId, seen] of app.seen) {
+    if (channelId.startsWith('self:')) continue // "Just me" stays until you remove it
     for (const [key, p] of seen) if (p.ts < keepFrom) seen.delete(key)
   }
   app.vault?.pruneBefore(keepFrom).catch(() => {})
@@ -945,6 +948,7 @@ function goHome() {
         ),
       onOpenGroup: openGroup,
       onSearch: openSearch,
+      ...homeTabs(groups),
       onAdd: () =>
         show((r) =>
           renderInvite(r, { me: app.me, myName: getName(), onSaved: paired, onBack: goHome }),
@@ -1027,7 +1031,9 @@ function openFriend(contact) {
 // their own copies on their devices (we can't reach in there, by design).
 async function forgetAllMessages() {
   setForgetCutoff('*', Date.now())
+  const mine = app.seen.get(SELF) // "Just me" isn't messages: it stays
   app.seen.clear()
+  if (mine) app.seen.set(SELF, mine)
   for (const st of app.groups.values()) {
     st.votes.clear()
     st.voteMeta.clear()
@@ -1264,8 +1270,28 @@ function plansIn(channelId) {
   return plans([...seenFor(channelId).values()], { me: app.me.userId, members })
 }
 
+// "Just me": plans, notes and lists only for you. Stored encrypted on this phone, never sent.
+const SELF = 'self:me'
+const isSelf = (channelId) => channelId === SELF
+async function keepForMe(post, replaces = null) {
+  const seen = seenFor(SELF)
+  const entry = { userId: app.me.userId, ...post }
+  if (replaces) {
+    for (const [key, p] of seen) {
+      if (p.userId === app.me.userId && replaces(p)) {
+        seen.delete(key)
+        app.vault?.remove(SELF, p.userId, p.id).catch(() => {})
+      }
+    }
+  }
+  seen.set(`${entry.userId}:${entry.id}`, entry)
+  await app.vault?.save(SELF, [entry]).catch(() => {})
+  app.refresh()
+}
+
 // Post into a 1:1 chat or a group, whichever this is.
 function postIn(channelId, post) {
+  if (isSelf(channelId)) return keepForMe(post)
   return isGroupChannel(channelId)
     ? postToGroup(channelId.slice(6), post)
     : postToChannel(channelId, getName(), post, getRetentionMs())
@@ -1273,6 +1299,7 @@ function postIn(channelId, post) {
 
 // Replace my one-per-person post of this kind (answers, reactions) in a chat or a group.
 function putSingleIn(channelId, post) {
+  if (isSelf(channelId)) return keepForMe(post, (p) => singleId(p) === singleId(post))
   if (!isGroupChannel(channelId)) return setSingle(channelId, getName(), post, getRetentionMs())
   return writeGroupSlot(channelId.slice(6), (slot) => ({
     ...slot,
@@ -1294,6 +1321,7 @@ const planFields = (e) => ({
 
 const nameInChannel = (channelId) => (userId) => {
   if (userId === app.me.userId) return getName()
+  if (isSelf(channelId)) return getName()
   if (isGroupChannel(channelId)) return nameIn(getGroup(channelId.slice(6)))(userId)
   return getContact(userId)?.name ?? 'Someone'
 }
@@ -1331,6 +1359,7 @@ function openPlan(channelId, key, back) {
   show((root) => {
     app.refresh = renderPlan(root, {
       me: app.me.userId,
+      personal: isSelf(channelId),
       getPlan: () => plansIn(channelId).find((e) => e.key === key),
       nameOf: nameInChannel(channelId),
       onAnswer: (k, answer) =>
@@ -1597,6 +1626,71 @@ function shareRelays() {
     [...seenFor(`direct:${c.userId}`).values()].filter((p) => p.userId === c.userId),
   )
   setExtraRelays(recommendedRelays(friends, RELAYS, MAX_EXTRA_RELAYS))
+}
+
+// Home tabs: Plans / Notes & lists / Polls gather everything of that kind across "Just me",
+// every chat and every group, labelled with where it lives. The chosen tab is remembered.
+const HOME_TAB_KEY = 'campfire.hometab.v1'
+function homeTabs() {
+  const now = Date.now()
+  const tab = ['chats', 'plans', 'notes', 'polls'].includes(read(HOME_TAB_KEY))
+    ? read(HOME_TAB_KEY)
+    : 'chats'
+  const places = [
+    { channelId: SELF, where: 'Just me' },
+    ...listContacts().map((c) => ({ channelId: `direct:${c.userId}`, where: `With ${c.name}` })),
+    ...listGroups().map((g) => ({ channelId: gchan(g.id), where: `In ${g.name}`, gid: g.id })),
+  ]
+  const back = goHome
+  const plansAll = places
+    .flatMap((pl) =>
+      upcoming(plansIn(pl.channelId), now).map((e) => ({
+        e,
+        where: pl.where,
+        open: (key) => openPlan(pl.channelId, key, back),
+      })),
+    )
+    .sort((a, b) => a.e.start - b.e.start)
+  const notesAll = places
+    .flatMap((pl) =>
+      listsIn(pl.channelId).map((l) => ({
+        l,
+        where: pl.where,
+        open: (key) => openList(pl.channelId, key, back),
+      })),
+    )
+    .sort((a, b) => b.l.ts - a.l.ts)
+  const pollsAll = places
+    .filter((pl) => pl.gid)
+    .flatMap((pl) =>
+      pollsIn(pl.gid).map((p) => ({ p, where: pl.where, open: (key) => openPoll(pl.gid, key) })),
+    )
+    .sort((a, b) => Number(a.p.closed) - Number(b.p.closed) || b.p.ts - a.p.ts)
+  return {
+    tab,
+    onTab: (t) => (write(HOME_TAB_KEY, t), goHome()),
+    me: { name: getName(), userId: app.me.userId },
+    onJustMe: openJustMe,
+    plans: plansAll,
+    notes: notesAll,
+    polls: pollsAll,
+  }
+}
+
+// The "Just me" screen: my own plans, notes and lists.
+function openJustMe() {
+  show((root) => {
+    app.refresh = renderJustMe(root, {
+      name: getName(),
+      getPlans: () => upcoming(plansIn(SELF), Date.now()),
+      getLists: () => listsIn(SELF),
+      onOpenPlan: (key) => openPlan(SELF, key, openJustMe),
+      onOpenList: (key) => openList(SELF, key, openJustMe),
+      onNewPlan: () => openPlanForm(SELF, openJustMe),
+      onNewList: (asList) => openListForm(SELF, openJustMe, null, asList),
+      onBack: goHome,
+    })
+  })
 }
 
 // ---- Search (only what this phone keeps) ----------------------------------------------------

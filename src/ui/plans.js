@@ -37,11 +37,11 @@ const counts = (e) =>
     .join(', ')
 
 // A compact row for the "Plans" strip (1:1) and "Upcoming" (groups).
-export function planRow(e, onOpen) {
+export function planRow(e, onOpen, where = '') {
   return row({
     lead: el('span', { class: 'plan-icon', 'aria-hidden': 'true', text: e.cancelled ? '✕' : '📅' }),
     title: e.cancelled ? `${e.title} (cancelled)` : e.title,
-    subtitle: [when(e), e.place, counts(e)].filter(Boolean).join(' · '),
+    subtitle: [where, when(e), e.place, counts(e)].filter(Boolean).join(' · '),
     label: `Plan: ${e.title}, ${when(e)}${e.cancelled ? ', cancelled' : ''}`,
     onclick: () => onOpen(e.key),
   })
@@ -50,7 +50,7 @@ export function planRow(e, onOpen) {
 // One plan: details, answers, Map, Add to calendar; the person who made it can edit or cancel.
 export function renderPlan(
   root,
-  { me, getPlan, nameOf, onAnswer, onMap, onCalendar, onEdit, onCancel, onBack },
+  { me, personal = false, getPlan, nameOf, onAnswer, onMap, onCalendar, onEdit, onCancel, onBack },
 ) {
   const body = el('div', { class: 'plan-full' })
   const refresh = () => {
@@ -63,14 +63,14 @@ export function renderPlan(
     body.replaceChildren(
       el('p', {
         class: 'post-meta',
-        text: `Plan by ${e.author === me ? 'you' : nameOf(e.author)}`,
+        text: personal ? 'Just me' : `Plan by ${e.author === me ? 'you' : nameOf(e.author)}`,
       }),
       el('h2', { class: 'post-title big', text: e.cancelled ? `${e.title} (cancelled)` : e.title }),
       el('p', { class: 'plan-when', text: when(e) }),
       e.place ? el('p', { class: 'plan-place', text: e.place }) : '',
       e.note ? el('p', { class: 'post-body', text: e.note }) : '',
       e.link ? el('p', { class: 'post-meta', text: new URL(e.link).hostname }) : '',
-      e.cancelled
+      e.cancelled || personal
         ? ''
         : el(
             'div',

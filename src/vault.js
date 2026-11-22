@@ -108,12 +108,13 @@ function makeVault(db, key) {
   }
 
   // Cursor-delete inside one transaction (no awaits between requests).
-  const deleteWhere = (index, range) => {
+  // `keep(record)`: records to leave alone (e.g. "Just me", which retention never deletes).
+  const deleteWhere = (index, range, keep = () => false) => {
     const { tx, posts: os } = store('readwrite')
     os.index(index).openCursor(range).onsuccess = (event) => {
       const cursor = event.target.result
       if (!cursor) return
-      cursor.delete()
+      if (!keep(cursor.value)) cursor.delete()
       cursor.continue()
     }
     return finished(tx)
@@ -152,8 +153,11 @@ function makeVault(db, key) {
     },
 
     // Retention: delete everything older than `cutoff` (ms timestamp).
+    // "Just me" (channel self:…) is personal and stays until you remove it.
     pruneBefore(cutoff) {
-      return deleteWhere('ts', IDBKeyRange.upperBound(cutoff, true))
+      return deleteWhere('ts', IDBKeyRange.upperBound(cutoff, true), (r) =>
+        String(r.channelId).startsWith('self:'),
+      )
     },
 
     // One post (unsend): its record key is channel + author + post id.
@@ -167,9 +171,15 @@ function makeVault(db, key) {
       return deleteWhere('channelId', IDBKeyRange.only(channelId))
     },
 
+    // "Forget all messages": everything except "Just me" (personal plans and notes, not messages).
     async forgetAll() {
       const { tx, posts: os } = store('readwrite')
-      os.clear()
+      os.openCursor().onsuccess = (event) => {
+        const cursor = event.target.result
+        if (!cursor) return
+        if (!String(cursor.value.channelId).startsWith('self:')) cursor.delete()
+        cursor.continue()
+      }
       await finished(tx)
     },
   }

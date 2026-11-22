@@ -1,7 +1,19 @@
 import { appBar, avatar, el, fab, iconButton, page, row, sheet, shortTime } from './dom.js'
+import { listRow } from './lists.js'
+import { planRow } from './plans.js'
+import { pollRow } from './polls.js'
 
-// Home: one list of conversations (friends and groups), most recent first, like any chat app.
-// Unread = bold + accent dot. No notifications anywhere. "+" opens the ways to connect.
+// Home tabs: conversations first; then everything of one kind across all of them.
+const TABS = [
+  ['chats', 'Chats'],
+  ['plans', 'Plans'],
+  ['notes', 'Notes & lists'],
+  ['polls', 'Polls'],
+]
+
+// Home: tabs. Chats = "Just me" + conversations (friends and groups), most recent first, like any
+// chat app. Plans / Notes & lists / Polls = everything of that kind, across every conversation,
+// labelled with where it lives. Unread = bold + accent dot. No notifications anywhere.
 export function renderHome(
   root,
   {
@@ -23,6 +35,13 @@ export function renderHome(
     update = false,
     onUpdate,
     onLaterUpdate,
+    tab = 'chats',
+    onTab,
+    me = null, // { name, userId } for the "Just me" row
+    onJustMe,
+    plans = [], // [{ e, where, open }]
+    notes = [], // [{ l, where, open }]
+    polls = [], // [{ p, where, open }]
   },
 ) {
   // Embers: friends you haven't talked to in a while, folded away (never dropped).
@@ -169,49 +188,92 @@ export function renderHome(
       )
     : ''
 
+  const hasAnything = items.length || embers.length
+  const tabs = hasAnything
+    ? el(
+        'div',
+        { class: 'chips', role: 'tablist', 'aria-label': 'Show' },
+        ...TABS.map(([key, label]) =>
+          el('button', {
+            class: key === tab ? 'chip on' : 'chip',
+            type: 'button',
+            role: 'tab',
+            'aria-selected': String(key === tab),
+            text: label,
+            onclick: () => onTab(key),
+          }),
+        ),
+      )
+    : ''
+  const justMe = me
+    ? el(
+        'ul',
+        { class: 'list' },
+        row({
+          lead: avatar(me.name, me.userId),
+          title: 'Just me',
+          subtitle: 'Your own plans, notes and lists',
+          label: 'Just me: your own plans, notes and lists',
+          onclick: onJustMe,
+        }),
+      )
+    : ''
+  const emptyTab = (text) => el('div', { class: 'empty' }, el('p', { class: 'muted', text }))
+  const byKind = {
+    plans: () =>
+      plans.length
+        ? el('ul', { class: 'list' }, ...plans.map((x) => planRow(x.e, x.open, x.where)))
+        : emptyTab('No plans coming up. Make one with + in a chat, a group or Just me.'),
+    notes: () =>
+      notes.length
+        ? el('ul', { class: 'list' }, ...notes.map((x) => listRow(x.l, x.open, x.where)))
+        : emptyTab('No notes or lists yet. Make one with + in a chat, a group or Just me.'),
+    polls: () =>
+      polls.length
+        ? el('ul', { class: 'list' }, ...polls.map((x) => pollRow(x.p, x.open, x.where)))
+        : emptyTab('No polls yet. Groups can decide things together with a secret-ballot poll.'),
+  }
+  const chats = [
+    justMe,
+    ...introCards,
+    ...inviteCards,
+    hasAnything ? el('ul', { class: 'list' }, ...items.map((i) => i.node)) : empty,
+    embers.length
+      ? el(
+          'details',
+          { class: 'embers' },
+          el('summary', { class: 'section-label', text: `Embers (${embers.length})` }),
+          el('p', {
+            class: 'section-note',
+            text: "Friends you haven't talked to in a while. Say hi any time: they're still here.",
+          }),
+          el(
+            'ul',
+            { class: 'list' },
+            ...embers.map((c) =>
+              row({
+                lead: avatar(c.name, c.userId),
+                title: c.name,
+                subtitle: c.preview || 'Say hi',
+                label: `${c.name}, ember`,
+                onclick: () => onOpen(c),
+              }),
+            ),
+          ),
+        )
+      : '',
+  ]
+
   root.replaceChildren(
     appBar({
       title: 'Campfire',
       lead: el('img', { class: 'brand', src: '/logo.svg', alt: '', width: '28', height: '28' }),
       actions: [
-        ...(items.length || embers.length
-          ? [iconButton('search', 'Search your messages', onSearch)]
-          : []),
+        ...(hasAnything ? [iconButton('search', 'Search your messages', onSearch)] : []),
         iconButton('settings', 'Settings', onSettings),
       ],
     }),
-    page(
-      updateCard,
-      ...introCards,
-      ...inviteCards,
-      items.length || embers.length
-        ? el('ul', { class: 'list' }, ...items.map((i) => i.node))
-        : empty,
-      embers.length
-        ? el(
-            'details',
-            { class: 'embers' },
-            el('summary', { class: 'section-label', text: `Embers (${embers.length})` }),
-            el('p', {
-              class: 'section-note',
-              text: "Friends you haven't talked to in a while. Say hi any time: they're still here.",
-            }),
-            el(
-              'ul',
-              { class: 'list' },
-              ...embers.map((c) =>
-                row({
-                  lead: avatar(c.name, c.userId),
-                  title: c.name,
-                  subtitle: c.preview || 'Say hi',
-                  label: `${c.name}, ember`,
-                  onclick: () => onOpen(c),
-                }),
-              ),
-            ),
-          )
-        : '',
-    ),
-    items.length || embers.length ? fab('Add a friend, scan a code or start a group', connect) : '',
+    page(updateCard, tabs, ...(tab === 'chats' || !hasAnything ? chats : [byKind[tab]()])),
+    hasAnything ? fab('Add a friend, scan a code or start a group', connect) : '',
   )
 }

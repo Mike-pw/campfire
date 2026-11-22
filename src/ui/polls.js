@@ -29,11 +29,13 @@ const closesIn = (ms, now = Date.now()) => {
       : `closes in ${Math.round(h / 24)} days`
 }
 
-export function pollRow(p, onOpen) {
+export function pollRow(p, onOpen, where = '') {
   return row({
     lead: el('span', { class: 'plan-icon', 'aria-hidden': 'true', text: p.when ? '🗓️' : '🗳️' }),
     title: p.q,
-    subtitle: p.closed ? 'Closed · see results' : `Secret ballot · ${closesIn(p.closes)}`,
+    subtitle: [where, p.closed ? 'Closed · see results' : `Secret ballot · ${closesIn(p.closes)}`]
+      .filter(Boolean)
+      .join(' · '),
     label: `Poll: ${p.q}${p.closed ? ', closed' : ''}`,
     onclick: () => onOpen(p.key),
   })
