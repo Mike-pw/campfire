@@ -36,10 +36,21 @@ describe('post signatures', () => {
     expect(await verify(other.pub, postBytes(G, A, topic), sig)).toBe(false)
   })
 
-  it('body field order does not matter; unknown kinds cannot be signed', () => {
+  it('body field order does not matter; any other kind signs its canonical body (rule C2)', async () => {
     const reordered = { ...topic, body: { text: '9am', title: 'Hike' } }
     expect(postBytes(G, A, reordered)).toEqual(postBytes(G, A, topic))
-    expect(() => postBytes(G, A, { ...topic, kind: 'poll' })).toThrow()
+    const poll = {
+      ...topic,
+      kind: 'poll',
+      body: { q: 'When?', opts: ['Fri', 'Sat'], multi: false },
+    }
+    const shuffled = { ...poll, body: { multi: false, opts: ['Fri', 'Sat'], q: 'When?' } }
+    expect(postBytes(G, A, shuffled)).toEqual(postBytes(G, A, poll))
+    const k = await newPostKey()
+    const sig = await sign(k.privateKey, postBytes(G, A, poll))
+    expect(await verify(k.pub, postBytes(G, A, shuffled), sig)).toBe(true)
+    const altered = { ...poll, body: { ...poll.body, opts: ['Fri', 'Sun'] } }
+    expect(await verify(k.pub, postBytes(G, A, altered), sig)).toBe(false)
   })
 
   it('votes signature covers every vote and the time, in any key order', async () => {

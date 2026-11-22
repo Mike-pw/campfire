@@ -30,7 +30,7 @@ export const RELAYS = [
 export const LATEST_APK_CODE = 4
 
 export const MAX_TEXT = 500
-export const MAX_UNKNOWN_BODY = 2048 // bytes of JSON, per post of an unknown kind
+export const MAX_UNKNOWN_BODY = 8192 // bytes of JSON, per post of an unknown kind
 export const MAX_SLOT_BYTES = 65536 // one person's whole feed slot (Trystero's maximum)
 export const MAX_POSTS = 50
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -47,7 +47,8 @@ export const SEND_INTERVAL_MS = 1000 // max 1 post / second
 export const PAIR_TTL_MS = 10 * 60 * 1000
 
 // Groups (spec v3 D4): formed in person ("campfire ceremony"), forum-style topics.
-export const MAX_MEMBERS = 20
+// 150 = Dunbar's number (V1 decision D3). Part of the V1 contract: other phones check it.
+export const MAX_MEMBERS = 150
 // Group types (2026-11-21): 'open' = Group (default), 'close' = Close circle (everyone has met
 // everyone), 'sealed' = Sealed circle (fixed members once sealed; anyone leaving ends it).
 export const GROUP_TYPES = ['open', 'close', 'sealed']

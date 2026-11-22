@@ -34,7 +34,6 @@ import {
   fitGroupSlot,
   makeComment,
   makeTopic,
-  SIGNED_KINDS,
   circleState,
   closeCircleMembers,
   notYetMet,
@@ -825,7 +824,7 @@ function writeGroupSlot(gid, change = (slot) => slot) {
     )
     next.posts = await Promise.all(
       next.posts.map(async (p) =>
-        p.sig || !SIGNED_KINDS.includes(p.kind)
+        p.sig // every group post is signed (rule C2: new kinds use the generic form)
           ? p
           : { ...p, sig: await sign(app.postKey.privateKey, postBytes(gid, me, p)) },
       ),
@@ -847,7 +846,7 @@ function writeGroupSlot(gid, change = (slot) => slot) {
 function seedGroupSlot(gid) {
   const channelId = gchan(gid)
   const mine = [...seenFor(channelId).values()]
-    .filter((p) => p.userId === app.me.userId && SIGNED_KINDS.includes(p.kind))
+    .filter((p) => p.userId === app.me.userId)
     .map(({ id, kind, ts, body, sig }) =>
       sig ? { id, kind, ts, body, sig } : { id, kind, ts, body },
     )

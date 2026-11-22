@@ -17,7 +17,20 @@ export async function newPostKey() {
   return { privateKey: pair.privateKey, pub }
 }
 
-// Exactly what gets signed. Only known kinds have a canonical form; others are never carried.
+// Canonical JSON: object keys sorted at every level, so the same value always gives the same
+// bytes. Used to sign kinds added after the original six (V1 compatibility rule C2).
+export function canonical(value) {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`
+  if (value !== null && typeof value === 'object') {
+    const keys = Object.keys(value).sort()
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonical(value[k])}`).join(',')}}`
+  }
+  return JSON.stringify(value)
+}
+
+// Exactly what gets signed. The original six kinds keep their own field lists (frozen); every
+// other kind, including ones this version doesn't know, signs its whole body in canonical JSON,
+// so any V1 phone can verify (and carry) posts of kinds invented later.
 export function postBytes(groupId, userId, post) {
   const { id, kind, ts, body } = post
   let fields
@@ -28,7 +41,7 @@ export function postBytes(groupId, userId, post) {
   else if (kind === 'vaultdef')
     fields = [body.vault, JSON.stringify([...body.holders].sort()), body.iv, body.ct]
   else if (kind === 'vaultnote') fields = [body.vault, body.iv, body.ct]
-  else throw new Error('Unsignable kind')
+  else fields = [canonical(body)]
   return encoder.encode(
     JSON.stringify(['campfire/post/v1', groupId, userId, id, kind, ts, ...fields]),
   )

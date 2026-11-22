@@ -109,8 +109,8 @@ export const welcomeFor = (group) => ({
 // ---- Vouching (2026-11-21): bring a friend you've met in person into a group --------------
 // The invite travels as a post of kind 'invite' in your 1:1 conversation with that friend
 // (the private room you created face to face). It carries the same thing the ceremony hands
-// over. Kept under the 2 KB limit for posts of other kinds: names are dropped if needed.
-const MAX_INVITE_BYTES = 2000
+// over. Kept under the 8 KB limit for posts of other kinds: names are dropped if needed.
+const MAX_INVITE_BYTES = 8000 // under MAX_UNKNOWN_BODY (8 KB); 150 members ≈ 4 KB
 const bytes = (v) => new TextEncoder().encode(JSON.stringify(v)).length
 
 export function inviteFor(group, inviteeUserId) {
