@@ -16,9 +16,12 @@ function dayLabel(ts, now = Date.now()) {
 }
 
 // 1:1 chat. `getTimeline()` returns the merged posts; `refresh` is called by main.js whenever
-// something changes (new post, presence). User text only ever goes through textContent.
-export function renderChat(root, { me, friend, getTimeline, isOnline, onSend, onInfo, onBack }) {
-  const status = el('p', {})
+// something changes (new post, a friend's 'got'). User text only ever goes through textContent.
+// No online status, no read receipts, no typing: only whether your message reached their phone.
+export function renderChat(
+  root,
+  { me, friend, getTimeline, getDelivered, onSend, onInfo, onBack },
+) {
   const list = el('ol', { class: 'bubbles', 'aria-live': 'polite' })
   const empty = el('p', {
     class: 'chat-empty',
@@ -34,15 +37,22 @@ export function renderChat(root, { me, friend, getTimeline, isOnline, onSend, on
 
   let lastSent = 0
   let shown = -1
+  let shownStatus = ''
 
   const atBottom = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 60
 
   const refresh = () => {
-    const here = isOnline()
-    status.textContent = here ? 'here now' : 'away · your messages wait until you’re both here'
-    status.className = here ? 'appbar-sub here' : 'appbar-sub'
     const posts = getTimeline()
-    if (posts.length === shown) return
+    // "Sending…" / "Delivered" under your newest message, if it's the last thing said.
+    const last = posts.at(-1)
+    const state =
+      last && last.userId === me.userId
+        ? last.ts <= getDelivered()
+          ? 'Delivered'
+          : 'Sending…'
+        : ''
+    if (posts.length === shown && state === shownStatus) return
+    shownStatus = state
     const stick = shown === -1 || atBottom() // auto-scroll only if already at the bottom
     shown = posts.length
     const items = []
@@ -64,6 +74,7 @@ export function renderChat(root, { me, friend, getTimeline, isOnline, onSend, on
       )
       prev = p
     }
+    if (state) items.push(el('li', { class: 'delivery', text: state }))
     list.replaceChildren(...items)
     empty.hidden = posts.length > 0
     if (stick) scroller.scrollTop = scroller.scrollHeight
@@ -109,7 +120,6 @@ export function renderChat(root, { me, friend, getTimeline, isOnline, onSend, on
       { class: 'chat-screen' },
       appBar({
         title: friend.name,
-        subtitle: status,
         onBack,
         lead: avatar(friend.name, friend.userId ?? friend.name),
         actions: [iconButton('info', `About ${friend.name}: verify, rename, remove`, onInfo)],

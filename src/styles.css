@@ -723,6 +723,14 @@ textarea:focus {
 }
 
 /* Time sits at the end of the last line, like most messengers. */
+/* "Sending…" / "Delivered" under your newest message: quiet, never "Read". */
+.delivery {
+  align-self: flex-end;
+  padding: 0 0.25rem;
+  margin-top: -0.25rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
 .bubble-time {
   float: right;
   margin: 0.35rem 0 -0.2rem 0.6rem;

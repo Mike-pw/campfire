@@ -25,19 +25,19 @@ export function renderHome(
     ...contacts.map((c) => ({
       ts: c.ts ?? 0,
       node: row({
-        lead: avatar(c.name, c.userId, { online: c.online }),
+        lead: avatar(c.name, c.userId),
         title: c.name,
-        subtitle: c.preview || (c.online ? 'Here now' : 'Say hi'),
+        subtitle: c.preview || 'Say hi',
         meta: c.ts ? shortTime(c.ts) : '',
         unread: c.unread,
-        label: `${c.name}${c.online ? ', here' : ''}${c.unread ? ', unread' : ''}`,
+        label: `${c.name}${c.unread ? ', unread' : ''}`,
         onclick: () => onOpen(c),
       }),
     })),
     ...groups.map((g) => ({
       ts: g.ts ?? 0,
       node: row({
-        lead: avatar(g.name, g.id, { online: g.here > 0, square: true }),
+        lead: avatar(g.name, g.id, { square: true }),
         title: g.name,
         subtitle: g.preview || `${g.members} members`,
         meta: g.ts ? shortTime(g.ts) : '',

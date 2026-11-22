@@ -3,7 +3,7 @@
 import { getRelaySockets, joinRoom, scale } from 'trystero'
 import { APP_ID, MAX_MEMBERS, MAX_SLOT_BYTES, RELAYS, TURN_CONFIG } from './config.js'
 import { randomBase64url } from './crypto.js'
-import { prune, validate } from './feed.js'
+import { prune, validate, withGot } from './feed.js'
 import { validateGroupSlot } from './forum.js'
 import { read } from './store.js'
 
@@ -197,6 +197,17 @@ export async function seedOwnSlot(channelId, name, posts, keepMs) {
     posts: prune([...(prev?.posts ?? []), ...kept], Date.now(), keepMs).filter(
       (p, i, all) => all.findIndex((q) => q.id === p.id) === i,
     ),
+  }))
+}
+
+// 1:1: say "I have your posts up to ts" (replaces our previous 'got'; see feed.js).
+export async function setGot(channelId, name, got, keepMs) {
+  const entry = rooms.get(channelId)
+  if (!entry) return
+  await entry.feed.set((prev) => ({
+    v: 1,
+    name,
+    posts: prune(withGot(prev?.posts ?? [], got), Date.now(), keepMs),
   }))
 }
 
