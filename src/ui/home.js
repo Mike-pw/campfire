@@ -25,19 +25,23 @@ export function renderHome(
     onLaterUpdate,
   },
 ) {
+  // Embers: friends you haven't talked to in a while, folded away (never dropped).
+  const embers = contacts.filter((c) => c.ember)
   const items = [
-    ...contacts.map((c) => ({
-      ts: c.ts ?? 0,
-      node: row({
-        lead: avatar(c.name, c.userId),
-        title: c.name,
-        subtitle: c.preview || 'Say hi',
-        meta: c.ts ? shortTime(c.ts) : '',
-        unread: c.unread,
-        label: `${c.name}${c.unread ? ', unread' : ''}`,
-        onclick: () => onOpen(c),
-      }),
-    })),
+    ...contacts
+      .filter((c) => !c.ember)
+      .map((c) => ({
+        ts: c.ts ?? 0,
+        node: row({
+          lead: avatar(c.name, c.userId),
+          title: c.name,
+          subtitle: c.preview || 'Say hi',
+          meta: c.ts ? shortTime(c.ts) : '',
+          unread: c.unread,
+          label: `${c.name}${c.unread ? ', unread' : ''}`,
+          onclick: () => onOpen(c),
+        }),
+      })),
     ...groups.map((g) => ({
       ts: g.ts ?? 0,
       node: row({
@@ -170,7 +174,9 @@ export function renderHome(
       title: 'Campfire',
       lead: el('img', { class: 'brand', src: '/logo.svg', alt: '', width: '28', height: '28' }),
       actions: [
-        ...(items.length ? [iconButton('search', 'Search your messages', onSearch)] : []),
+        ...(items.length || embers.length
+          ? [iconButton('search', 'Search your messages', onSearch)]
+          : []),
         iconButton('settings', 'Settings', onSettings),
       ],
     }),
@@ -178,8 +184,34 @@ export function renderHome(
       updateCard,
       ...introCards,
       ...inviteCards,
-      items.length ? el('ul', { class: 'list' }, ...items.map((i) => i.node)) : empty,
+      items.length || embers.length
+        ? el('ul', { class: 'list' }, ...items.map((i) => i.node))
+        : empty,
+      embers.length
+        ? el(
+            'details',
+            { class: 'embers' },
+            el('summary', { class: 'section-label', text: `Embers (${embers.length})` }),
+            el('p', {
+              class: 'section-note',
+              text: "Friends you haven't talked to in a while. Say hi any time: they're still here.",
+            }),
+            el(
+              'ul',
+              { class: 'list' },
+              ...embers.map((c) =>
+                row({
+                  lead: avatar(c.name, c.userId),
+                  title: c.name,
+                  subtitle: c.preview || 'Say hi',
+                  label: `${c.name}, ember`,
+                  onclick: () => onOpen(c),
+                }),
+              ),
+            ),
+          )
+        : '',
     ),
-    items.length ? fab('Add a friend, scan a code or start a group', connect) : '',
+    items.length || embers.length ? fab('Add a friend, scan a code or start a group', connect) : '',
   )
 }

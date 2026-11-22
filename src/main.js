@@ -127,6 +127,8 @@ import {
   getRetentionMs,
   getCarry,
   getFace,
+  getActivity,
+  touchActivity,
   getExtraRelays,
   setExtraRelays,
   markDelivered,
@@ -354,6 +356,7 @@ async function afterName(code) {
   }
   app.words = await fingerprint(app.me.userId)
   await loadStoredMessages()
+  app.startedAt = Date.now()
   startPollNet() // before groups connect: their rooms hand ballots to it
   useExtraRelays(getExtraRelays(MAX_EXTRA_RELAYS)) // before any room is joined
   await loadEnvPool()
@@ -366,6 +369,7 @@ async function afterName(code) {
   setInterval(applyRetention, PRUNE_EVERY_MS)
   // Keep my plans alive past retention (after friends' slots have had a minute to arrive).
   setTimeout(resharePlans, 60_000)
+  setInterval(checkInWithEmbers, EMBER_CHECK_EVERY_MS)
   // Relays: tell friends which work for me, and remember what they recommend (D6).
   setTimeout(shareRelays, 120_000)
   setInterval(shareRelays, 6 * 60 * 60 * 1000)
@@ -483,6 +487,8 @@ const channelHandlers = (channelId) => ({
     if (theirs && markDelivered(channelId, gotUpTo(slot))) app.refresh()
     const fresh = absorb(seenFor(channelId), userId, withoutGot(slot), forgetCutoff(channelId))
     if (!fresh.length) return
+    const talk = fresh.filter((p) => ['text', 'reply', 'event'].includes(p.kind))
+    if (talk.length) touchActivity(channelId.slice(7), Math.max(...talk.map((p) => p.ts)))
     if (theirs) acknowledge(channelId)
     app.vault?.save(channelId, fresh).catch(() => {})
     if (fresh.some((p) => p.kind === 'unsend')) purgeUnsent(channelId)
@@ -650,6 +656,7 @@ function takeCarriedPost(channelId, friendId, post) {
   const slot = cleanSlot({ v: 1, name: 'x', posts: [post] }, Date.now())
   const fresh = absorb(seenFor(channelId), friendId, slot, forgetCutoff(channelId))
   if (!fresh.length) return
+  touchActivity(friendId, Math.max(...fresh.map((p) => p.ts)))
   acknowledge(channelId)
   app.vault?.save(channelId, fresh).catch(() => {})
   if (fresh.some((p) => p.kind === 'unsend')) purgeUnsent(channelId)
@@ -802,6 +809,44 @@ function openConversation(channelId) {
   if (channelId.startsWith('group:')) return openGroup(channelId.slice(6))
 }
 
+// ---- Embers: friends you haven't talked to in a while ----------------------------------------
+// Nobody is ever dropped. Quiet friends (~3 months) fold into "Embers" on home, and instead of a
+// connection all day the app checks in with them every 6 h for 5 min (envelopes carried by
+// friends cover the gaps). Opening their chat relights them; a message either way brings them back.
+const EMBER_AFTER_MS = 90 * 24 * 60 * 60 * 1000
+const EMBER_CHECK_EVERY_MS = 6 * 60 * 60 * 1000
+const EMBER_STAY_MS = 5 * 60 * 1000
+
+function lastTalked(contact) {
+  return getActivity()[contact.userId] ?? Math.max(contact.addedAt, app.startedAt ?? Date.now())
+}
+const isEmber = (contact) => Date.now() - lastTalked(contact) > EMBER_AFTER_MS
+
+// Join a quiet friend's room (for `stayMs`, or for good with Infinity).
+function relight(channel, stayMs = Infinity) {
+  clearTimeout(channel.emberTimer)
+  if (!channel.joined) {
+    joinChannel(channel, channel.handlers)
+    channel.joined = true
+    channel.reseed()
+  }
+  if (stayMs !== Infinity) {
+    channel.emberTimer = setTimeout(() => {
+      const contact = getContact(channel.id.slice(7))
+      if (!contact || !isEmber(contact) || app.openChannel === channel.id) return
+      leaveChannel(channel.id).catch(() => {})
+      channel.joined = false
+    }, stayMs)
+  }
+}
+
+function checkInWithEmbers() {
+  for (const channel of app.channels.values()) {
+    const contact = channel.type === 'direct' ? getContact(channel.id.slice(7)) : null
+    if (contact && isEmber(contact)) relight(channel, EMBER_STAY_MS)
+  }
+}
+
 async function connect(contact) {
   app.wordsById.set(contact.userId, await fingerprint(contact.userId))
   const channel = await directChannel(app.me.userId, contact)
@@ -815,8 +860,8 @@ async function connect(contact) {
       .then(() => shareFace(channel.id))
   }
   app.channels.set(channel.id, channel)
-  joinChannel(channel, channel.handlers)
-  channel.reseed()
+  if (isEmber(contact)) return relight(channel, EMBER_STAY_MS) // a short check-in, not all day
+  relight(channel)
 }
 
 // Is anyone else in this room right now? (1:1: the friend; group: any member.)
@@ -830,7 +875,7 @@ function rejoinIfQuiet() {
   setTimeout(async () => {
     await ensureTurn() // refresh credentials if they're getting old
     for (const channel of app.channels.values()) {
-      if (anyoneHere(channel.id)) continue
+      if (channel.joined === false || anyoneHere(channel.id)) continue // embers between check-ins
       leaveChannel(channel.id).then(() => {
         joinChannel(channel, channel.handlers)
         channel.reseed() // a fresh room starts with our slot empty
@@ -857,8 +902,10 @@ function goHome() {
   show((root) => {
     app.refresh = goHome
     const marks = getReadMarks()
+    app.openChannel = null
     const contacts = listContacts().map((c) => ({
       ...c,
+      ember: isEmber(c),
       ...preview(`direct:${c.userId}`, marks),
     }))
     const groups = listGroups().map((g) => ({
@@ -1003,6 +1050,9 @@ async function forget(contact) {
 
 function openChat(contact) {
   const channelId = `direct:${contact.userId}`
+  app.openChannel = channelId
+  const channel = app.channels.get(channelId)
+  if (channel && !channel.joined) relight(channel, EMBER_STAY_MS) // relight a quiet friend
   clearNotifications(channelId)
   show((root) => {
     app.refresh = renderChat(root, {
