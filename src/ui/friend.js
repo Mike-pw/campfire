@@ -1,9 +1,42 @@
 import { MAX_NAME } from '../config.js'
 import { normalizeName } from '../store.js'
-import { appBar, avatar, el, page } from './dom.js'
+import { appBar, avatar, el, page, sheet } from './dom.js'
 
 // The ⓘ screen for one friend: verify words, rename, remove (which also blocks).
-export function renderFriend(root, { friend, myWords, theirWords, onRename, onRemove, onBack }) {
+export function renderFriend(
+  root,
+  {
+    friend,
+    myWords,
+    theirWords,
+    introducedBy,
+    introduceTo = [],
+    onIntroduce,
+    onRename,
+    onRemove,
+    onBack,
+  },
+) {
+  // "Sam, meet Alex": one level, between friends you met in person.
+  const introNote = el('p', { class: 'section-note', role: 'status' })
+  const introduce = introduceTo.length
+    ? el('button', {
+        class: 'btn btn-quiet',
+        type: 'button',
+        text: `Introduce ${friend.name} to a friend`,
+        onclick: () =>
+          sheet(
+            introduceTo.map((c) => ({
+              text: c.name,
+              hint: `${friend.name} and ${c.name} each get an introduction`,
+              onclick: () =>
+                onIntroduce(c)
+                  .then(() => (introNote.textContent = `Introduced ${friend.name} and ${c.name}.`))
+                  .catch(() => (introNote.textContent = "Couldn't send that just now.")),
+            })),
+          ),
+      })
+    : ''
   const input = el('input', {
     id: 'rename',
     type: 'text',
@@ -46,7 +79,12 @@ export function renderFriend(root, { friend, myWords, theirWords, onRename, onRe
         { class: 'hero' },
         avatar(friend.name, friend.userId),
         el('p', { class: 'hero-title', text: friend.name }),
+        el('p', {
+          class: 'muted small',
+          text: introducedBy ? `Introduced by ${introducedBy}` : 'Met in person',
+        }),
       ),
+      introduce ? el('div', { class: 'stack' }, introduce, introNote) : '',
       el('p', { class: 'section-label', text: 'Verify' }),
       el(
         'div',

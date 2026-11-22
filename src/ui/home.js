@@ -8,6 +8,9 @@ export function renderHome(
     contacts,
     groups,
     invites = [],
+    intros = [],
+    onMeet,
+    onDismissIntro,
     onAdd,
     onScan,
     onSettings,
@@ -74,6 +77,41 @@ export function renderHome(
     el('button', { class: 'link', type: 'button', text: 'Scan a code', onclick: onScan }),
   )
 
+  // Introductions from friends you met in person: "Sam wants you to meet Alex".
+  const introCards = intros.map((i) =>
+    el(
+      'div',
+      { class: 'card invite' },
+      el(
+        'p',
+        {},
+        el('strong', { text: i.fromName }),
+        ' wants you to meet ',
+        el('strong', { text: i.name }),
+      ),
+      el('p', {
+        class: 'muted small',
+        text: `They'll show as "introduced by ${i.fromName}", not met in person. Compare words when you do meet.`,
+      }),
+      el(
+        'div',
+        { class: 'invite-actions' },
+        el('button', {
+          class: 'btn btn-small',
+          type: 'button',
+          text: 'Meet',
+          onclick: () => onMeet(i.iid),
+        }),
+        el('button', {
+          class: 'link',
+          type: 'button',
+          text: 'Not now',
+          onclick: () => onDismissIntro(i.iid),
+        }),
+      ),
+    ),
+  )
+
   // Invites from friends you met in person: "Sam invited you to Hikers".
   const inviteCards = invites.map((inv) =>
     el(
@@ -138,6 +176,7 @@ export function renderHome(
     }),
     page(
       updateCard,
+      ...introCards,
       ...inviteCards,
       items.length ? el('ul', { class: 'list' }, ...items.map((i) => i.node)) : empty,
     ),

@@ -3,8 +3,10 @@ import { registerSW } from 'virtual:pwa-register'
 import { directChannel, groupChannel, groupKeys } from './channels.js'
 import { CANONICAL_ORIGIN, isRealApp, LATEST_APK_CODE, MAX_MEMBERS } from './config.js'
 import {
+  addContact,
   getContact,
   isBlocked,
+  metInPerson,
   listBlocked,
   listContacts,
   removeContact,
@@ -34,6 +36,8 @@ import {
   eventEnd,
   ics,
   makeEvent,
+  makeIntros,
+  validBody as validKindBody,
   makeAddedOption,
   makeBallotKeyPost,
   makePoll,
@@ -180,6 +184,8 @@ const app = {
   groups: new Map(),
   // group id -> { from, fromName, group } : vouch invites from friends, not yet joined
   invites: new Map(),
+  // iid -> { from, fromName, who, name, secret } : introductions from friends, not yet accepted
+  intros: new Map(),
   update: false, // a newer Android app is out (until "Later", for this session)
   cleanup: () => {}, // stops timers of the current screen
   refresh: () => {}, // redraws the current screen after a post or presence change
@@ -337,6 +343,7 @@ async function afterName(code) {
   app.postKey = app.vault?.postKey ?? (await newPostKey())
   await Promise.all([...listContacts().map(connect), ...listGroups().map(connectGroup)])
   await scanInvites()
+  scanIntros()
   sweepEnded()
   setInterval(applyRetention, PRUNE_EVERY_MS)
   // Keep my plans alive past retention (after friends' slots have had a minute to arrive).
@@ -454,6 +461,7 @@ const channelHandlers = (channelId) => ({
     app.vault?.save(channelId, fresh).catch(() => {})
     if (fresh.some((p) => p.kind === 'unsend')) purgeUnsent(channelId)
     if (fresh.some((p) => p.kind === 'invite')) scanInvites().then(() => app.refresh())
+    if (fresh.some((p) => p.kind === 'intro')) (scanIntros(), app.refresh())
     app.refresh()
   },
 })
@@ -547,6 +555,60 @@ const dismissInvite = (gid) => {
 }
 
 // Invites only count from contacts (people you paired with in person), in your 1:1 room.
+// ---- Introductions (one level, CAMPFIRE_V1.md 5.4 `intro`) ----------------------------------
+
+const INTROS_DISMISSED = 'campfire.intros.dismissed.v1'
+const dismissedIntros = () => {
+  try {
+    const list = JSON.parse(read(INTROS_DISMISSED) ?? '[]')
+    return new Set(Array.isArray(list) ? list : [])
+  } catch {
+    return new Set()
+  }
+}
+const dismissIntro = (iid) => {
+  write(INTROS_DISMISSED, JSON.stringify([...dismissedIntros(), iid].slice(-100)))
+  app.intros.delete(iid)
+}
+
+// Only friends I met in person can introduce me to someone (one level: an introduced friend's
+// introductions are ignored), and only to people I don't already know or have blocked.
+function scanIntros() {
+  const skip = dismissedIntros()
+  app.intros.clear()
+  for (const c of listContacts()) {
+    if (!metInPerson(c)) continue
+    for (const p of seenFor(`direct:${c.userId}`).values()) {
+      if (p.kind !== 'intro' || p.userId !== c.userId || !validKindBody('intro', p.body)) continue
+      const { iid, who, name, secret } = p.body
+      if (skip.has(iid) || who === app.me.userId || getContact(who) || isBlocked(who)) continue
+      app.intros.set(iid, { from: c.userId, fromName: c.name, who, name, secret })
+    }
+  }
+}
+
+// "Sam, meet Alex": both must be friends I met in person.
+async function introduce(a, b) {
+  if (!metInPerson(a) || !metInPerson(b) || a.userId === b.userId) throw new Error('Not allowed')
+  const { toA, toB } = makeIntros(a, b, Date.now())
+  await postToChannel(`direct:${a.userId}`, getName(), toA, getRetentionMs())
+  await postToChannel(`direct:${b.userId}`, getName(), toB, getRetentionMs())
+}
+
+async function acceptIntro(iid) {
+  const intro = app.intros.get(iid)
+  if (!intro) return goHome()
+  const contact = addContact({
+    userId: intro.who,
+    name: intro.name,
+    pairSecret: intro.secret,
+    via: intro.from,
+  })
+  dismissIntro(iid)
+  await connect(contact)
+  openChat(contact)
+}
+
 async function scanInvites() {
   const skip = dismissed()
   for (const contact of listContacts()) {
@@ -696,6 +758,13 @@ function goHome() {
       update: app.update,
       onUpdate: openUpdate,
       onLaterUpdate: () => ((app.update = false), goHome()),
+      intros: [...app.intros.entries()].map(([iid, i]) => ({
+        iid,
+        fromName: i.fromName,
+        name: i.name,
+      })),
+      onMeet: (iid) => acceptIntro(iid).catch(() => goHome()),
+      onDismissIntro: (iid) => (dismissIntro(iid), goHome()),
       onJoinInvite: (id) => joinInvite(id).catch(() => goHome()),
       onDismissInvite: (id) => (dismissInvite(id), goHome()),
       onStartGroup: () =>
@@ -769,6 +838,12 @@ function openFriend(contact) {
   show((root) =>
     renderFriend(root, {
       friend: contact,
+      introducedBy: contact.via ? (getContact(contact.via)?.name ?? 'a friend') : null,
+      // Only friends met in person can be introduced, to other friends met in person.
+      introduceTo: metInPerson(contact)
+        ? listContacts().filter((c) => metInPerson(c) && c.userId !== contact.userId)
+        : [],
+      onIntroduce: (other) => introduce(contact, other),
       myWords: app.words,
       theirWords: app.wordsById.get(contact.userId) ?? '',
       onRename: (name) => {

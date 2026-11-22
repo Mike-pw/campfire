@@ -26,7 +26,11 @@ const isValidContact = (c) =>
   USER_ID_RE.test(c.userId) &&
   SECRET_RE.test(c.pairSecret) &&
   normalizeName(c.name) === c.name &&
-  Number.isSafeInteger(c.addedAt)
+  Number.isSafeInteger(c.addedAt) &&
+  (c.via === undefined || USER_ID_RE.test(c.via))
+
+// Met in person (paired by scanning), as opposed to introduced by a friend (`via`).
+export const metInPerson = (c) => Boolean(c) && c.via === undefined
 
 export function listContacts() {
   return loadList(CONTACTS_KEY).filter(isValidContact)
@@ -41,11 +45,13 @@ export function isBlocked(userId) {
 }
 
 // Re-pairing with an existing contact replaces it (new secret).
-export function addContact({ userId, name, pairSecret }, now = Date.now()) {
+// `via`: the friend who introduced us (CAMPFIRE_V1.md 5.4 `intro`); absent = met in person.
+export function addContact({ userId, name, pairSecret, via }, now = Date.now()) {
   if (isBlocked(userId)) throw new Error('Blocked')
   const others = listContacts().filter((c) => c.userId !== userId)
   if (others.length >= MAX_CONTACTS) throw new Error('Too many contacts')
   const contact = { userId, name: normalizeName(name) ?? 'Friend', pairSecret, addedAt: now }
+  if (via) contact.via = via
   if (!isValidContact(contact)) throw new Error('Invalid contact')
   save(CONTACTS_KEY, [...others, contact])
   return contact

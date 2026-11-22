@@ -99,3 +99,12 @@ describe('contacts', () => {
     expect(() => addContact(friend(1))).toThrow('Storage unavailable')
   })
 })
+
+describe('introduced contacts', async () => {
+  const { metInPerson } = await import('../src/contacts.js')
+  it('only contacts without `via` were met in person', () => {
+    expect(metInPerson({ userId: 'x' })).toBe(true)
+    expect(metInPerson({ userId: 'x', via: 'y' })).toBe(false)
+    expect(metInPerson(null)).toBe(false)
+  })
+})
