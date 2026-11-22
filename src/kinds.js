@@ -10,7 +10,7 @@ import { randomBase64url } from './crypto.js'
 export const REF_RE = /^[0-9A-Za-z]{22}:[A-Za-z0-9_-]{12}$/ // "<authorUserId>:<postId>"
 export const SHOWN_KINDS = ['text', 'reply'] // kinds that appear as messages in a 1:1 chat
 // One-per-person kinds: each author keeps only their newest (by ts) in a conversation.
-export const SINGLE_KINDS = ['got', 'reacts', 'profile', 'rsvps']
+export const SINGLE_KINDS = ['got', 'reacts', 'profile', 'rsvps', 'bkey']
 export const REACTIONS = ['❤️', '😂', '👍', '😮', '😢', '🔥'] // offered in the app; any emoji is accepted
 export const MAX_REACTS = 40
 export const MAX_MENTIONS = 20
@@ -19,7 +19,10 @@ export const MAX_ITEMS = 100 // items one person adds to one list
 export const MAX_MARKS = 300
 const STATES = ['open', 'done', 'gone']
 // One-per-person-per-thing kinds: newest per author AND key (e.g. my items in each list).
-export const KEYED_SINGLES = { items: (b) => b?.list }
+export const KEYED_SINGLES = { items: (b) => b?.list, popts: (b) => b?.poll }
+export const MAX_POLL_OPTS = 10
+export const MAX_ADDED_OPTS = 20 // options members add to an open poll, all together
+const BKEY_RE = /^[A-Za-z0-9_-]{43}$/
 const MARK_KEY_RE = /^[0-9A-Za-z]{22}\.[A-Za-z0-9_-]{12}$/ // "<adderUserId>.<iid>"
 const EID_RE = /^[A-Za-z0-9_-]{12}$/
 const TZ_RE = /^[A-Za-z0-9_+\-/]{1,64}$/
@@ -132,6 +135,34 @@ const RULES = {
         STATES.includes(m[0]) &&
         Number.isSafeInteger(m[1]),
     ),
+  // Polls (secret ballots, 5.5): the question, options, and the ring of ballot keys that may vote.
+  poll: (b) =>
+    onlyKeys(b, ['pid', 'q', 'opts', 'multi', 'open', 'closes', 'ring'], ['when']) &&
+    EID_RE.test(b.pid) &&
+    textOk(b.q, 200) &&
+    Array.isArray(b.opts) &&
+    b.opts.length >= 2 &&
+    b.opts.length <= MAX_POLL_OPTS &&
+    b.opts.every((o) => textOk(o, 100)) &&
+    new Set(b.opts).size === b.opts.length &&
+    typeof b.multi === 'boolean' &&
+    typeof b.open === 'boolean' &&
+    Number.isSafeInteger(b.closes) &&
+    Array.isArray(b.ring) &&
+    b.ring.length >= 2 &&
+    b.ring.length <= 150 &&
+    b.ring.every((k) => typeof k === 'string' && BKEY_RE.test(k)) &&
+    new Set(b.ring).size === b.ring.length &&
+    (b.when === undefined || (b.when === true && b.opts.every((o) => /^\d{10,15}$/.test(o)))),
+  popts: (b) =>
+    onlyKeys(b, ['poll', 'opts']) &&
+    REF_RE.test(b.poll) &&
+    Array.isArray(b.opts) &&
+    b.opts.length <= MAX_POLL_OPTS &&
+    b.opts.every(
+      (x) => Array.isArray(x) && x.length === 2 && EID_RE.test(x[0]) && textOk(x[1], 100),
+    ),
+  bkey: (b) => onlyKeys(b, ['pub']) && typeof b.pub === 'string' && BKEY_RE.test(b.pub),
   // emoji '' = "show my initial again".
   profile: (b) =>
     onlyKeys(b, ['emoji', 'color']) &&
@@ -282,6 +313,95 @@ export function lists(posts, { members = null } = {}) {
       }
     })
     .filter((l) => !l.closed)
+    .sort((a, b) => b.ts - a.ts)
+}
+
+// A poll. `fields`: { q, opts, multi, open, closes, when? }; `ring`: the members' ballot keys now.
+export function makePoll(fields, ring, now, pid = randomBase64url(9)) {
+  const opts = (fields.opts ?? []).map((o) => String(o).trim()).filter(Boolean)
+  const body = {
+    pid,
+    q: typeof fields.q === 'string' ? fields.q.trim() : '',
+    opts: [...new Set(opts)],
+    multi: Boolean(fields.multi),
+    open: Boolean(fields.open),
+    closes: fields.closes,
+    ring: [...new Set(ring)].sort(),
+  }
+  if (fields.when) body.when = true
+  if (!body.q) throw new Error('Question needed')
+  if (body.opts.length < 2) throw new Error('Two options needed')
+  if (body.ring.length < 2) throw new Error('Not enough voters')
+  if (!validBody('poll', body)) throw new Error('Check the details')
+  return post('poll', body, now)
+}
+
+export function makeAddedOption(pollRef, mine, text, now) {
+  const clean = typeof text === 'string' ? text.trim() : ''
+  if (!clean) throw new Error('Empty option')
+  const opts = [...(mine?.opts ?? []), [randomBase64url(9), clean]]
+  if (opts.length > MAX_POLL_OPTS) throw new Error('Too many options')
+  return post('popts', { poll: pollRef, opts }, now)
+}
+
+export const makeBallotKeyPost = (pub, now) => post('bkey', { pub }, now)
+
+// Members' ballot keys: Map userId -> pub (newest per member).
+export function ballotKeys(posts, members = null) {
+  const out = new Map()
+  for (const [userId, p] of latestPerAuthor(posts, 'bkey')) {
+    if (!members || members.includes(userId)) out.set(userId, p.body.pub)
+  }
+  return out
+}
+
+// Every poll as it now stands, newest first:
+// [{ key, author, q, options: [{ key, text, by }], multi, open, closes, closed, ring, when }]
+// Option keys: the creator's are "0".."9"; added ones "<adderUserId>.<oid>".
+export function polls(posts, { members = null, now }) {
+  const ok = (id) => !members || members.includes(id)
+  const latest = new Map()
+  for (const p of posts) {
+    if (p.kind !== 'poll' || !ok(p.userId) || !validBody('poll', p.body)) continue
+    const key = `${p.userId}:${p.body.pid}`
+    if (!latest.has(key) || p.ts > latest.get(key).ts) latest.set(key, p)
+  }
+  const added = new Map() // pollRef -> [{ key, text, by, ts }]
+  const newestAdds = new Map()
+  for (const p of posts) {
+    if (p.kind !== 'popts' || !ok(p.userId) || !validBody('popts', p.body)) continue
+    const k = `${p.userId}|${p.body.poll}`
+    if (!newestAdds.has(k) || p.ts > newestAdds.get(k).ts) newestAdds.set(k, p)
+  }
+  for (const p of newestAdds.values()) {
+    const list = added.get(p.body.poll) ?? []
+    for (const [oid, text] of p.body.opts)
+      list.push({ key: `${p.userId}.${oid}`, text, by: p.userId, ts: p.ts })
+    added.set(p.body.poll, list)
+  }
+  return [...latest.entries()]
+    .map(([key, p]) => {
+      const own = p.body.opts.map((text, i) => ({ key: String(i), text, by: p.userId }))
+      const extra = p.body.open
+        ? (added.get(key) ?? [])
+            .sort((a, b) => a.ts - b.ts)
+            .slice(0, MAX_ADDED_OPTS)
+            .map((o) => ({ key: o.key, text: o.text, by: o.by }))
+        : []
+      return {
+        key,
+        author: p.userId,
+        ts: p.ts,
+        q: p.body.q,
+        options: [...own, ...extra],
+        multi: p.body.multi,
+        open: p.body.open,
+        closes: p.body.closes,
+        closed: now >= p.body.closes,
+        ring: p.body.ring,
+        when: Boolean(p.body.when),
+      }
+    })
     .sort((a, b) => b.ts - a.ts)
 }
 

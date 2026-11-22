@@ -18,6 +18,7 @@ import {
 import { REACTIONS } from '../kinds.js'
 import { planRow } from './plans.js'
 import { listRow } from './lists.js'
+import { pollRow } from './polls.js'
 
 const ago = (ts, now = Date.now()) => {
   const m = Math.round((now - ts) / 60000)
@@ -78,6 +79,9 @@ export function renderGroup(
     getLists = () => [],
     onOpenList,
     onNewList,
+    getPolls = () => [],
+    onOpenPoll,
+    onNewPoll,
     onInfo,
     onBack,
   },
@@ -90,6 +94,11 @@ export function renderGroup(
     sheet([
       { text: 'New post', hint: 'Plans, ideas, questions', onclick: onNewTopic },
       { text: "Let's meet", hint: 'A plan with a day, time and place', onclick: onNewPlan },
+      {
+        text: 'Poll',
+        hint: 'Decide together, by secret ballot (or find a time)',
+        onclick: onNewPoll,
+      },
       { text: 'Shared list', hint: 'Groceries, to-dos, set lists', onclick: onNewList },
     ]),
   )
@@ -138,11 +147,18 @@ export function renderGroup(
     }
     const plans = getPlans()
     const lists = getLists()
+    const polls = getPolls().filter((p) => !p.closed || Date.now() - p.closes < 7 * 86_400_000)
     upcoming.replaceChildren(
       ...(plans.length
         ? [
             el('p', { class: 'section-label', text: 'Upcoming' }),
             el('ul', { class: 'list card' }, ...plans.map((p) => planRow(p, onOpenPlan))),
+          ]
+        : []),
+      ...(polls.length
+        ? [
+            el('p', { class: 'section-label', text: 'Polls' }),
+            el('ul', { class: 'list card' }, ...polls.map((p) => pollRow(p, onOpenPoll))),
           ]
         : []),
       ...(lists.length

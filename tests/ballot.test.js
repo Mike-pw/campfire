@@ -81,3 +81,14 @@ describe('secret ballots (LSAG over ristretto255)', () => {
     expect(verifyBallot(b, r)).toBe(true)
   }, 30_000)
 })
+
+describe('sealed delivery', async () => {
+  const { sealFor, openSealed } = await import('../src/ballot.js')
+  it('only the holder can open a sealed ballot', async () => {
+    const b = castBallot({ pollRef: POLL, ring, choice: ['fri'], secret: keys[0].secret })
+    const sealed = await sealFor(keys[1].pub, b)
+    expect(JSON.stringify(sealed)).not.toContain('fri')
+    expect(await openSealed(keys[1].secret, sealed)).toEqual(b)
+    await expect(openSealed(keys[2].secret, sealed)).rejects.toThrow()
+  })
+})

@@ -194,17 +194,19 @@ carry them. Shared conventions:
 | `rsvps` ① | 1:1, group | `{ on: { eventRef: "yes" \| "maybe" \| "no" } }` | Visible to the conversation: answering is a choice. |
 | `list` | 1:1, group | `{ lid, title, closed? }` | Creates, renames or (`closed`) removes a shared list. The creator re-shares it every 3 days while open, and everyone re-shares their items, so lists outlive retention. |
 | `items` ① per list | 1:1, group | `{ list: listRef, add: [[iid, text, addedAt]], marks: { "<adder>.<iid>": [state, ts] } }` | Items *you* added, plus your ticks. `state` = `open` / `done` / `gone`; the newest `ts` across everyone wins. Anyone in the conversation can add and tick. |
-| `poll` | 1:1, group | `{ pid, q, opts: [text], multi, open, closes, when? }` | ≤ 10 options; `multi` = several choices; `open` = members may add options; `closes` epoch ms (default 24 h; creator may close early by editing `closes`); `when: true` = "Find a time" (options are times as epoch-ms strings). |
-| `popts` ① per poll | 1:1, group | `{ poll: pollRef, opts: [[oid, text]] }` | Options added by members when `open`. |
+| `poll` | group | `{ pid, q, opts: [text], multi, open, closes, ring: [bkey], when? }` | ≤ 10 options; `multi` = several choices; `open` = members may add options; `closes` epoch ms (creator closes early with a newer version); `when: true` = "Find a time" (options are epoch-ms times; the winner can become a plan); `ring` = the members' ballot keys when the poll was made (only they can vote). Groups only: in a 1:1 chat the other person could always tell your vote. |
+| `popts` ① per poll | group | `{ poll: pollRef, opts: [[oid, text]] }` | Options added by members when `open` (≤ 20 in all). |
+| `bkey` ① | group | `{ pub }` | My ballot key's public half (ristretto255). The secret half never leaves my phone. |
 | `intro` | 1:1 | `{ iid, who, name, words, secret }` | "Meet Alex": sent by the introducer to both people; `secret` seeds their new private room. Both must accept. Contacts made this way are marked "introduced by …" and **can't be introduced onward** (one level). |
 | `link` | 1:1 | `{ devices: [userId] }` | "These are all my devices" (one you, many devices). Friends' apps accept the listed devices into the same conversation and show them as one person. |
 | `relays` ① | 1:1 | `{ urls: [wss URL] }` | Signalling relays that work for you, shared friend to friend (D6). ≤ 10. |
 
 **Not posts** (they travel as their own actions, never in anyone's slot):
 
-- **Ballots** (5.5): `{ poll: pollRef, choice: [optionKey], n, ring, ki, c, s }`, carried
-  anonymously and published at close; one counts per key image `ki` (highest `n` wins, so you
-  can change your vote until the poll closes).
+- **Ballots** (5.5): `{ poll: pollRef, choice: [optionKey], n, ki, c, s }`. Delivered with the
+  group actions `bal:fwd` (voter → relay, sealed for the holder), `bal:hold` (relay → holder)
+  and `bal:pub` (everyone, once the poll closes). One counts per key image `ki` (highest `n`
+  wins, so you can change your vote until the poll closes).
 - **1:1 envelopes** (carried by friends): `{ tag, iv, ct, exp }`. `tag` =
   `HMAC(pairSecret, "campfire/mailbox/v1" ‖ day)` so carriers can't tell who it's for; `ct` =
   AES-GCM of the post under a key derived from the pair secret; `exp` ≤ 7 days. Carriers keep at
