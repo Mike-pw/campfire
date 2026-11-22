@@ -123,7 +123,8 @@ describe('profile and one-per-person kinds', () => {
     const p2 = by(ME, makeProfile('🌲', 5, NOW - 1000))
     expect(latestPerAuthor([p2, p1], 'profile').get(ME).body).toEqual({ emoji: '🌲', color: 5 })
     expect(validBody('profile', { emoji: '🦊', color: 12 })).toBe(false)
-    expect(validBody('profile', { emoji: '', color: 1 })).toBe(false)
+    expect(validBody('profile', { emoji: '', color: 1 })).toBe(true) // '' = my initial again
+    expect(validBody('profile', { emoji: 'a b', color: 1 })).toBe(false)
     expect(validBody('profile', { emoji: '👨‍👩‍👧‍👦', color: 0 })).toBe(true)
   })
 

@@ -361,15 +361,100 @@ main {
   --av: #6d7a30;
 }
 
-.presence {
+/* Faces: 12 frozen colours (index = the `color` a person chose). */
+.avatar[data-color='0'] {
+  --av: #c4512f;
+}
+.avatar[data-color='1'] {
+  --av: #d9733a;
+}
+.avatar[data-color='2'] {
+  --av: #b8901c;
+}
+.avatar[data-color='3'] {
+  --av: #7c8a3a;
+}
+.avatar[data-color='4'] {
+  --av: #4f8f5f;
+}
+.avatar[data-color='5'] {
+  --av: #2f8f86;
+}
+.avatar[data-color='6'] {
+  --av: #3f7fa8;
+}
+.avatar[data-color='7'] {
+  --av: #4f62b0;
+}
+.avatar[data-color='8'] {
+  --av: #8a5fa0;
+}
+.avatar[data-color='9'] {
+  --av: #b24a60;
+}
+.avatar[data-color='10'] {
+  --av: #8b5a3c;
+}
+.avatar[data-color='11'] {
+  --av: #5b6470;
+}
+.avatar.emoji {
+  font-size: 1.6rem;
+  font-weight: 400;
+}
+.avatar.small.emoji {
+  font-size: 1.1rem;
+}
+.appbar .avatar.emoji {
+  font-size: 1.3rem;
+}
+.avatar-badge {
   position: absolute;
-  right: -1px;
-  bottom: -1px;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--text);
+}
+.avatar-badge svg {
   width: 14px;
   height: 14px;
-  border-radius: 50%;
-  background: var(--here);
-  border: 2px solid var(--bg);
+  fill: currentColor;
+}
+.face-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 0.5rem;
+  margin: 0 1rem;
+}
+.face-grid button {
+  aspect-ratio: 1;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background: var(--surface);
+  font-size: 1.6rem;
+}
+.face-grid button[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+.face-colors button {
+  width: auto;
+  height: auto;
+  background: var(--av);
+}
+.face-preview {
+  display: grid;
+  place-items: center;
+  margin: 1rem 0;
+}
+.face-preview .avatar {
+  width: 88px;
+  height: 88px;
+  font-size: 3rem;
 }
 
 /* ---- Cards and settings-style sections ---- */

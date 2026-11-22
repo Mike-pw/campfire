@@ -10,6 +10,8 @@ export function renderSettings(
   root,
   {
     name,
+    face,
+    onFace,
     words,
     blocked,
     version,
@@ -86,10 +88,17 @@ export function renderSettings(
         'ul',
         { class: 'list card' },
         row({
-          lead: avatar(name, name),
+          lead: avatar(name, name, { face: face?.emoji ? face : null }),
           title: name,
           subtitle: 'Tap to change your name',
           onclick: onChangeName,
+        }),
+        row({
+          title: 'Your face',
+          subtitle: face?.emoji
+            ? 'An emoji and a colour friends see'
+            : 'Pick an emoji and a colour',
+          onclick: onFace,
         }),
       ),
       el('p', { class: 'section-label', text: 'Your words' }),

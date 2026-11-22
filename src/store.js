@@ -135,6 +135,18 @@ export function setForgetCutoff(channelId, ts) {
   write(FORGOT_KEY, JSON.stringify({ ...getForgot(), [channelId]: ts }))
 }
 
+// Your face (emoji + colour), or null for your initial. Published as a 'profile' post.
+const FACE_KEY = 'campfire.face.v1'
+export function getFace() {
+  try {
+    const f = JSON.parse(read(FACE_KEY) ?? 'null')
+    return f && typeof f.emoji === 'string' && Number.isInteger(f.color) ? f : null
+  } catch {
+    return null
+  }
+}
+export const setFace = (face) => write(FACE_KEY, JSON.stringify(face))
+
 // "Carry for friends" (spec v4 D2): pass on group posts for members who are offline. Default on.
 const CARRY_KEY = 'campfire.carry.v1'
 export const getCarry = () => read(CARRY_KEY) !== '0'

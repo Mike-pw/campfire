@@ -16,6 +16,7 @@ export function renderHome(
     onOpenGroup,
     onJoinInvite,
     onDismissInvite,
+    onSearch,
     update = false,
     onUpdate,
     onLaterUpdate,
@@ -37,7 +38,7 @@ export function renderHome(
     ...groups.map((g) => ({
       ts: g.ts ?? 0,
       node: row({
-        lead: avatar(g.name, g.id, { square: true }),
+        lead: avatar(g.name, g.id, { group: true }),
         title: g.name,
         subtitle: g.preview || `${g.members} members`,
         meta: g.ts ? shortTime(g.ts) : '',
@@ -130,7 +131,10 @@ export function renderHome(
     appBar({
       title: 'Campfire',
       lead: el('img', { class: 'brand', src: '/logo.svg', alt: '', width: '28', height: '28' }),
-      actions: [iconButton('settings', 'Settings', onSettings)],
+      actions: [
+        ...(items.length ? [iconButton('search', 'Search your messages', onSearch)] : []),
+        iconButton('settings', 'Settings', onSettings),
+      ],
     }),
     page(
       updateCard,

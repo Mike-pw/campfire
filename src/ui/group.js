@@ -222,7 +222,7 @@ export function renderGroup(
       title: group.name,
       subtitle: status,
       onBack,
-      lead: avatar(group.name, group.id, { square: true }),
+      lead: avatar(group.name, group.id, { group: true }),
       actions: [iconButton('info', `About ${group.name}: members, invite, leave`, onInfo)],
     }),
     page(banner, content),
@@ -424,7 +424,7 @@ export function renderGroupInfo(
       el(
         'div',
         { class: 'hero' },
-        avatar(group.name, group.id, { square: true }),
+        avatar(group.name, group.id, { group: true }),
         el('p', { class: 'hero-title', text: group.name }),
       ),
       el('p', { class: 'section-label', text: 'Members' }),
