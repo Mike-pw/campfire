@@ -1,6 +1,6 @@
 import { MAX_TEXT, SEND_INTERVAL_MS } from '../config.js'
 import { makePost } from '../feed.js'
-import { appBar, avatar, composerBar, el, iconButton } from './dom.js'
+import { appBar, avatar, composerBar, el, iconButton, richText } from './dom.js'
 
 const hhmm = (ts) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 const chars = (s) => [...s].length
@@ -68,7 +68,7 @@ export function renderChat(
         el(
           'li',
           { class: `bubble ${mine ? 'mine' : 'theirs'}${joined ? ' joined' : ''}` },
-          el('span', { class: 'bubble-text', text: p.body }),
+          richText('span', { class: 'bubble-text' }, p.body),
           el('span', { class: 'bubble-time', text: hhmm(p.ts) }),
         ),
       )

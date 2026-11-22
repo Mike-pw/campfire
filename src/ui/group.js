@@ -2,7 +2,19 @@
 // Top / New switch, a post page with comments, a new-post page and group info.
 // All user text goes through textContent (el()).
 import { MAX_COMMENT, MAX_TITLE, MAX_TOPIC_TEXT, SEND_INTERVAL_MS } from '../config.js'
-import { appBar, avatar, composerBar, el, fab, icon, iconButton, page, row, sheet } from './dom.js'
+import {
+  appBar,
+  avatar,
+  composerBar,
+  el,
+  fab,
+  icon,
+  iconButton,
+  page,
+  richText,
+  row,
+  sheet,
+} from './dom.js'
 
 const ago = (ts, now = Date.now()) => {
   const m = Math.round((now - ts) / 60000)
@@ -289,7 +301,7 @@ export function renderTopic(
     head.replaceChildren(
       el('p', { class: 'post-meta', text: `${nameOf(topic.userId)} · ${ago(topic.ts)}` }),
       el('h2', { class: 'post-title big', text: topic.body.title }),
-      topic.body.text ? el('p', { class: 'post-body', text: topic.body.text }) : '',
+      topic.body.text ? richText('p', { class: 'post-body' }, topic.body.text) : '',
       el(
         'div',
         { class: 'post-actions' },
@@ -321,7 +333,7 @@ export function renderTopic(
               el('strong', { text: nameOf(c.userId) }),
               ` · ${ago(c.ts)}`,
             ),
-            el('p', { class: 'post-body', text: c.body.text }),
+            richText('p', { class: 'post-body' }, c.body.text),
           ),
         ),
       ),

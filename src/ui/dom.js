@@ -1,5 +1,7 @@
 // Minimal element builder. Text is only ever set via textContent / text nodes, never as HTML,
 // so user data can't become markup. Attribute names come from our own code, never from data.
+import { splitLinks } from '../links.js'
+
 export function el(tag, props = {}, ...children) {
   const node = document.createElement(tag)
   for (const [key, value] of Object.entries(props)) {
@@ -9,6 +11,29 @@ export function el(tag, props = {}, ...children) {
     else node.setAttribute(key, value)
   }
   node.append(...children) // strings become text nodes
+  return node
+}
+
+// Message text with tappable links (see links.js for the rules). Built from text nodes and
+// <a> elements only, never HTML. Links open in the browser and send no referrer.
+export function richText(tag, props, text) {
+  const node = el(tag, props)
+  for (const part of splitLinks(text)) {
+    if (!part.href) {
+      node.append(part.text)
+      continue
+    }
+    const a = el('a', {
+      href: part.href,
+      target: '_blank',
+      rel: 'noopener noreferrer nofollow',
+      referrerpolicy: 'no-referrer',
+      class: 'msg-link',
+      text: part.text,
+    })
+    a.addEventListener('click', (event) => event.stopPropagation()) // not the row's own click
+    node.append(a)
+  }
   return node
 }
 
