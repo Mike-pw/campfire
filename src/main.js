@@ -31,10 +31,13 @@ import {
   conversation,
   latestPerAuthor,
   makeEdit,
+  makeProfile,
   makeReacts,
   makeReply,
   makeUnsend,
+  matches,
   ownForReseed,
+  SINGLE_KINDS,
   unsentRefs,
 } from './kinds.js'
 import {
@@ -84,15 +87,19 @@ import {
   getRetentionDays,
   getRetentionMs,
   getCarry,
+  getFace,
   markDelivered,
   markRead,
   read,
   setCarry,
+  setFace,
   setForgetCutoff,
   setRetentionDays,
   write,
 } from './store.js'
-import { el, shortTime } from './ui/dom.js'
+import { el, setFaceLookup, shortTime } from './ui/dom.js'
+import { renderFace } from './ui/face.js'
+import { renderSearch } from './ui/search.js'
 import { renderCeremonyHost, renderCeremonyJoin, renderStartGroup } from './ui/ceremony.js'
 import { renderChat } from './ui/chat.js'
 import { renderFriend } from './ui/friend.js'
@@ -591,6 +598,7 @@ async function connect(contact) {
     seedOwnSlot(channel.id, getName(), mine, getRetentionMs())
       .catch(() => {})
       .then(() => acknowledge(channel.id))
+      .then(() => shareFace(channel.id))
   }
   app.channels.set(channel.id, channel)
   joinChannel(channel, channel.handlers)
@@ -668,6 +676,7 @@ function goHome() {
           }),
         ),
       onOpenGroup: openGroup,
+      onSearch: openSearch,
       onAdd: () =>
         show((r) =>
           renderInvite(r, { me: app.me, myName: getName(), onSaved: paired, onBack: goHome }),
@@ -704,6 +713,17 @@ async function openSettings() {
         applyRetention()
       },
       onForgetAll: forgetAllMessages,
+      face: getFace(),
+      onFace: () =>
+        show((r) =>
+          renderFace(r, {
+            name: getName(),
+            face: getFace(),
+            onSave: changeFace,
+            onClear: () => changeFace({ emoji: '', color: 0 }),
+            onBack: openSettings,
+          }),
+        ),
       onChangeName: () =>
         show((r) => renderWelcome(r, { initialName: getName(), onDone: openSettings })),
       onUnblock: (userId) => (unblock(userId), openSettings()),
@@ -921,8 +941,17 @@ function writeGroupSlot(gid, change = (slot) => slot) {
 
 function seedGroupSlot(gid) {
   const channelId = gchan(gid)
+  const newestSingle = new Map()
+  for (const p of seenFor(channelId).values()) {
+    if (p.userId !== app.me.userId || !SINGLE_KINDS.includes(p.kind)) continue
+    if (!newestSingle.has(p.kind) || p.ts > newestSingle.get(p.kind).ts) newestSingle.set(p.kind, p)
+  }
   const mine = [...seenFor(channelId).values()]
-    .filter((p) => p.userId === app.me.userId)
+    .filter(
+      (p) =>
+        p.userId === app.me.userId &&
+        (!SINGLE_KINDS.includes(p.kind) || newestSingle.get(p.kind) === p),
+    )
     .map(({ id, kind, ts, body, sig }) =>
       sig ? { id, kind, ts, body, sig } : { id, kind, ts, body },
     )
@@ -931,7 +960,118 @@ function seedGroupSlot(gid) {
     const posts = [...slot.posts]
     for (const p of mine) if (!posts.some((q) => q.id === p.id)) posts.push(p)
     return { ...slot, votes: { ...myVotes, ...slot.votes }, posts }
-  }).catch(() => {})
+  })
+    .then(() => shareFace(channelId))
+    .catch(() => {})
+}
+
+// ---- Search (only what this phone keeps) ----------------------------------------------------
+
+function searchMessages(query) {
+  const found = []
+  const clip = (t) => (t.length > 80 ? `${t.slice(0, 80)}…` : t)
+  for (const contact of listContacts()) {
+    const channelId = `direct:${contact.userId}`
+    for (const m of chatView(channelId)) {
+      if (!matches(m.text, query)) continue
+      found.push({
+        where: contact.name,
+        whereKey: contact.userId,
+        who: m.userId === app.me.userId ? 'You' : contact.name,
+        text: clip(m.text),
+        ts: m.ts,
+        open: () => openChat(contact),
+      })
+    }
+  }
+  for (const group of listGroups()) {
+    const gid = group.id
+    for (const t of groupTopics(gid)) {
+      const text = [t.body.title, t.body.text].filter(Boolean).join(' — ')
+      if (matches(text, query))
+        found.push({
+          where: group.name,
+          whereKey: gid,
+          group: true,
+          who: nameIn(group)(t.userId),
+          text: clip(text),
+          ts: t.ts,
+          open: () => openTopic(gid, t.key),
+        })
+      const opts = { members: group.members, now: Date.now(), keepMs: getRetentionMs() }
+      for (const c of commentsFor(seenFor(gchan(gid)), t.key, opts)) {
+        if (!matches(c.body.text, query)) continue
+        found.push({
+          where: group.name,
+          whereKey: gid,
+          group: true,
+          who: nameIn(group)(c.userId),
+          text: clip(c.body.text),
+          ts: c.ts,
+          open: () => openTopic(gid, t.key),
+        })
+      }
+    }
+  }
+  return found.sort((a, b) => b.ts - a.ts).slice(0, 100)
+}
+
+function openSearch() {
+  show((root) =>
+    renderSearch(root, {
+      search: searchMessages,
+      onOpen: (r) => r.open(),
+      onBack: goHome,
+    }),
+  )
+}
+
+// ---- Faces (emoji + colour) ------------------------------------------------------------------
+
+// Everyone's newest face across all conversations; mine from this phone. Rebuilt at most once a
+// second (avatars ask a lot while drawing a list).
+let faceCache = { at: 0, map: new Map() }
+function faceFor(userId) {
+  if (Date.now() - faceCache.at > 1000) {
+    const best = new Map()
+    for (const seen of app.seen.values()) {
+      for (const [id, p] of latestPerAuthor([...seen.values()], 'profile')) {
+        if (!best.has(id) || p.ts > best.get(id).ts) best.set(id, p)
+      }
+    }
+    const map = new Map()
+    for (const [id, p] of best) if (p.body.emoji) map.set(id, p.body)
+    faceCache = { at: Date.now(), map }
+  }
+  if (userId === app.me?.userId) return getFace()
+  return faceCache.map.get(userId) ?? null
+}
+setFaceLookup(faceFor)
+
+// Publish my face in a conversation if it isn't there yet (or changed). '' = my initial.
+function shareFace(channelId) {
+  const face = getFace() ?? { emoji: '', color: 0 }
+  const current = latestPerAuthor([...seenFor(channelId).values()], 'profile').get(app.me.userId)
+  if (
+    current ? current.body.emoji === face.emoji && current.body.color === face.color : !face.emoji
+  )
+    return Promise.resolve()
+  const post = makeProfile(face.emoji, face.color, Date.now())
+  if (channelId.startsWith('direct:'))
+    return setSingle(channelId, getName(), post, getRetentionMs()).catch(() => {})
+  return writeGroupSlot(channelId.slice(6), (slot) => ({
+    ...slot,
+    posts: [...slot.posts.filter((p) => p.kind !== 'profile'), post],
+  })).catch(() => {})
+}
+
+function changeFace(face) {
+  setFace(face)
+  faceCache.at = 0
+  for (const channelId of app.seen.keys()) {
+    if (channelId.startsWith('direct:') || channelId.startsWith('group:')) shareFace(channelId)
+  }
+  openSettings()
 }
 
 // A member's slot arrived. Learn new members, names and post keys, then take in posts and

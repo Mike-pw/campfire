@@ -50,9 +50,10 @@ const RULES = {
     isObj(b.on) &&
     Object.keys(b.on).length <= MAX_REACTS &&
     Object.entries(b.on).every(([ref, emoji]) => REF_RE.test(ref) && emojiOk(emoji)),
+  // emoji '' = "show my initial again".
   profile: (b) =>
     onlyKeys(b, ['emoji', 'color']) &&
-    emojiOk(b.emoji) &&
+    (b.emoji === '' || emojiOk(b.emoji)) &&
     Number.isInteger(b.color) &&
     b.color >= 0 &&
     b.color < PALETTE_SIZE,

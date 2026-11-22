@@ -187,7 +187,7 @@ carry them. Shared conventions:
 | `edit` | 1:1, group | `{ re: ref, body }` | `body` must be valid for the original post's kind. Newest edit wins; shown as "edited". |
 | `unsend` | 1:1, group | `{ re: ref }` | Hides and deletes `re` on every phone that receives it (also carried). Honest limit: can't undo what was already seen. |
 | `mention` | group | `{ re: ref, who: [userId] }` | Sent next to a topic/comment/reply that mentions people (≤ 20). Marks the group with "@" for them, no notification. |
-| `profile` ① | 1:1, group | `{ emoji, color }` | Your face: one emoji (≤ 16 UTF-16 units) and a colour index 0–11 from a frozen palette. |
+| `profile` ① | 1:1, group | `{ emoji, color }` | Your face: one emoji (≤ 16 UTF-16 units; `''` = show my initial) and a colour index 0–11 from a frozen palette. |
 | `gprofile` ① | group | `{ emoji }` | The group's face; only the creator's counts. |
 | `reacts` ① | 1:1, group | `{ on: { ref: emoji } }` | Your reactions, ≤ 40 (oldest dropped). Empty object = none. |
 | `event` | 1:1, group | `{ eid, title, start, end?, allDay?, tz, place?, link?, note?, cancelled? }` | `start`/`end` epoch ms; `tz` IANA zone (≤ 64); `link` an https URL (map pin, venue, tickets). "Map" opens `link`, else a standard `geo:0,0?q=<place>` link; "Add to calendar" builds an iCalendar (RFC 5545) event. |
