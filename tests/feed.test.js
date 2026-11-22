@@ -8,7 +8,11 @@ import {
   MAX_UNKNOWN_BODY,
   TTL_MS,
 } from '../src/config.js'
-import { absorb, makePost, merge, prune, timeline, validate } from '../src/feed.js'
+import { absorb, cleanSlot, makePost, merge, prune, timeline, validate } from '../src/feed.js'
+
+// Rule C1: validate() checks the slot's shape; cleanSlot() drops bad posts one by one.
+// accepts() = the slot passes AND every post in it survives.
+const accepts = (value, now) => validate(value) && cleanSlot(value, now) === value
 
 const NOW = 1_800_000_000_000
 const ALICE = 'A'.repeat(22)
@@ -64,82 +68,89 @@ describe('prune', () => {
 
 describe('validate', () => {
   it('accepts a well-formed slot', () => {
-    expect(validate(slot(), NOW)).toBe(true)
-    expect(validate(slot([]), NOW)).toBe(true)
+    expect(accepts(slot(), NOW)).toBe(true)
+    expect(accepts(slot([]), NOW)).toBe(true)
   })
 
   it('accepts a slot with ONE post just past TTL (within grace) — a stale post never rejects the slot', () => {
     const stale = post({ ts: NOW - TTL_MS - EXPIRY_GRACE_MS / 2 })
     const value = slot([stale, post()])
-    expect(validate(value, NOW)).toBe(true)
+    expect(accepts(value, NOW)).toBe(true)
     // …and merge() hides the stale one from the screen.
     expect(merge({ [BOB]: value }, NOW).map((p) => p.id)).toEqual([value.posts[1].id])
   })
 
   it('rejects a post older than TTL + grace', () => {
-    expect(validate(slot([post({ ts: NOW - TTL_MS - EXPIRY_GRACE_MS - 1 })]), NOW)).toBe(false)
+    expect(accepts(slot([post({ ts: NOW - TTL_MS - EXPIRY_GRACE_MS - 1 })]), NOW)).toBe(false)
   })
 
   it('accepts clock skew up to 5 min ahead, rejects 10 min ahead', () => {
-    expect(validate(slot([post({ ts: NOW + MAX_FUTURE_MS })]), NOW)).toBe(true)
-    expect(validate(slot([post({ ts: NOW + 10 * 60 * 1000 })]), NOW)).toBe(false)
+    expect(accepts(slot([post({ ts: NOW + MAX_FUTURE_MS })]), NOW)).toBe(true)
+    expect(accepts(slot([post({ ts: NOW + 10 * 60 * 1000 })]), NOW)).toBe(false)
   })
 
   it('enforces the exact slot envelope', () => {
-    expect(validate(null, NOW)).toBe(false)
-    expect(validate([], NOW)).toBe(false)
-    expect(validate({ ...slot(), extra: 1 }, NOW)).toBe(false)
-    expect(validate({ v: 1, name: 'Sam' }, NOW)).toBe(false)
-    expect(validate(slot(undefined, { v: 2 }), NOW)).toBe(false)
+    expect(accepts(null, NOW)).toBe(false)
+    expect(accepts([], NOW)).toBe(false)
+    expect(accepts({ ...slot(), extra: 1 }, NOW)).toBe(false)
+    expect(accepts({ v: 1, name: 'Sam' }, NOW)).toBe(false)
+    expect(accepts(slot(undefined, { v: 2 }), NOW)).toBe(false)
   })
 
   it('checks the name', () => {
-    expect(validate(slot(undefined, { name: '   ' }), NOW)).toBe(false)
-    expect(validate(slot(undefined, { name: 'x'.repeat(33) }), NOW)).toBe(false)
-    expect(validate(slot(undefined, { name: 42 }), NOW)).toBe(false)
+    expect(accepts(slot(undefined, { name: '   ' }), NOW)).toBe(false)
+    expect(accepts(slot(undefined, { name: 'x'.repeat(33) }), NOW)).toBe(false)
+    expect(accepts(slot(undefined, { name: 42 }), NOW)).toBe(false)
   })
 
   it('enforces the exact post envelope { id, kind, ts, body }', () => {
     const noBody = post()
     delete noBody.body
-    expect(validate(slot([noBody]), NOW)).toBe(false)
-    expect(validate(slot([{ ...post(), text: 'old field' }]), NOW)).toBe(false)
-    expect(validate(slot([post({ id: 'short' })]), NOW)).toBe(false)
-    expect(validate(slot([post({ ts: 1.5 })]), NOW)).toBe(false)
-    expect(validate(slot([post({ ts: '1' })]), NOW)).toBe(false)
+    expect(accepts(slot([noBody]), NOW)).toBe(false)
+    expect(accepts(slot([{ ...post(), text: 'old field' }]), NOW)).toBe(false)
+    expect(accepts(slot([post({ id: 'short' })]), NOW)).toBe(false)
+    expect(accepts(slot([post({ ts: 1.5 })]), NOW)).toBe(false)
+    expect(accepts(slot([post({ ts: '1' })]), NOW)).toBe(false)
   })
 
   it('checks text bodies: 1..500 characters', () => {
-    expect(validate(slot([post({ body: '' })]), NOW)).toBe(false)
-    expect(validate(slot([post({ body: 'x'.repeat(MAX_TEXT) })]), NOW)).toBe(true)
-    expect(validate(slot([post({ body: 'x'.repeat(MAX_TEXT + 1) })]), NOW)).toBe(false)
-    expect(validate(slot([post({ body: { not: 'text' } })]), NOW)).toBe(false)
+    expect(accepts(slot([post({ body: '' })]), NOW)).toBe(false)
+    expect(accepts(slot([post({ body: 'x'.repeat(MAX_TEXT) })]), NOW)).toBe(true)
+    expect(accepts(slot([post({ body: 'x'.repeat(MAX_TEXT + 1) })]), NOW)).toBe(false)
+    expect(accepts(slot([post({ body: { not: 'text' } })]), NOW)).toBe(false)
   })
 
   it('accepts unknown kinds with any JSON body up to 2 KB', () => {
-    expect(validate(slot([post({ kind: 'reaction', body: { emoji: '🔥', to: 'x' } })]), NOW)).toBe(
+    expect(accepts(slot([post({ kind: 'reaction', body: { emoji: '🔥', to: 'x' } })]), NOW)).toBe(
       true,
     )
     const big = 'x'.repeat(MAX_UNKNOWN_BODY) // JSON adds quotes → over the limit
-    expect(validate(slot([post({ kind: 'event', body: big })]), NOW)).toBe(false)
+    expect(accepts(slot([post({ kind: 'event', body: big })]), NOW)).toBe(false)
   })
 
   it('rejects malformed kind strings', () => {
     for (const kind of ['', 'Text', 'has space', 'x'.repeat(17), 'émoji', 42]) {
-      expect(validate(slot([post({ kind })]), NOW), String(kind)).toBe(false)
+      expect(accepts(slot([post({ kind })]), NOW), String(kind)).toBe(false)
     }
+  })
+
+  it('drops only the bad post, never the whole slot (rule C1)', () => {
+    const good = post()
+    const value = slot([good, post({ body: '' }), post({ kind: 'BAD!' })])
+    expect(validate(value)).toBe(true)
+    expect(cleanSlot(value, NOW).posts).toEqual([good])
   })
 
   it('rejects duplicate ids and too many posts', () => {
     const p = post()
-    expect(validate(slot([p, { ...p }]), NOW)).toBe(false)
+    expect(accepts(slot([p, { ...p }]), NOW)).toBe(false)
     const many = Array.from({ length: MAX_POSTS + 1 }, () => post())
-    expect(validate(slot(many), NOW)).toBe(false)
+    expect(accepts(slot(many), NOW)).toBe(false)
   })
 
   it(`rejects a slot over ${MAX_SLOT_BYTES} bytes`, () => {
     const fat = Array.from({ length: MAX_POSTS }, () => post({ body: '🔥'.repeat(MAX_TEXT) }))
-    expect(validate(slot(fat), NOW)).toBe(false)
+    expect(accepts(slot(fat), NOW)).toBe(false)
   })
 })
 
@@ -162,7 +173,7 @@ describe('merge / timeline', () => {
 
   it('never renders unknown kinds', () => {
     const value = slot([post({ kind: 'reaction', body: { e: '🔥' } }), post({ body: 'shown' })])
-    expect(validate(value, NOW)).toBe(true)
+    expect(accepts(value, NOW)).toBe(true)
     expect(merge({ [BOB]: value }, NOW).map((p) => p.body)).toEqual(['shown'])
   })
 
@@ -228,6 +239,6 @@ describe('merge / timeline', () => {
 
   it('accepts posts up to 30 days old, never older', () => {
     expect(TTL_MS).toBe(30 * 24 * 60 * 60 * 1000)
-    expect(validate(slot([post({ ts: NOW - 29 * 24 * 60 * 60 * 1000 })]), NOW)).toBe(true)
+    expect(accepts(slot([post({ ts: NOW - 29 * 24 * 60 * 60 * 1000 })]), NOW)).toBe(true)
   })
 })

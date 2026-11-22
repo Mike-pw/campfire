@@ -3,8 +3,8 @@
 import { getRelaySockets, joinRoom, scale } from 'trystero'
 import { APP_ID, MAX_MEMBERS, MAX_SLOT_BYTES, RELAYS, TURN_CONFIG } from './config.js'
 import { randomBase64url } from './crypto.js'
-import { prune, validate, withGot } from './feed.js'
-import { validateGroupSlot } from './forum.js'
+import { cleanSlot, prune, validate, withGot } from './feed.js'
+import { cleanGroupSlot, validateGroupSlot } from './forum.js'
 import { read } from './store.js'
 
 const MAX_ERRORS = 10
@@ -144,11 +144,14 @@ export function joinChannel(
     validate: (next, ctx) =>
       isGroup
         ? validateGroupSlot(next, Date.now())
-        : channel.members.includes(ctx.userId) && validate(next, Date.now()),
+        : channel.members.includes(ctx.userId) && validate(next),
   })
   feed.onChange(
     (value, ctx) => {
-      if (value && (isGroup || channel.members.includes(ctx.userId))) onFeed(ctx.userId, value)
+      if (!value || (!isGroup && !channel.members.includes(ctx.userId))) return
+      // Each post is checked on its own (rule C1): a bad one is dropped, the rest still count.
+      const now = Date.now()
+      onFeed(ctx.userId, isGroup ? cleanGroupSlot(value, now) : cleanSlot(value, now))
     },
     { replay: true },
   )

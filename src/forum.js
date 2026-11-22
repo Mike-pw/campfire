@@ -157,9 +157,9 @@ function validPost(post, now) {
   return validBody(post)
 }
 
-// A carried post (arrives without its author's slot): known kinds only, signed.
-export const validCarriedPost = (post, now) =>
-  SIGNED_KINDS.includes(post?.kind) && typeof post?.sig === 'string' && validPost(post, now)
+// A carried post (arrives without its author's slot): any kind, as long as it's signed
+// (V1 compatibility rule C2: older phones carry kinds they don't understand).
+export const validCarriedPost = (post, now) => typeof post?.sig === 'string' && validPost(post, now)
 
 const V1_KEYS = ['v', 'name', 'admitted', 'votes', 'posts']
 const V2_KEYS = [...V1_KEYS, 'keys', 'vt', 'vsig']
@@ -194,13 +194,20 @@ export function validateGroupSlot(value, now) {
   if (!voteKeys.every((k) => TOPIC_KEY_RE.test(k) && (votes[k] === 1 || votes[k] === -1))) {
     return false
   }
+  // Posts: shape only here; cleanGroupSlot() drops bad ones individually (rule C1).
   if (!Array.isArray(posts) || posts.length > MAX_POSTS) return false
+  return jsonBytes(value) <= MAX_SLOT_BYTES
+}
+
+// The group slot with only its valid posts (first of any duplicate id).
+export function cleanGroupSlot(value, now) {
   const ids = new Set()
-  for (const post of posts) {
+  const posts = value.posts.filter((post) => {
     if (!validPost(post, now) || ids.has(post.id)) return false
     ids.add(post.id)
-  }
-  return jsonBytes(value) <= MAX_SLOT_BYTES
+    return true
+  })
+  return posts.length === value.posts.length ? value : { ...value, posts }
 }
 
 // ---- Building our own slot -----------------------------------------------------------------

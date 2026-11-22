@@ -4,26 +4,25 @@
 // posts it holds per author, and the timestamp of each member's votes it holds. The other side
 // answers with what's missing ("carry:give"). Everything received is verified by the caller
 // (signature with the author's vouched post key, member check, post rules) before use.
+import { MAX_MEMBERS } from './config.js'
 import { USER_ID_RE } from './pairing.js'
-import { SIGNED_KINDS } from './forum.js'
 import { POST_KEY_RE, SIG_RE } from './signing.js'
 
 const ID_RE = /^[A-Za-z0-9_-]{12}$/
 export const MAX_CARRY_PER_AUTHOR = 50
 export const MAX_GIVE_POSTS = 300
 export const MAX_GIVE_BYTES = 256 * 1024
-const MAX_AUTHORS = 20
+const MAX_AUTHORS = MAX_MEMBERS
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const bytes = (v) => new TextEncoder().encode(JSON.stringify(v)).length
 
-// What we hold: signed topics/comments from members, within retention, newest per author first.
+// What we hold: signed posts of any kind (rule C2) from members, within retention, newest per author first.
 function held(seen, members, keepFrom) {
   const memberSet = new Set(members)
   const byAuthor = new Map()
   for (const p of seen.values()) {
     if (!memberSet.has(p.userId) || !p.sig || p.ts < keepFrom) continue
-    if (!SIGNED_KINDS.includes(p.kind)) continue
     if (!byAuthor.has(p.userId)) byAuthor.set(p.userId, [])
     byAuthor.get(p.userId).push(p)
   }

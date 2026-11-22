@@ -1,0 +1,131 @@
+{
+  "note": "FROZEN V1 messages (CAMPFIRE_V1.md rule C3). Never edit: every future version must accept these.",
+  "now": 1795348800000,
+  "groupId": "fixturegroup0001",
+  "author": "AAAAAAAAAAAAAAAAAAAAAA",
+  "pub": "BFKAWQTgeSW1IU1gWFyhgCwDnaARqFh-rHhIEuu1PZjK3TGdQ5691ko9CHBlDdDIIl3yLGgXHyy8iA5SDjgdXQI",
+  "direct": {
+    "v": 1,
+    "name": "Ana",
+    "posts": [
+      {
+        "id": "fixture00001",
+        "kind": "text",
+        "ts": 1795348797000,
+        "body": "Hello 🔥 https://example.org"
+      },
+      {
+        "id": "fixture00002",
+        "kind": "invite",
+        "ts": 1795348798000,
+        "body": {
+          "v": 1,
+          "secret": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "name": "Hikers",
+          "createdBy": "AAAAAAAAAAAAAAAAAAAAAA",
+          "members": ["AAAAAAAAAAAAAAAAAAAAAA", "BBBBBBBBBBBBBBBBBBBBBB"],
+          "names": {
+            "AAAAAAAAAAAAAAAAAAAAAA": "Ana"
+          },
+          "type": "open"
+        }
+      },
+      {
+        "id": "fixture00003",
+        "kind": "got",
+        "ts": 1795348799000,
+        "body": {
+          "upTo": 1795348796000
+        }
+      }
+    ]
+  },
+  "group": {
+    "v": 2,
+    "name": "Ana",
+    "admitted": ["AAAAAAAAAAAAAAAAAAAAAA", "BBBBBBBBBBBBBBBBBBBBBB"],
+    "keys": {
+      "AAAAAAAAAAAAAAAAAAAAAA": "BFKAWQTgeSW1IU1gWFyhgCwDnaARqFh-rHhIEuu1PZjK3TGdQ5691ko9CHBlDdDIIl3yLGgXHyy8iA5SDjgdXQI"
+    },
+    "votes": {
+      "AAAAAAAAAAAAAAAAAAAAAA:fixture00011": 1
+    },
+    "vt": 1795348798000,
+    "vsig": "yP9SXP_DG_MXF0Ya3t-Vj-q90HmbzhlGS4cKMereiC87eugnTo-_XdK546nYRa-GwUC6-3cSwUaknoK0HhbMnQ",
+    "posts": [
+      {
+        "id": "fixture00011",
+        "kind": "topic",
+        "ts": 1795348795000,
+        "body": {
+          "title": "Band show Friday",
+          "text": "Doors at 8"
+        },
+        "sig": "IqzmGDbTbFtorupH7SfXdDQSQJB6Ck177jaTZDXPHKpXlDrWI2FH__Cowxp8LUE7eSQn-0Off91WgTv4QJmD3w"
+      },
+      {
+        "id": "fixture00012",
+        "kind": "comment",
+        "ts": 1795348796000,
+        "body": {
+          "on": "AAAAAAAAAAAAAAAAAAAAAA:fixture00011",
+          "text": "Count me in"
+        },
+        "sig": "YAYoiC8P4C38_eYvARffiE9nZf3I_l5l5GJDGC93IUHIpsIVpyMUs5QDR85Wfz3Qv_Uy7qjezpNydHhR_ydLqw"
+      },
+      {
+        "kind": "seal",
+        "ts": 1795348796500,
+        "body": {
+          "members": ["AAAAAAAAAAAAAAAAAAAAAA", "BBBBBBBBBBBBBBBBBBBBBB"]
+        },
+        "id": "fixture00013",
+        "sig": "KpCPhNZp2ch2ZDIEcnGv3CSEAa2N3BF_LoAcuUI_-fWvKXo6lG9HXzEbu7vhfPN1FIDPxUK9GsANK1PdqRZJ7w"
+      },
+      {
+        "kind": "dissolve",
+        "ts": 1795348796600,
+        "body": {},
+        "id": "fixture00014",
+        "sig": "Sue1t5_TaetHbkJhxh0OuK7jEK119sIXyZQVtcopk4WGUiwtsbu9kSjGgmzBLxI0R18bQR2Qe8KB36Iqz9fVdg"
+      },
+      {
+        "kind": "vaultdef",
+        "ts": 1795348796700,
+        "body": {
+          "vault": "vaultfixture",
+          "holders": ["AAAAAAAAAAAAAAAAAAAAAA", "BBBBBBBBBBBBBBBBBBBBBB"],
+          "iv": "AAAAAAAAAAAAAAAA",
+          "ct": "Q0hFQ0s"
+        },
+        "id": "fixture00016",
+        "sig": "_qQV43tMhes9zCVwpZiIE7eWqbIsgZd05vzugMt0Fif9VDu9pNMFcM84WxAFflQ1FYxYrtzrzabWz9L8NyUtOQ"
+      },
+      {
+        "kind": "vaultnote",
+        "ts": 1795348796800,
+        "body": {
+          "vault": "vaultfixture",
+          "iv": "BBBBBBBBBBBBBBBB",
+          "ct": "U0VDUkVU"
+        },
+        "id": "fixture00017",
+        "sig": "vDdK2nHBYZXIG4f3vBmifsNfmTvZqJvIoIjbl917wNsA6CDcY5TpjJWXg7liKS3sVAYLyDd3wwF5yADK-3m_UA"
+      },
+      {
+        "kind": "future",
+        "ts": 1795348797000,
+        "body": {
+          "note": "from a later version",
+          "n": [1, 2],
+          "nested": {
+            "b": 1,
+            "a": 2
+          }
+        },
+        "id": "fixture00015",
+        "sig": "yH0H-85aLjTMyoZ-M_p9AgY2igKWv4JtDQ7c88HZxoeAnyvI-tu_ls4XMNDmm5aEFXezsmPzGzFMxkX983TvvA"
+      }
+    ]
+  }
+}

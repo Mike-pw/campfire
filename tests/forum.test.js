@@ -9,8 +9,13 @@ import {
   makeTopic,
   score,
   topicList,
-  validateGroupSlot,
+  cleanGroupSlot,
+  validateGroupSlot as validateShape,
 } from '../src/forum.js'
+
+// Rule C1: shape check + every post survives cleaning.
+const validateGroupSlot = (value, now) =>
+  validateShape(value, now) && cleanGroupSlot(value, now) === value
 
 const NOW = 1_800_000_000_000
 const uid = (c) => c.repeat(22)
@@ -119,8 +124,8 @@ describe('closeMembership', () => {
 
   it('never grows past the member cap', () => {
     const many = Array.from(
-      { length: 30 },
-      (_, i) => `${String(i).padStart(2, '0')}${'z'.repeat(20)}`,
+      { length: MAX_MEMBERS + 10 },
+      (_, i) => `${String(i).padStart(3, '0')}${'z'.repeat(19)}`,
     )
     const slots = new Map([
       [A, slot({ admitted: many.slice(0, MAX_MEMBERS) })],
@@ -201,13 +206,14 @@ describe('slot v2 (spec v4)', () => {
     ).toBe(false)
   })
 
-  it('carried posts must be signed topics or comments', async () => {
+  it('carried posts must be signed, of any kind (rule C2: carry what you do not understand)', async () => {
     const { validCarriedPost } = await import('../src/forum.js')
     expect(validCarriedPost({ ...topic, sig: 's'.repeat(86) }, NOW)).toBe(true)
     expect(validCarriedPost(topic, NOW)).toBe(false)
     expect(validCarriedPost({ ...topic, kind: 'poll', body: {}, sig: 's'.repeat(86) }, NOW)).toBe(
-      false,
+      true,
     )
+    expect(validCarriedPost({ ...topic, kind: 'poll', body: {} }, NOW)).toBe(false)
   })
 })
 

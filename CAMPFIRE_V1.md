@@ -140,7 +140,8 @@ breaks because of something new. Everything new must *degrade gracefully* on old
 
 1. **New features are new post kinds.** Never new top-level slot fields, never new fields in an
    existing kind's body. (Old versions check these exactly and would reject the whole slot.)
-2. **Every version accepts and ignores kinds it doesn't know** (≤ 2 KB body), signed or not.
+2. **Every version accepts and ignores kinds it doesn't know** (≤ 8 KB body), signed or not,
+   and carries signed ones for friends.
 3. **Status-like data is one post per person, replaced** (like `got`): reactions, RSVPs. Each
    person's slot holds only 50 posts, so per-item status posts would push out real messages.
 4. **New versions read every V1 format forever** (posts expire in ≤ 30 days anyway; stored
@@ -149,7 +150,7 @@ breaks because of something new. Everything new must *degrade gracefully* on old
 6. **Golden fixtures:** a frozen set of real V1 messages lives in `tests/fixtures/v1/`; every
    future build must accept them, and V1's validator must accept the fixtures of every new kind.
 
-### 5.3 Fixes needed before V1 is frozen **[build]**
+### 5.3 Fixes needed before V1 is frozen (done 2026-11-22)
 
 Found while writing this spec. All are website-only today; after D1 they'd need everyone to
 update, so do them first.
@@ -186,9 +187,8 @@ group members' keys. A ballot proves "signed by *some* member" without saying wh
 - **Where a ballot appears must not reveal its voter:** ballots never go in the voter's own
   slot. They're handed to another member to carry (two hops, so no single member links ballot
   to voter) and published when the poll closes, so timing doesn't reveal votes either.
-- **Size:** a ballot is about (members + 1) × 32 bytes (~5 KB at 150 members), so ballots get
-  their own kind and limit, outside the 2 KB unknown-kind budget (contract: older V1 phones
-  must accept ballots of this size → set before freezing).
+- **Size:** a ballot is about (members + 1) × 32 bytes (~5 KB at 150 members). That fits the
+  8 KB body every V1 phone accepts for kinds it doesn't know (raised from 2 KB for this).
 - **Honest limits:** with very few voters, totals can reveal votes ("3 of 3 said yes"); a
   member who is offline at close can't vote.
 
@@ -213,12 +213,12 @@ or groups *you* keep) can change in any version.
 
 | Limit | Value | Contract? |
 |---|---|---|
-| Group members | **150** (Dunbar's number) **[build]** raise from 20 | Yes |
+| Group members | **150** (Dunbar's number) | Yes |
 | Friends | **150** target (local; real capacity to be measured, helped by Embers) | No |
 | Groups you're in | 10 → revisit after measuring | No |
 | Message / topic title / topic text / comment | 500 / 120 / 2,000 / 1,000 characters | Yes |
 | Posts kept per person per conversation | 50 | Yes |
-| Slot size / unknown-kind body | 64 KB / 2 KB | Yes |
+| Slot size / unknown-kind body | 64 KB / 8 KB | Yes |
 | Keep messages | 1 / 7 / 30 days | Yes (≤ 30) |
 
 Not a popularity contest: Campfire is for the people you actually know.
@@ -227,7 +227,8 @@ Not a popularity contest: Campfire is for the people you actually know.
 
 ## 8. Remaining work to reach V1 (proposed order)
 
-1. **Compatibility fixes C1–C4** and **group members → 150** (website-only, instant).
+1. ~~Compatibility fixes C1–C4 and group members → 150~~ done (`tests/compat.test.js`,
+   `tests/fixtures/v1.json`).
 2. ~~Remove notifications (D2)~~ done (PR #52).
 3. **Message formats for everything below, specified in 5.4 before building**, so V1 freezes
    once: reply, edit/unsend, mentions, profile (emoji + colour), reactions, event, list, poll,

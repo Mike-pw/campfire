@@ -47,7 +47,7 @@ export function prune(posts, now, keepMs = TTL_MS) {
     .slice(-MAX_POSTS)
 }
 
-function validPost(post, now) {
+export function validPost(post, now) {
   if (!isPlainObject(post) || !hasExactly(post, ['id', 'kind', 'ts', 'body'])) return false
   if (typeof post.id !== 'string' || !ID_RE.test(post.id)) return false
   if (typeof post.kind !== 'string' || !KIND_RE.test(post.kind)) return false
@@ -64,20 +64,28 @@ function validPost(post, now) {
   return post.body !== undefined && jsonBytes(post.body) <= MAX_UNKNOWN_BODY
 }
 
-// The Trystero `validate` hook: true only if the whole slot is well-formed.
-export function validate(value, now) {
+// The Trystero `validate` hook: the slot's *shape* only (V1 compatibility rule C1). Individual
+// posts are checked by cleanSlot(), so one malformed or too-new post drops just that post,
+// never everything a person has said.
+export function validate(value) {
   if (!isPlainObject(value) || !hasExactly(value, ['v', 'name', 'posts'])) return false
   if (value.v !== 1) return false
   if (typeof value.name !== 'string') return false
   const nameLength = charCount(value.name.trim())
   if (nameLength < 1 || nameLength > MAX_NAME) return false
   if (!Array.isArray(value.posts) || value.posts.length > MAX_POSTS) return false
+  return jsonBytes(value) <= MAX_SLOT_BYTES
+}
+
+// The slot with only its valid posts (first of any duplicate id).
+export function cleanSlot(value, now) {
   const ids = new Set()
-  for (const post of value.posts) {
+  const posts = value.posts.filter((post) => {
     if (!validPost(post, now) || ids.has(post.id)) return false
     ids.add(post.id)
-  }
-  return jsonBytes(value) <= MAX_SLOT_BYTES
+    return true
+  })
+  return posts.length === value.posts.length ? value : { ...value, posts }
 }
 
 // ---- "Delivered" (1:1 only) ------------------------------------------------------------------
