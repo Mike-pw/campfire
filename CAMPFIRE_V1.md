@@ -38,9 +38,12 @@ company in the middle, and the people using Campfire are its network.
 | **You** | One identity per device, created on the device. A name you choose. Three "words" that friends compare to verify you. |
 | **Adding friends** | In person only: scan a *living* QR (it changes every 5 s, so a screenshot is useless) and compare words aloud. Optional NFC tap on Android. |
 | **1:1 chat** | Text and emoji (500 characters), tappable links (no previews), **Sending… → Delivered** (reached their phone, never "read"). **[build] Reactions.** **[build] Carried by mutual friends**: sealed envelopes that friends you share hold and pass on, so a message arrives even if you and the sender are never online at the same time (only the recipient can open it; carriers can't tell who it's for). |
+| **Messaging basics** | **[build]** Reply to a specific message (quoted). Unsend or edit your own message (removed/updated on friends' phones as they sync; honest limit: can't undo what someone already saw). Search the messages kept on your own phone. **Mentions:** `@name` in a group marks that conversation with "@" on the other person's home screen and highlights the post; no notification, they see it when they next open Campfire. |
+| **Faces** | **[build]** Everyone picks an **emoji + colour** as their picture (text, so it's tiny and private; no image uploads or downloads). Groups get their own emoji and a group-shaped icon, so a chat and a group never look alike. You can give a friend your own nickname/emoji on your phone only. |
+| **Introductions** | **[build]** "Sam, meet Alex": introduce two friends **you've met in person**; both must accept. They're labelled "introduced by Mike", not "met in person". **One level only:** an introduced friend can never be introduced onward by anyone. |
 | **Groups** | Formed in person (everyone scans one code) or by vouching (invite a friend you've met). Topics, comments, 👍/👎 votes, sort by votes or time. Types: **Open**, **Close circle** (everyone has met everyone), **Sealed circle** (fixed members; ends if anyone leaves). |
 | **Vault** | A group's shared notes that open only when every key holder is together in person. |
-| **Plans** | **[build] Event card:** what / when / where, in a 1:1 chat or group. Going · Maybe · Can't. "Map" is a standard `geo:` / map link that opens your own maps app; "Add to calendar" is a standard iCalendar (`.ics`) event your own calendar app opens. The creator can edit or cancel. |
+| **Plans and decisions** | **[build] Shared lists** (groceries, to-dos, set lists): anyone in the chat or group can add and tick items. **[build] Polls**, including **"Find a time"** (an event with 2–3 possible times; the winner becomes the event). Polls and group 👍/👎 use a **secret ballot**: nobody, not even the creator, can see who voted what, and each member can only vote once (section 5.5). **[build] Event card:** what / when / where, in a 1:1 chat or group. Going · Maybe · Can't. "Map" is a standard `geo:` / map link that opens your own maps app; "Add to calendar" is a standard iCalendar (`.ics`) event your own calendar app opens. The creator can edit or cancel. |
 | **One you, many devices** | **[build]** Link your phone and computer in person (scan between your own devices). Friends see one "you"; messages reach all your devices. |
 | **Social recovery** | **[build]** Choose a few friends who each hold a piece of your recovery secret. Lose your phone, meet enough of them in person, and your identity and friends come back on a new phone. |
 | **Embers** | **[build]** Friends you haven't talked to in ~3 months fold into a quiet "Embers" list; the app checks in with them a few times a day instead of staying connected. Opening their chat relights them. Nobody is dropped or told anything. |
@@ -60,12 +63,15 @@ company in the middle, and the people using Campfire are its network.
 - **No app stores, ever** (Play Store, App Store).
 - **No message storage on any server**, including backups. Lose the phone and you lose its messages.
 - **No link previews and no auto-loading images.** Campfire never fetches a link.
-- **No photos, files, voice notes, or calls.** Text-first; share links instead. (Big files: use
+- **No photos, files, voice notes, or calls.** Text-first; share links instead (e.g. a shared
+  album in the photo app you already use). Calls need ringing (D2) and online status; plan one
+  with an Event card and use any call app. (Big files: use
   Quick Share, LocalSend or a cable. A separate "family" app could reuse Campfire's trust later.)
 - **No location permission.** Places are text you type.
 - **No remote pairing** (video-call pairing is a possible later, clearly labelled, lower trust).
 - **No ads, analytics, crash reporting or tracking of any kind.**
 - **No central moderation.** Groups are small and made of people who've met; block and leave are the tools.
+- **No translations**: the app's own text is English (messages work in any language).
 - **No native iPhone app** (that would need the App Store). iPhone uses the Home Screen web app.
 - **No pairing over video calls**: every connection starts in person.
 
@@ -167,6 +173,25 @@ update, so do them first.
 - `rsvp` (one per person per conversation, replaced): `{ on: { "<authorId>:<eid>": "yes" | "maybe" | "no" } }`.
 - In groups all three are signed with the generic form (C2) and carried.
 
+### 5.5 Secret ballots (polls and group votes) **[build]**
+
+Decided by Mike: nobody ever needs to know who voted what; what matters is **one person, one
+vote**. Design: **linkable ring signatures (LSAG, 2004; used by Monero since 2014)** over the
+group members' keys. A ballot proves "signed by *some* member" without saying which, and a
+*key image* makes a second ballot from the same member detectable, so only one counts.
+
+- **Self-contained:** built on **@noble/curves** (audited, no dependencies), compiled into the
+  app at build time. Nothing is fetched at runtime; the app never depends on the library's
+  authors or any server. (Dependency to be confirmed with Mike at build time, pinned.)
+- **Where a ballot appears must not reveal its voter:** ballots never go in the voter's own
+  slot. They're handed to another member to carry (two hops, so no single member links ballot
+  to voter) and published when the poll closes, so timing doesn't reveal votes either.
+- **Size:** a ballot is about (members + 1) × 32 bytes (~5 KB at 150 members), so ballots get
+  their own kind and limit, outside the 2 KB unknown-kind budget (contract: older V1 phones
+  must accept ballots of this size → set before freezing).
+- **Honest limits:** with very few voters, totals can reveal votes ("3 of 3 said yes"); a
+  member who is offline at close can't vote.
+
 ---
 
 ## 6. Platforms and distribution
@@ -203,20 +228,23 @@ Not a popularity contest: Campfire is for the people you actually know.
 ## 8. Remaining work to reach V1 (proposed order)
 
 1. **Compatibility fixes C1–C4** and **group members → 150** (website-only, instant).
-2. **Remove notifications** (D2).
-3. **Reactions** and the **Event card** (`geo:` links, `.ics`).
-4. **Bundle the code into the Android app (D1)**; test on real phones.
-5. **1:1 carried by friends** (sealed envelopes).
-6. **One you, many devices.**
-7. **Social recovery.**
-8. **Embers** + measure how many friends a phone can keep.
-9. **Hold the flame.**
-10. **Signalling that outlives trends (D6).**
-11. **Field test** with real friends for weeks; fix only bugs. Then **lock V1**: tag it, freeze
+2. ~~Remove notifications (D2)~~ done (PR #52).
+3. **Message formats for everything below, specified in 5.4 before building**, so V1 freezes
+   once: reply, edit/unsend, mentions, profile (emoji + colour), reactions, event, list, poll,
+   ballot, introduction, sealed 1:1 envelope, device link, recovery share.
+4. **Messaging basics:** reply, edit/unsend, search, mentions, faces (emoji avatars).
+5. **Reactions**, **Event card** (`geo:` links, `.ics`), **shared lists**, **polls/Find a time**.
+6. **Bundle the code into the Android app (D1)**; test on real phones.
+7. **1:1 carried by friends** (sealed envelopes).
+8. **Introductions** (one level).
+9. **One you, many devices.**
+10. **Social recovery.**
+11. **Secret ballots** (5.5).
+12. **Embers** + measure how many friends a phone can keep.
+13. **Hold the flame.**
+14. **Signalling that outlives trends (D6).**
+15. **Field test** with real friends for weeks; fix only bugs. Then **lock V1**: tag it, freeze
     the formats, publish this spec.
-
-Items 5–7 change the formats, so their kinds and envelopes get specified in section 5.4 before
-they're built.
 
 ## 9. Decisions (locked 2026-11-22)
 
@@ -224,5 +252,8 @@ they're built.
 - **D2** Notifications: **none.** Campfire never interrupts anyone.
 - **D3** Limits: group members **150** (contract); friends ~150 (local) with Embers.
 - **D4** App stores: **never.**
-- **D5** Scope: file transfer **out**. **In** V1: 1:1 carried by friends, one you across devices,
-  social recovery, hold the flame.
+- **D5** Scope: file transfer, photos and translations **out**. **In** V1: 1:1 carried by
+  friends, one you across devices, social recovery, hold the flame, reply, edit/unsend,
+  search, mentions (no notification), emoji faces, shared lists, polls and Find a time,
+  introductions (one level), secret ballots.
+- **D6** Design goal: V1 is all there is. Durable standards, link out to people's own tools.
