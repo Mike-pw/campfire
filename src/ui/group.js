@@ -17,6 +17,7 @@ import {
 } from './dom.js'
 import { REACTIONS } from '../kinds.js'
 import { planRow } from './plans.js'
+import { listRow } from './lists.js'
 
 const ago = (ts, now = Date.now()) => {
   const m = Math.round((now - ts) / 60000)
@@ -74,6 +75,9 @@ export function renderGroup(
     getPlans = () => [],
     onOpenPlan,
     onNewPlan,
+    getLists = () => [],
+    onOpenList,
+    onNewList,
     onInfo,
     onBack,
   },
@@ -86,6 +90,7 @@ export function renderGroup(
     sheet([
       { text: 'New post', hint: 'Plans, ideas, questions', onclick: onNewTopic },
       { text: "Let's meet", hint: 'A plan with a day, time and place', onclick: onNewPlan },
+      { text: 'Shared list', hint: 'Groceries, to-dos, set lists', onclick: onNewList },
     ]),
   )
   const tabs = el(
@@ -132,11 +137,18 @@ export function renderGroup(
       return
     }
     const plans = getPlans()
+    const lists = getLists()
     upcoming.replaceChildren(
       ...(plans.length
         ? [
             el('p', { class: 'section-label', text: 'Upcoming' }),
             el('ul', { class: 'list card' }, ...plans.map((p) => planRow(p, onOpenPlan))),
+          ]
+        : []),
+      ...(lists.length
+        ? [
+            el('p', { class: 'section-label', text: 'Lists' }),
+            el('ul', { class: 'list card' }, ...lists.map((l) => listRow(l, onOpenList))),
           ]
         : []),
     )

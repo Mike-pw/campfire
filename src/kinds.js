@@ -15,6 +15,12 @@ export const REACTIONS = ['❤️', '😂', '👍', '😮', '😢', '🔥'] // o
 export const MAX_REACTS = 40
 export const MAX_MENTIONS = 20
 export const MAX_RSVPS = 100
+export const MAX_ITEMS = 100 // items one person adds to one list
+export const MAX_MARKS = 300
+const STATES = ['open', 'done', 'gone']
+// One-per-person-per-thing kinds: newest per author AND key (e.g. my items in each list).
+export const KEYED_SINGLES = { items: (b) => b?.list }
+const MARK_KEY_RE = /^[0-9A-Za-z]{22}\.[A-Za-z0-9_-]{12}$/ // "<adderUserId>.<iid>"
 const EID_RE = /^[A-Za-z0-9_-]{12}$/
 const TZ_RE = /^[A-Za-z0-9_+\-/]{1,64}$/
 const ANSWERS = ['yes', 'maybe', 'no']
@@ -97,6 +103,35 @@ const RULES = {
     isObj(b.on) &&
     Object.keys(b.on).length <= MAX_RSVPS &&
     Object.entries(b.on).every(([ref, a]) => REF_RE.test(ref) && ANSWERS.includes(a)),
+  // Shared lists: the list itself (title; `closed` hides it), and each person's items + ticks.
+  list: (b) =>
+    onlyKeys(b, ['lid', 'title'], ['closed']) &&
+    EID_RE.test(b.lid) &&
+    textOk(b.title, 120) &&
+    (b.closed === undefined || typeof b.closed === 'boolean'),
+  items: (b) =>
+    onlyKeys(b, ['list', 'add', 'marks']) &&
+    REF_RE.test(b.list) &&
+    Array.isArray(b.add) &&
+    b.add.length <= MAX_ITEMS &&
+    b.add.every(
+      (x) =>
+        Array.isArray(x) &&
+        x.length === 3 &&
+        EID_RE.test(x[0]) &&
+        textOk(x[1], 200) &&
+        Number.isSafeInteger(x[2]),
+    ) &&
+    isObj(b.marks) &&
+    Object.keys(b.marks).length <= MAX_MARKS &&
+    Object.entries(b.marks).every(
+      ([k, m]) =>
+        MARK_KEY_RE.test(k) &&
+        Array.isArray(m) &&
+        m.length === 2 &&
+        STATES.includes(m[0]) &&
+        Number.isSafeInteger(m[1]),
+    ),
   // emoji '' = "show my initial again".
   profile: (b) =>
     onlyKeys(b, ['emoji', 'color']) &&
@@ -166,6 +201,88 @@ export function makeRsvps(current, eventRef, answer, now) {
   const keys = Object.keys(on)
   for (const k of keys.slice(0, Math.max(0, keys.length - MAX_RSVPS))) delete on[k]
   return post('rsvps', { on }, now)
+}
+
+// A shared list (pass `lid` to rename or close an existing one).
+export function makeList(title, now, lid = randomBase64url(9), closed = false) {
+  const body = { lid, title: typeof title === 'string' ? title.trim() : '' }
+  if (closed) body.closed = true
+  if (!validBody('list', body)) throw new Error('Title needed')
+  return post('list', body, now)
+}
+
+// My items post for a list after a change. `mine`: my current { add, marks } (or none).
+// change: { add: text } | { mark: [itemKey, state] }.
+export function makeItems(listRef, mine, change, now) {
+  const add = [...(mine?.add ?? [])]
+  const marks = { ...(mine?.marks ?? {}) }
+  if (change.add !== undefined) {
+    const text = String(change.add).trim()
+    if (!text) throw new Error('Empty item')
+    if (chars(text) > 200) throw new Error('Item too long')
+    if (add.length >= MAX_ITEMS) throw new Error('List full')
+    add.push([randomBase64url(9), text, now])
+  }
+  if (change.mark) {
+    const [key, state] = change.mark
+    delete marks[key]
+    marks[key] = [state, now]
+  }
+  // Keep the newest marks; drop marks for my own items I've removed long ago first.
+  const keys = Object.keys(marks)
+  for (const k of keys.slice(0, Math.max(0, keys.length - MAX_MARKS))) delete marks[k]
+  return post('items', { list: listRef, add, marks }, now)
+}
+
+// Every list with its items as they now stand. Newest list version per author + lid; items are
+// everyone's adds; each item's state is the newest mark by anyone (`open` if never marked).
+// [{ key, author, title, ts, closed, items: [{ key, by, text, state }] }]
+export function lists(posts, { members = null } = {}) {
+  const ok = (id) => !members || members.includes(id)
+  const headers = new Map()
+  for (const p of posts) {
+    if (p.kind !== 'list' || !ok(p.userId) || !validBody('list', p.body)) continue
+    const key = `${p.userId}:${p.body.lid}`
+    if (!headers.has(key) || p.ts > headers.get(key).ts) headers.set(key, p)
+  }
+  const itemPosts = new Map() // `${author}|${list}` -> newest items post
+  for (const p of posts) {
+    if (p.kind !== 'items' || !ok(p.userId) || !validBody('items', p.body)) continue
+    const k = `${p.userId}|${p.body.list}`
+    if (!itemPosts.has(k) || p.ts > itemPosts.get(k).ts) itemPosts.set(k, p)
+  }
+  return [...headers.entries()]
+    .map(([key, h]) => {
+      const mine = [...itemPosts.values()].filter((p) => p.body.list === key)
+      const marks = new Map()
+      for (const p of mine) {
+        for (const [k, [state, ts]] of Object.entries(p.body.marks)) {
+          if (!marks.has(k) || ts > marks.get(k)[1]) marks.set(k, [state, ts])
+        }
+      }
+      const items = mine
+        .flatMap((p) =>
+          p.body.add.map(([iid, text, at]) => ({
+            key: `${p.userId}.${iid}`,
+            by: p.userId,
+            text,
+            at, // when it was added: the list keeps that order
+          })),
+        )
+        .map((it) => ({ ...it, state: marks.get(it.key)?.[0] ?? 'open' }))
+        .filter((it) => it.state !== 'gone')
+        .sort((a, b) => a.at - b.at || (a.key < b.key ? -1 : 1))
+      return {
+        key,
+        author: h.userId,
+        title: h.body.title,
+        ts: h.ts,
+        closed: Boolean(h.body.closed),
+        items,
+      }
+    })
+    .filter((l) => !l.closed)
+    .sort((a, b) => b.ts - a.ts)
 }
 
 // "@Sam" in a group: sent next to the post that mentions them.
@@ -422,13 +539,21 @@ export function ownForReseed(posts, me) {
   const singles = new Map()
   const rest = []
   for (const p of mine) {
-    if (!SINGLE_KINDS.includes(p.kind)) rest.push(p)
-    else if (!singles.has(p.kind) || p.ts > singles.get(p.kind).ts) singles.set(p.kind, p)
+    const id = singleId(p)
+    if (!id) rest.push(p)
+    else if (!singles.has(id) || p.ts > singles.get(id).ts) singles.set(id, p)
   }
   const gone = unsentRefs(mine)
   return [...rest.filter((p) => !gone.has(refOf(p))), ...singles.values()].map(
     ({ id, kind, ts, body }) => ({ id, kind, ts, body }),
   )
+}
+
+// Which "one per person" slot a post occupies (null = an ordinary post that stays).
+export function singleId(p) {
+  if (SINGLE_KINDS.includes(p.kind)) return p.kind
+  const key = KEYED_SINGLES[p.kind]?.(p.body)
+  return key ? `${p.kind}|${key}` : null
 }
 
 // Search the messages kept on this phone (case- and accent-insensitive).

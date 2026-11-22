@@ -13,6 +13,7 @@ import {
   TTL_MS,
 } from './config.js'
 import { randomBase64url } from './crypto.js'
+import { singleId } from './kinds.js'
 
 const ID_RE = /^[A-Za-z0-9_-]{12}$/
 const KIND_RE = /^[a-z0-9-]{1,16}$/
@@ -113,7 +114,10 @@ export function gotUpTo(slot) {
 
 // A slot's posts with the previous post of the same one-per-person kind replaced by `post`
 // ('got', 'reacts', 'profile': CAMPFIRE_V1.md 5.4 ①).
-export const withSingle = (posts, post) => [...posts.filter((p) => p.kind !== post.kind), post]
+export const withSingle = (posts, post) => [
+  ...posts.filter((p) => singleId(p) !== singleId(post)),
+  post,
+]
 export const withGot = withSingle
 
 // The slot minus 'got' posts: those are status, never stored or shown as messages.

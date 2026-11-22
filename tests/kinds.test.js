@@ -267,3 +267,61 @@ describe("plans (Let's meet)", async () => {
     expect(text.endsWith('END:VCALENDAR\r\n')).toBe(true)
   })
 })
+
+describe('shared lists', async () => {
+  const {
+    makeList,
+    makeItems,
+    lists,
+    ownForReseed: reseed,
+    singleId,
+  } = await import('../src/kinds.js')
+
+  it('everyone adds; the newest tick by anyone wins; removed items go', () => {
+    const l = by(ME, makeList('Groceries', NOW - 9000))
+    const ref = `${ME}:${l.body.lid}`
+    const m1 = by(ME, makeItems(ref, null, { add: 'Milk' }, NOW - 8000))
+    const m2 = by(ME, makeItems(ref, m1.body, { add: 'Eggs' }, NOW - 7000))
+    const s1 = by(SAM, makeItems(ref, null, { add: 'Coffee' }, NOW - 6000))
+    const milk = `${ME}.${m2.body.add[0][0]}`
+    const eggs = `${ME}.${m2.body.add[1][0]}`
+    const s2 = by(SAM, makeItems(ref, s1.body, { mark: [milk, 'done'] }, NOW - 5000))
+    const m3 = by(ME, makeItems(ref, m2.body, { mark: [eggs, 'gone'] }, NOW - 4000))
+    const [list] = lists([l, m1, m2, s1, s2, m3])
+    expect(list.title).toBe('Groceries')
+    expect(list.items.map((i) => [i.text, i.state])).toEqual([
+      ['Milk', 'done'],
+      ['Coffee', 'open'],
+    ])
+    const s3 = by(SAM, makeItems(ref, s2.body, { mark: [milk, 'open'] }, NOW - 3000))
+    expect(lists([l, m2, s3, m3])[0].items[0].state).toBe('open')
+  })
+
+  it('renaming and closing; members only in groups; bad bodies refused', () => {
+    const l = by(ME, makeList('Set list', NOW - 3000))
+    const renamed = by(ME, makeList('Set list (Fri)', NOW - 2000, l.body.lid))
+    expect(lists([l, renamed])[0].title).toBe('Set list (Fri)')
+    const closed = by(ME, makeList('Set list (Fri)', NOW - 1000, l.body.lid, true))
+    expect(lists([l, renamed, closed])).toEqual([])
+    expect(lists([l], { members: [SAM] })).toEqual([])
+    expect(() => makeList('  ', NOW)).toThrow()
+    expect(
+      validBody('items', { list: `${ME}:aaaaaaaaaaaa`, add: [['short', 'x', 1]], marks: {} }),
+    ).toBe(false)
+    expect(
+      validBody('items', { list: `${ME}:aaaaaaaaaaaa`, add: [['aaaaaaaaaaaa', 'x']], marks: {} }),
+    ).toBe(false)
+  })
+
+  it('one items post per person per list is kept on reseed', () => {
+    const a1 = by(ME, makeItems(`${ME}:aaaaaaaaaaaa`, null, { add: 'x' }, NOW - 3000))
+    const a2 = by(ME, makeItems(`${ME}:aaaaaaaaaaaa`, a1.body, { add: 'y' }, NOW - 2000))
+    const b1 = by(ME, makeItems(`${ME}:bbbbbbbbbbbb`, null, { add: 'z' }, NOW - 1000))
+    const out = reseed([a1, a2, b1], ME)
+    expect(out.length).toBe(2)
+    expect(out.map((p) => singleId({ ...p, userId: ME })).sort()).toEqual([
+      `items|${ME}:aaaaaaaaaaaa`,
+      `items|${ME}:bbbbbbbbbbbb`,
+    ])
+  })
+})
