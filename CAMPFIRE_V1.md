@@ -307,6 +307,27 @@ Not a popularity contest: Campfire is for the people you actually know.
 15. **Field test** with real friends for weeks; fix only bugs. Then **lock V1**: tag it, freeze
     the formats, publish this spec.
 
+## 8b. Open design questions for the remaining work (2026-11-22)
+
+- **MQTT as a second signalling path (D6):** evaluated. Trystero has an MQTT strategy
+  (`@trystero-p2p/mqtt` 0.27.0, which pulls in the `mqtt` client library: a new dependency
+  needing approval). Using it means joining every room twice (Nostr + MQTT), costing battery
+  and duplicate connections, and public MQTT brokers are company-run like Nostr relays.
+  *Recommended: not for V1.* Friend-shared relays (done) already remove the fixed list; if the
+  Nostr ecosystem ever fades, an app update can switch strategy.
+- **One you, many devices:** two shapes.
+  (a) *Move to a new phone*: the identity (keys, friends, groups) moves in person to the new
+  device; the old one stops. Simple and robust; also the basis for social recovery.
+  (b) *Both at once* (phone + computer): each device keeps its own key; a `link` post tells
+  friends "these devices are one person", friends' apps accept the extra device into the same
+  1:1 rooms and show one name; groups admit the device via the owner. Considerably more
+  complex (room membership, groups and circles all learn about linked devices).
+  *Recommended: (a) first, then (b).*
+- **Social recovery:** k-of-n friends hold Shamir shares of a recovery key; each also holds the
+  encrypted recovery bundle (identity + friends + groups). *Proposed default: 3 of 5 friends.*
+- **Hold the flame:** keeping relays alive after a swipe-away needs the web view to live in the
+  background service instead of the screen (native work, tested on a phone).
+
 ## 9. Decisions (locked 2026-11-22)
 
 - **D1** Bundle the Android app's code: **yes**, and test it on real phones.
