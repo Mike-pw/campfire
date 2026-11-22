@@ -30,7 +30,12 @@ import { absorb, gotUpTo, makeGot, makePost, withoutGot } from './feed.js'
 import {
   conversation,
   latestPerAuthor,
+  applyChanges,
   makeEdit,
+  makeMention,
+  mentionsOf,
+  reactionsFor,
+  refOf,
   makeProfile,
   makeReacts,
   makeReply,
@@ -43,6 +48,7 @@ import {
 import {
   closeMembership,
   commentsFor,
+  validGroupBody,
   emptyGroupSlot,
   fitGroupSlot,
   makeComment,
@@ -999,7 +1005,7 @@ function searchMessages(query) {
           open: () => openTopic(gid, t.key),
         })
       const opts = { members: group.members, now: Date.now(), keepMs: getRetentionMs() }
-      for (const c of commentsFor(seenFor(gchan(gid)), t.key, opts)) {
+      for (const c of commentsFor(groupPosts(gid), t.key, opts)) {
         if (!matches(c.body.text, query)) continue
         found.push({
           where: group.name,
@@ -1125,6 +1131,7 @@ function groupFeed(gid, userId, slot) {
     const fresh = absorb(seenFor(channelId), id, s, cutoff)
     if (fresh.length) {
       app.vault?.save(channelId, fresh).catch(() => {})
+      if (fresh.some((p) => p.kind === 'unsend')) purgeUnsent(channelId)
     }
     setVotes(gid, id, s.votes, s.v === 2 ? { vt: s.vt, vsig: s.vsig } : null)
   }
@@ -1531,6 +1538,7 @@ async function receiveCarried(gid, fromUserId, give) {
   }
   if (fresh.length) {
     app.vault?.save(channelId, fresh).catch(() => {})
+    if (fresh.some((p) => p.kind === 'unsend')) purgeUnsent(channelId)
     checkEnded(gid) // a carried "ended" record counts too
   }
   for (const { a, vt, votes, vsig } of give.v) {
@@ -1547,10 +1555,16 @@ async function receiveCarried(gid, fromUserId, give) {
   if (fresh.length || give.v.length) app.refresh()
 }
 
+// A group's posts as they now stand: edits applied, unsent ones gone (kinds.js applyChanges).
+function groupPosts(gid) {
+  const applied = applyChanges([...seenFor(gchan(gid)).values()], { validFor: validGroupBody })
+  return new Map(applied.map((p) => [refOf(p), p]))
+}
+
 function groupTopics(gid, sort = 'top') {
   const group = getGroup(gid)
   if (!group) return []
-  return topicList(seenFor(gchan(gid)), gstate(gid).votes, {
+  return topicList(groupPosts(gid), gstate(gid).votes, {
     members: group.members,
     now: Date.now(),
     keepMs: getRetentionMs(),
@@ -1564,17 +1578,28 @@ function groupPreview(group, marks) {
   const keepFrom = Date.now() - getRetentionMs()
   const members = new Set(group.members)
   let last = null
-  for (const p of seenFor(gchan(group.id)).values()) {
-    if (!['topic', 'comment'].includes(p.kind) || !members.has(p.userId) || p.ts < keepFrom)
+  for (const p of groupPosts(group.id).values()) {
+    if (
+      !['topic', 'comment', 'reply'].includes(p.kind) ||
+      !members.has(p.userId) ||
+      p.ts < keepFrom
+    )
       continue
     if (!last || p.ts > last.ts) last = p
   }
   if (!last) return { preview: '', unread: false }
   const text = (last.kind === 'topic' ? last.body.title : last.body.text).replace(/\s+/g, ' ')
+  const since = marks[gchan(group.id)] ?? 0
   return {
     ts: last.ts,
     preview: `${nameIn(group)(last.userId)}: ${text.length > 60 ? `${text.slice(0, 60)}…` : text}`,
-    unread: last.userId !== app.me.userId && last.ts > (marks[gchan(group.id)] ?? 0),
+    unread: last.userId !== app.me.userId && last.ts > since,
+    // "@": someone mentioned you since you last looked (no notification, ever).
+    mentioned:
+      mentionsOf([...seenFor(gchan(group.id)).values()], app.me.userId, {
+        since,
+        members: group.members,
+      }).length > 0,
   }
 }
 
@@ -1715,20 +1740,88 @@ function openNewTopic(gid) {
 }
 
 function openTopic(gid, key) {
+  const channelId = gchan(gid)
+  const opts = () => ({ members: getGroup(gid).members, now: Date.now(), keepMs: getRetentionMs() })
+  const raw = (ref) => seenFor(channelId).get(ref)
+  // After posting something that mentions people, say who (CAMPFIRE_V1.md 5.4 `mention`).
+  const withMentions = async (post, who) => {
+    await postToGroup(gid, post)
+    const others = (who ?? []).filter((id) => id !== app.me.userId)
+    if (others.length)
+      await postToGroup(gid, makeMention({ userId: app.me.userId, ...post }, others, Date.now()))
+  }
+  const editTopic = (topic) =>
+    show((root) =>
+      renderNewTopic(root, {
+        groupName: getGroup(gid)?.name ?? '',
+        initial: topic.body,
+        onPost: async (title, text) => {
+          await postToGroup(gid, makeEdit(raw(key), { title, text }, Date.now()))
+          openTopic(gid, key)
+        },
+        onBack: () => openTopic(gid, key),
+      }),
+    )
   show((root) => {
-    const opts = () => ({
-      members: getGroup(gid).members,
-      now: Date.now(),
-      keepMs: getRetentionMs(),
-    })
     app.refresh = renderTopic(root, {
+      me: app.me.userId,
       groupName: getGroup(gid)?.name ?? '',
       getTopic: () => groupTopics(gid).find((t) => t.key === key),
-      getComments: () => commentsFor(seenFor(gchan(gid)), key, opts()),
+      getComments: () => {
+        const posts = groupPosts(gid)
+        return commentsFor(posts, key, opts()).map((c) => {
+          const target = c.kind === 'reply' ? posts.get(c.body.re) : null
+          return {
+            ...c,
+            key: refOf(c),
+            quote:
+              c.kind !== 'reply'
+                ? null
+                : target
+                  ? {
+                      userId: target.userId,
+                      text: target.kind === 'topic' ? target.body.title : target.body.text,
+                    }
+                  : { gone: true },
+          }
+        })
+      },
+      getReactions: () => reactionsFor([...seenFor(channelId).values()], app.me.userId),
+      getMembers: () =>
+        getGroup(gid)
+          .members.filter((id) => id !== app.me.userId)
+          .map((id) => ({ userId: id, name: nameIn(getGroup(gid))(id) })),
       myVote: () => gstate(gid).votes.get(app.me.userId)?.[key] ?? 0,
       nameOf: (id) => nameIn(getGroup(gid))(id),
       onVote: (v) => vote(gid, key, v),
-      onComment: (text) => postToGroup(gid, makeComment(key, text, Date.now())),
+      onComment: (text, who) => withMentions(makeComment(key, text, Date.now()), who),
+      onReply: (re, text, who) => withMentions(makeReply(re, text, Date.now(), key), who),
+      onEdit: (ref, text) => {
+        const original = raw(ref)
+        if (!original || original.userId !== app.me.userId) throw new Error('Not yours')
+        return postToGroup(gid, makeEdit(original, text, Date.now()))
+      },
+      onEditTopic: editTopic,
+      onUnsend: async (ref) => {
+        const target = raw(ref)
+        if (!target || target.userId !== app.me.userId) return
+        const unsend = makeUnsend(target, Date.now())
+        await writeGroupSlot(gid, (slot) => ({
+          ...slot,
+          posts: [...slot.posts.filter((p) => p.id !== target.id), unsend],
+        }))
+        purgeUnsent(channelId)
+        if (ref === key) return openGroup(gid)
+        app.refresh()
+      },
+      onReact: (ref, emoji) =>
+        writeGroupSlot(gid, (slot) => ({
+          ...slot,
+          posts: [
+            ...slot.posts.filter((p) => p.kind !== 'reacts'),
+            makeReacts(myLatest(channelId, 'reacts')?.body.on, ref, emoji, Date.now()),
+          ],
+        })),
       onBack: () => openGroup(gid),
     })
     markGroupRead(gid)

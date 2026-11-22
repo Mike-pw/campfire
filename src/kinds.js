@@ -4,7 +4,7 @@
 //
 // Envelope checks (id, kind, ts, size) happen in feed.js / forum.js. Here, a post that doesn't
 // fit its kind's rules is simply ignored: never shown, never applied (rule C1).
-import { MAX_TEXT } from './config.js'
+import { MAX_COMMENT, MAX_TEXT, MAX_TITLE, MAX_TOPIC_TEXT } from './config.js'
 import { randomBase64url } from './crypto.js'
 
 export const REF_RE = /^[0-9A-Za-z]{22}:[A-Za-z0-9_-]{12}$/ // "<authorUserId>:<postId>"
@@ -13,6 +13,7 @@ export const SHOWN_KINDS = ['text', 'reply'] // kinds that appear as messages in
 export const SINGLE_KINDS = ['got', 'reacts', 'profile']
 export const REACTIONS = ['❤️', '😂', '👍', '😮', '😢', '🔥'] // offered in the app; any emoji is accepted
 export const MAX_REACTS = 40
+export const MAX_MENTIONS = 20
 export const MAX_EMOJI_UNITS = 16 // UTF-16 code units: room for flags, skin tones, ZWJ families
 export const PALETTE_SIZE = 12
 
@@ -38,11 +39,19 @@ export const refOf = (post) => `${post.userId}:${post.id}`
 
 const RULES = {
   text: (b) => textOk(b, MAX_TEXT),
+  // 1:1 replies are messages (500); group replies live in a topic's thread like comments (1000).
   reply: (b) =>
     onlyKeys(b, ['re', 'text'], ['on']) &&
     REF_RE.test(b.re) &&
-    textOk(b.text, MAX_TEXT) &&
-    (b.on === undefined || REF_RE.test(b.on)),
+    (b.on === undefined || REF_RE.test(b.on)) &&
+    textOk(b.text, b.on === undefined ? MAX_TEXT : MAX_COMMENT),
+  mention: (b) =>
+    onlyKeys(b, ['re', 'who']) &&
+    REF_RE.test(b.re) &&
+    Array.isArray(b.who) &&
+    b.who.length >= 1 &&
+    b.who.length <= MAX_MENTIONS &&
+    b.who.every((id) => typeof id === 'string' && /^[0-9A-Za-z]{22}$/.test(id)),
   edit: (b) => onlyKeys(b, ['re', 'body']) && REF_RE.test(b.re),
   unsend: (b) => onlyKeys(b, ['re']) && REF_RE.test(b.re),
   reacts: (b) =>
@@ -65,21 +74,39 @@ export const validBody = (kind, body) => Boolean(RULES[kind]?.(body))
 
 const post = (kind, body, now) => ({ id: randomBase64url(9), kind, ts: now, body })
 
-export function makeReply(re, text, now) {
+// `on` (groups): the topic this reply belongs to.
+export function makeReply(re, text, now, on) {
   const body = { re, text: typeof text === 'string' ? text.trim() : '' }
+  if (on) body.on = on
   if (!body.text) throw new Error('Empty message')
-  if (chars(body.text) > MAX_TEXT) throw new Error('Message too long')
+  if (chars(body.text) > (on ? MAX_COMMENT : MAX_TEXT)) throw new Error('Message too long')
   return post('reply', body, now)
 }
 
-// An edit carries the whole new body of the original post's kind.
-export function makeEdit(original, text, now) {
-  const clean = typeof text === 'string' ? text.trim() : ''
-  if (!clean) throw new Error('Empty message')
-  if (chars(clean) > MAX_TEXT) throw new Error('Message too long')
-  const body = original.kind === 'reply' ? { ...original.body, text: clean } : clean
+// An edit carries the whole new body of the original post's kind. `next` is the new text, or
+// { title, text } for a group topic.
+export function makeEdit(original, next, now) {
+  let body
+  if (original.kind === 'topic') {
+    const title = typeof next?.title === 'string' ? next.title.trim() : ''
+    const text = typeof next?.text === 'string' ? next.text.trim() : ''
+    if (!title) throw new Error('Title needed')
+    if (chars(title) > MAX_TITLE) throw new Error('Title too long')
+    if (chars(text) > MAX_TOPIC_TEXT) throw new Error('Text too long')
+    body = { title, text }
+  } else {
+    const clean = typeof next === 'string' ? next.trim() : ''
+    const max = original.kind === 'comment' || original.body?.on ? MAX_COMMENT : MAX_TEXT
+    if (!clean) throw new Error('Empty message')
+    if (chars(clean) > max) throw new Error('Message too long')
+    body = original.kind === 'text' ? clean : { ...original.body, text: clean }
+  }
   return post('edit', { re: refOf(original), body }, now)
 }
+
+// "@Sam" in a group: sent next to the post that mentions them.
+export const makeMention = (target, who, now) =>
+  post('mention', { re: refOf(target), who: [...new Set(who)].slice(0, MAX_MENTIONS) }, now)
 
 export const makeUnsend = (target, now) => post('unsend', { re: refOf(target) }, now)
 
@@ -119,20 +146,69 @@ export function unsentRefs(posts) {
   return gone
 }
 
-// The newest valid edit per ref, by the ref's author, whose body fits the original's kind.
-function editsFor(posts, byRef) {
+// Edits and unsends applied: the posts as they now stand. Unsent posts (and edits/unsends that
+// aren't by the original author) are dropped; an edited post gets the newest edit's body and
+// `edited: true`. `validFor(kind, body)` checks bodies of kinds kinds.js doesn't own (a group
+// topic or comment, via forum.js). Posts of kinds kinds.js owns that break its rules are dropped.
+export function applyChanges(posts, { validFor = validBody } = {}) {
+  const ok = (p) => (RULES[p.kind] ? validBody(p.kind, p.body) : true)
+  const clean = posts.filter(ok)
+  const gone = unsentRefs(clean)
+  const byRef = new Map(clean.map((p) => [refOf(p), p]))
   const edits = new Map()
-  for (const p of posts) {
-    if (p.kind !== 'edit' || !validBody('edit', p.body)) continue
+  for (const p of clean) {
+    if (p.kind !== 'edit') continue
     const { re, body } = p.body
     const original = byRef.get(re)
-    if (!original || refAuthor(re) !== p.userId || !validBody(original.kind, body)) continue
-    if (original.kind === 'reply' && (body.re !== original.body.re || body.on !== original.body.on))
+    if (!original || refAuthor(re) !== p.userId) continue
+    const bodyOk = RULES[original.kind]
+      ? validBody(original.kind, body)
+      : validFor(original.kind, body)
+    if (!bodyOk) continue
+    // A reply or comment can't be moved to another message or topic by editing it.
+    if (isObj(original.body) && (body.re !== original.body.re || body.on !== original.body.on))
       continue
     const prev = edits.get(re)
     if (!prev || p.ts > prev.ts) edits.set(re, { body, ts: p.ts })
   }
-  return edits
+  return clean
+    .filter((p) => !gone.has(refOf(p)) && !['edit', 'unsend'].includes(p.kind))
+    .map((p) => {
+      const e = edits.get(refOf(p))
+      return e ? { ...p, body: e.body, edited: true } : p
+    })
+}
+
+// Reactions per ref, from each person's newest 'reacts': Map ref -> [{ emoji, count, mine }].
+export function reactionsFor(posts, me) {
+  const byRef = new Map() // ref -> Map emoji -> Set userId
+  for (const [userId, r] of latestPerAuthor(posts, 'reacts')) {
+    for (const [ref, emoji] of Object.entries(r.body.on)) {
+      if (!byRef.has(ref)) byRef.set(ref, new Map())
+      const byEmoji = byRef.get(ref)
+      if (!byEmoji.has(emoji)) byEmoji.set(emoji, new Set())
+      byEmoji.get(emoji).add(userId)
+    }
+  }
+  const out = new Map()
+  for (const [ref, byEmoji] of byRef) {
+    out.set(
+      ref,
+      [...byEmoji].map(([emoji, who]) => ({ emoji, count: who.size, mine: who.has(me) })),
+    )
+  }
+  return out
+}
+
+// Refs of posts that mention `me` (by a member, newer than `since`).
+export function mentionsOf(posts, me, { since = 0, members = null } = {}) {
+  const refs = []
+  for (const p of posts) {
+    if (p.kind !== 'mention' || p.ts <= since || !validBody('mention', p.body)) continue
+    if (members && !members.includes(p.userId)) continue
+    if (refAuthor(p.body.re) === p.userId && p.body.who.includes(me)) refs.push(p.body.re)
+  }
+  return refs
 }
 
 const textOf = (kind, body) => (kind === 'text' ? body : body.text)
@@ -142,47 +218,29 @@ const textOf = (kind, body) => (kind === 'text' ? body : body.text)
 // quote: { userId, text } | { gone: true } (unsent or no longer kept).
 export function conversation(posts, { me, now, keepMs }) {
   const all = posts.filter((p) => p.ts >= now - keepMs)
-  const gone = unsentRefs(all)
+  const current = applyChanges(all)
   const byRef = new Map()
-  for (const p of all) {
-    if (SHOWN_KINDS.includes(p.kind) && validBody(p.kind, p.body)) byRef.set(refOf(p), p)
-  }
-  const edits = editsFor(all, byRef)
-  const reactions = new Map() // ref -> Map emoji -> Set userId
-  for (const [userId, r] of latestPerAuthor(all, 'reacts')) {
-    for (const [ref, emoji] of Object.entries(r.body.on)) {
-      if (!reactions.has(ref)) reactions.set(ref, new Map())
-      const byEmoji = reactions.get(ref)
-      if (!byEmoji.has(emoji)) byEmoji.set(emoji, new Set())
-      byEmoji.get(emoji).add(userId)
-    }
-  }
-  const shown = (ref) => byRef.has(ref) && !gone.has(ref)
-  const currentText = (ref) => {
-    const p = byRef.get(ref)
-    return textOf(p.kind, edits.get(ref)?.body ?? p.body)
-  }
+  for (const p of current) if (SHOWN_KINDS.includes(p.kind)) byRef.set(refOf(p), p)
+  const reactions = reactionsFor(all, me)
   return [...byRef.entries()]
-    .filter(([ref]) => !gone.has(ref))
     .map(([ref, p]) => ({
       key: ref,
       userId: p.userId,
       id: p.id,
       kind: p.kind,
       ts: p.ts,
-      text: currentText(ref),
-      edited: edits.has(ref),
+      text: textOf(p.kind, p.body),
+      edited: Boolean(p.edited),
       quote:
         p.kind === 'reply'
-          ? shown(p.body.re)
-            ? { userId: refAuthor(p.body.re), text: currentText(p.body.re) }
+          ? byRef.has(p.body.re)
+            ? {
+                userId: refAuthor(p.body.re),
+                text: textOf(byRef.get(p.body.re).kind, byRef.get(p.body.re).body),
+              }
             : { gone: true }
           : null,
-      reactions: [...(reactions.get(ref) ?? new Map())].map(([emoji, who]) => ({
-        emoji,
-        count: who.size,
-        mine: who.has(me),
-      })),
+      reactions: reactions.get(ref) ?? [],
     }))
     .sort((a, b) => a.ts - b.ts || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 }

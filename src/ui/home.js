@@ -40,10 +40,10 @@ export function renderHome(
       node: row({
         lead: avatar(g.name, g.id, { group: true }),
         title: g.name,
-        subtitle: g.preview || `${g.members} members`,
+        subtitle: `${g.mentioned ? '@ ' : ''}${g.preview || `${g.members} members`}`,
         meta: g.ts ? shortTime(g.ts) : '',
         unread: g.unread,
-        label: `${g.name}, group${g.unread ? ', unread' : ''}`,
+        label: `${g.name}, group${g.mentioned ? ', you were mentioned' : ''}${g.unread ? ', unread' : ''}`,
         onclick: () => onOpenGroup(g.id),
       }),
     })),
