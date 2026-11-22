@@ -1,0 +1,228 @@
+# Campfire V1 — launch spec (decisions locked 2026-11-22)
+
+Status: **scope and decisions locked by Mike; build in progress.** Items marked **[build]** are
+still to do. Mike's rule: **build as if V1 is all there is and ever will be**, even if it takes a
+year. Prefer tried-and-true, decades-old standards (hyperlinks, `geo:` URIs, iCalendar, Unicode,
+WebRTC, standard cryptography) over anything trendy, and link out to the tools people already
+use instead of rebuilding them. A V2 stays possible, but nothing should need one.
+
+---
+
+## 1. What Campfire is
+
+A messenger for people who have **met in person**. You add someone by scanning a code on their
+phone while you're together. Messages go **phone to phone**, end-to-end encrypted, and exist
+**only on the devices of the people in the conversation**. No accounts, no phone numbers, no
+company in the middle, and the people using Campfire are its network.
+
+### Guiding principles (decided)
+
+1. **Every connection starts in person.** No remote pairing, no directory, no "people you may know".
+2. **Nothing about you is shared without your consent.** No read receipts, no online status, no
+   typing indicators, no location. You choose what to share (a message, a reaction, "Going").
+3. **Messages live only on people's devices.** Never on a server, not even encrypted.
+4. **The users are the infrastructure.** Not Big Tech, and not Campfire the project. Anything
+   central must be optional, replaceable, and unable to read anything.
+5. **Help people's lives, don't take them over.** No feeds to scroll, no streaks, no engagement
+   tricks. Async is fine: if what friends share is worth it, people will open the app.
+6. **Small, text-first, long-lived.** Every feature must justify its weight. V1 should be able to
+   run unchanged for years.
+7. **Old and new versions always work together** (section 5).
+
+---
+
+## 2. V1 does
+
+| Area | What it does |
+|---|---|
+| **You** | One identity per device, created on the device. A name you choose. Three "words" that friends compare to verify you. |
+| **Adding friends** | In person only: scan a *living* QR (it changes every 5 s, so a screenshot is useless) and compare words aloud. Optional NFC tap on Android. |
+| **1:1 chat** | Text and emoji (500 characters), tappable links (no previews), **Sending… → Delivered** (reached their phone, never "read"). **[build] Reactions.** **[build] Carried by mutual friends**: sealed envelopes that friends you share hold and pass on, so a message arrives even if you and the sender are never online at the same time (only the recipient can open it; carriers can't tell who it's for). |
+| **Groups** | Formed in person (everyone scans one code) or by vouching (invite a friend you've met). Topics, comments, 👍/👎 votes, sort by votes or time. Types: **Open**, **Close circle** (everyone has met everyone), **Sealed circle** (fixed members; ends if anyone leaves). |
+| **Vault** | A group's shared notes that open only when every key holder is together in person. |
+| **Plans** | **[build] Event card:** what / when / where, in a 1:1 chat or group. Going · Maybe · Can't. "Map" is a standard `geo:` / map link that opens your own maps app; "Add to calendar" is a standard iCalendar (`.ics`) event your own calendar app opens. The creator can edit or cancel. |
+| **One you, many devices** | **[build]** Link your phone and computer in person (scan between your own devices). Friends see one "you"; messages reach all your devices. |
+| **Social recovery** | **[build]** Choose a few friends who each hold a piece of your recovery secret. Lose your phone, meet enough of them in person, and your identity and friends come back on a new phone. |
+| **Embers** | **[build]** Friends you haven't talked to in ~3 months fold into a quiet "Embers" list; the app checks in with them a few times a day instead of staying connected. Opening their chat relights them. Nobody is dropped or told anything. |
+| **Keeping messages** | On your device for 1, 7 or 30 days (your choice; default 7). "Forget all messages". |
+| **Friends network** | Your app relays for friends while it's open, and carries group posts (and sealed 1:1 envelopes) for people who were away ("Carry for friends", on by default, can be switched off). **[build] Hold the flame:** optional setting to keep relaying after you swipe the app away. |
+| **No notifications** | Campfire never interrupts you. Nobody can consent to being interrupted by someone else, so it doesn't happen: you open Campfire when *you* think of it, and new messages are already waiting (unread conversations shown in bold). **[build]** remove the 0.4.0 notifications. |
+| **Safety** | Block someone. Plain-language errors ("Couldn't light that message"). |
+| **Updates** | The Android app offers "A new Campfire app is ready" when a newer one exists. |
+
+---
+
+## 3. V1 does NOT do (by design)
+
+- **No accounts, phone numbers or email.** No contact upload, no directory, no search for people.
+- **No read receipts, online status, last seen or typing indicators.**
+- **No notifications and no push servers.** Campfire never interrupts you.
+- **No app stores, ever** (Play Store, App Store).
+- **No message storage on any server**, including backups. Lose the phone and you lose its messages.
+- **No link previews and no auto-loading images.** Campfire never fetches a link.
+- **No photos, files, voice notes, or calls.** Text-first; share links instead. (Big files: use
+  Quick Share, LocalSend or a cable. A separate "family" app could reuse Campfire's trust later.)
+- **No location permission.** Places are text you type.
+- **No remote pairing** (video-call pairing is a possible later, clearly labelled, lower trust).
+- **No ads, analytics, crash reporting or tracking of any kind.**
+- **No central moderation.** Groups are small and made of people who've met; block and leave are the tools.
+- **No native iPhone app** (that would need the App Store). iPhone uses the Home Screen web app.
+- **No pairing over video calls**: every connection starts in person.
+
+---
+
+## 4. Infrastructure: what exists, who runs it, what it can see
+
+Honest summary: on today's internet, two phones that have just woken up need *some* reachable
+meeting point to find each other (phones on mobile data can't be reached directly). Campfire's
+goal is that no such point is **ours**, **required** or **able to read anything**.
+
+| Piece | Run by | Used for | Can see | If it disappears |
+|---|---|---|---|---|
+| **Signalling relays** (5 public Nostr relays) | Independent volunteers/companies | Helping two phones find each other | IP addresses, timing, an encrypted handshake for a random-looking room name. Not who you are, not messages | With all 5 gone, new connections fail. Any 1 is enough |
+| **STUN** (Cloudflare public STUN) | Cloudflare | Each phone learning its own public address | IP addresses | Some direct connections fail; others still work |
+| **TURN relay** (Cloudflare, via our Worker `/api/turn`) | Cloudflare (our account) | Last-resort forwarding when no direct path works | IP addresses, encrypted packets it can't read | Phones behind strict networks can't connect to each other directly |
+| **Website** (Cloudflare Worker) | Us | Serving the app (web, iPhone, *and currently the Android app's screens*), the APK, the TURN credentials | IP addresses of people loading the app | **Today: the Android app stops working too.** See decision D1 |
+| GitHub + CI | Us | Development only | Code | Nothing for users |
+
+**Long-term (post-V1) direction:** friends' devices introduce and relay for each other
+(replacing TURN and mostly replacing signalling); the relay list is shared friend-to-friend so
+no single list is authoritative; updates pass phone to phone (Android verifies our signature).
+
+### D1. Bundle the app's code into the Android app — **decided: yes** **[build]**
+
+Today the Android app loads its screens from the website. That makes updates instant, but it
+means (a) the website is a central point the app can't live without, and (b) whoever controls
+the website controls every user's app (a trust risk). Bundling the code into the APK fixes
+both; the cost is that every change needs a new APK (offered by the in-app update card, and
+later passed phone to phone). **Do the compatibility fixes (section 5.3) first**, while updates
+are still instant, then bundle.
+
+iPhone (Home Screen web app) and desktop (web app) always load from a website: that's how web
+apps work, and with no app stores ever, **iPhone users will always depend on a website**. To
+keep that light: the site is plain static files that anyone could host or mirror.
+
+### D6. Signalling that outlives trends **[build]**
+
+Nostr (2020) is the youngest piece Campfire relies on. For V1: (a) friends' phones share the
+relay addresses that work for them, so the list can change without an app update, and
+(b) evaluate a second, older standard for signalling (MQTT, an ISO standard) so Campfire
+doesn't depend on one ecosystem. TURN stays on our Cloudflare account; if it ever goes away,
+most connections still work directly and the rest fall back to relaying through friends.
+
+---
+
+## 5. The compatibility contract (the part that makes a long-lived V1 possible)
+
+Goal: **a V1 phone and a V5 phone can still talk**, in both directions, and an old phone never
+breaks because of something new. Everything new must *degrade gracefully* on older versions.
+
+### 5.1 Frozen in V1 (never change meaning)
+
+- **Pairing codes:** `#pair=` / `#join=` / `#vault=` + secret + living-frame suffix.
+- **Room derivation labels:** `campfire/chat-room/v1`, `chat-pw/v1`, `pair-room/v1`,
+  `pair-pw/v1`, `group-room/v1`, `group-pw/v1`, `group-id/v1`, `APP_ID`.
+- **1:1 slot:** `{ v: 1, name, posts: [{ id, kind, ts, body }] }`.
+- **Group slot:** v2 `{ v, name, admitted, votes, posts, keys, vt, vsig }`; v1 still read.
+- **Post kinds and bodies:** `text`, `invite`, `got`; group `topic`, `comment`, `seal`,
+  `dissolve`, `vaultdef`, `vaultnote`; signature bytes per kind (`signing.js`).
+- **Carry actions** (`carry:have` / `carry:give`), vault actions, welcome/invite formats.
+- **Trystero 0.27 wire protocol** (pinned). Upgrading Trystero is a protocol change: only after
+  a test proves the new version talks to the old one.
+
+### 5.2 Rules for every future version
+
+1. **New features are new post kinds.** Never new top-level slot fields, never new fields in an
+   existing kind's body. (Old versions check these exactly and would reject the whole slot.)
+2. **Every version accepts and ignores kinds it doesn't know** (≤ 2 KB body), signed or not.
+3. **Status-like data is one post per person, replaced** (like `got`): reactions, RSVPs. Each
+   person's slot holds only 50 posts, so per-item status posts would push out real messages.
+4. **New versions read every V1 format forever** (posts expire in ≤ 30 days anyway; stored
+   contacts, groups and keys must load forever).
+5. **Names with `/v1` never change meaning.** A new scheme gets `/v2` and both are supported.
+6. **Golden fixtures:** a frozen set of real V1 messages lives in `tests/fixtures/v1/`; every
+   future build must accept them, and V1's validator must accept the fixtures of every new kind.
+
+### 5.3 Fixes needed before V1 is frozen **[build]**
+
+Found while writing this spec. All are website-only today; after D1 they'd need everyone to
+update, so do them first.
+
+- **C1. One bad post shouldn't silence a person.** Today one malformed post makes the whole
+  slot invalid. Validators should drop bad *posts* and keep the rest (top-level stays strict).
+- **C2. Carry what you don't understand.** Carrying (and signature checking) only works for
+  kinds this version knows. Add one **generic signature form** for all new kinds (canonical
+  JSON of `{ id, kind, ts, body }`), so old phones can verify and carry new kinds (events,
+  reactions) for friends.
+- **C3. Golden fixtures** (5.2 rule 6) + a test that runs the V1 validators over future kinds.
+- **C4. Document limits as part of the contract** (section 7), since older phones enforce them.
+
+### 5.4 New V1 kinds (specified now, so they're frozen with V1) **[build]**
+
+- `react` (one per person per conversation, replaced):
+  `{ on: { "<authorId>:<postId>": "<emoji>" } }` — at most 40 entries; an empty string removes one.
+- `event`: `{ eid, title, start, end?, tz, place, note?, cancelled? }`
+  — `start`/`end` are epoch ms, `tz` an IANA zone (shown in your own zone), `place` free text
+  (≤ 200), `note` ≤ 500. An edit is a newer `event` with the same `eid` from the same author.
+- `rsvp` (one per person per conversation, replaced): `{ on: { "<authorId>:<eid>": "yes" | "maybe" | "no" } }`.
+- In groups all three are signed with the generic form (C2) and carried.
+
+---
+
+## 6. Platforms and distribution
+
+| Platform | V1 app | How people get it |
+|---|---|---|
+| Android | Native app (Capacitor), release-signed, code bundled inside | Download from the website ("get the app" page); updates via the in-app card, later phone to phone |
+| iPhone | Web app added to the Home Screen | Website → Share → Add to Home Screen |
+| Computers | Web app | Website |
+
+**No app stores, ever** (decided).
+
+---
+
+## 7. Limits (part of the contract: older phones enforce these)
+
+Only limits that other phones check are part of the contract. Local limits (how many friends
+or groups *you* keep) can change in any version.
+
+| Limit | Value | Contract? |
+|---|---|---|
+| Group members | **150** (Dunbar's number) **[build]** raise from 20 | Yes |
+| Friends | **150** target (local; real capacity to be measured, helped by Embers) | No |
+| Groups you're in | 10 → revisit after measuring | No |
+| Message / topic title / topic text / comment | 500 / 120 / 2,000 / 1,000 characters | Yes |
+| Posts kept per person per conversation | 50 | Yes |
+| Slot size / unknown-kind body | 64 KB / 2 KB | Yes |
+| Keep messages | 1 / 7 / 30 days | Yes (≤ 30) |
+
+Not a popularity contest: Campfire is for the people you actually know.
+
+---
+
+## 8. Remaining work to reach V1 (proposed order)
+
+1. **Compatibility fixes C1–C4** and **group members → 150** (website-only, instant).
+2. **Remove notifications** (D2).
+3. **Reactions** and the **Event card** (`geo:` links, `.ics`).
+4. **Bundle the code into the Android app (D1)**; test on real phones.
+5. **1:1 carried by friends** (sealed envelopes).
+6. **One you, many devices.**
+7. **Social recovery.**
+8. **Embers** + measure how many friends a phone can keep.
+9. **Hold the flame.**
+10. **Signalling that outlives trends (D6).**
+11. **Field test** with real friends for weeks; fix only bugs. Then **lock V1**: tag it, freeze
+    the formats, publish this spec.
+
+Items 5–7 change the formats, so their kinds and envelopes get specified in section 5.4 before
+they're built.
+
+## 9. Decisions (locked 2026-11-22)
+
+- **D1** Bundle the Android app's code: **yes**, and test it on real phones.
+- **D2** Notifications: **none.** Campfire never interrupts anyone.
+- **D3** Limits: group members **150** (contract); friends ~150 (local) with Embers.
+- **D4** App stores: **never.**
+- **D5** Scope: file transfer **out**. **In** V1: 1:1 carried by friends, one you across devices,
+  social recovery, hold the flame.
