@@ -28,7 +28,7 @@ import {
   sealShare,
   splitKey,
 } from './safe.js'
-import { absorb, gotUpTo, makeGot, makePost, withoutGot } from './feed.js'
+import { absorb, cleanSlot, gotUpTo, makeGot, makePost, withoutGot } from './feed.js'
 import {
   conversation,
   latestPerAuthor,
@@ -98,6 +98,8 @@ import {
   connectivity,
   seedOwnSlot,
   sendCarry,
+  sendEnv,
+  everyoneHere,
   setGot,
   setOwnSlot,
   setSingle,
@@ -131,6 +133,7 @@ import { renderList, renderListForm } from './ui/lists.js'
 import { renderPoll, renderPollForm } from './ui/polls.js'
 import { newBallotKey } from './ballot.js'
 import { createPollNet } from './pollnet.js'
+import * as mailbox from './mailbox.js'
 import { renderCeremonyHost, renderCeremonyJoin, renderStartGroup } from './ui/ceremony.js'
 import { renderChat } from './ui/chat.js'
 import { renderFriend } from './ui/friend.js'
@@ -339,6 +342,7 @@ async function afterName(code) {
   app.words = await fingerprint(app.me.userId)
   await loadStoredMessages()
   startPollNet() // before groups connect: their rooms hand ballots to it
+  await loadEnvPool()
   // This device's post-signing key (kept in the vault; a fresh one each session without it).
   app.postKey = app.vault?.postKey ?? (await newPostKey())
   await Promise.all([...listContacts().map(connect), ...listGroups().map(connectGroup)])
@@ -450,7 +454,12 @@ const seenFor = (channelId) => {
 
 // A friend arriving/leaving or a new post redraws whatever is on screen.
 const channelHandlers = (channelId) => ({
-  onPresence: () => app.refresh(),
+  onPresence: (here) => {
+    if (here) offerEnvelopes(channelId, channelId.slice(7))
+    app.refresh()
+  },
+  onEnvHave: (userId, ids) => answerEnvelopes(channelId, userId, ids),
+  onEnvGive: (userId, envs) => receiveEnvelopes(envs).catch(() => {}),
   onFeed: (userId, slot) => {
     const theirs = userId !== app.me.userId // our own slot comes back through here too
     // Their 'got' tells us how far our messages reached their phone ("Delivered").
@@ -488,41 +497,34 @@ const chatView = (channelId) =>
 const myLatest = (channelId, kind) =>
   latestPerAuthor([...seenFor(channelId).values()], kind).get(app.me.userId)
 
+// Post into a 1:1 chat, and give friends a sealed copy if the friend is away.
+const postDirect = async (channelId, post) => {
+  await postToChannel(channelId, getName(), post, getRetentionMs())
+  alsoCarry(channelId, post)
+}
+
 const chatActions = (channelId) => ({
-  onSend: (text) =>
-    postToChannel(channelId, getName(), makePost(text, Date.now()), getRetentionMs()),
-  onReply: (ref, text) =>
-    postToChannel(channelId, getName(), makeReply(ref, text, Date.now()), getRetentionMs()),
+  onSend: (text) => postDirect(channelId, makePost(text, Date.now())),
+  onReply: (ref, text) => postDirect(channelId, makeReply(ref, text, Date.now())),
   onEdit: (key, text) => {
     const original = seenFor(channelId).get(key)
     if (!original || original.userId !== app.me.userId) throw new Error('Not yours')
-    return postToChannel(
-      channelId,
-      getName(),
-      makeEdit(original, text, Date.now()),
-      getRetentionMs(),
-    )
+    return postDirect(channelId, makeEdit(original, text, Date.now()))
   },
   onUnsend: async (key) => {
     const target = seenFor(channelId).get(key)
     if (!target || target.userId !== app.me.userId) return
-    await unsendFromChannel(
-      channelId,
-      getName(),
-      target.id,
-      makeUnsend(target, Date.now()),
-      getRetentionMs(),
-    )
+    const unsend = makeUnsend(target, Date.now())
+    await unsendFromChannel(channelId, getName(), target.id, unsend, getRetentionMs())
+    alsoCarry(channelId, unsend)
     purgeUnsent(channelId)
     app.refresh()
   },
-  onReact: (ref, emoji) =>
-    setSingle(
-      channelId,
-      getName(),
-      makeReacts(myLatest(channelId, 'reacts')?.body.on, ref, emoji, Date.now()),
-      getRetentionMs(),
-    ),
+  onReact: async (ref, emoji) => {
+    const post = makeReacts(myLatest(channelId, 'reacts')?.body.on, ref, emoji, Date.now())
+    await setSingle(channelId, getName(), post, getRetentionMs())
+    alsoCarry(channelId, post)
+  },
 })
 
 // Tell a friend how far their messages have reached this phone (1:1 "Delivered").
@@ -533,9 +535,110 @@ function acknowledge(channelId) {
   for (const p of seenFor(channelId).values()) if (p.userId === friendId && p.ts > upTo) upTo = p.ts
   if (!upTo || (acked.get(channelId) ?? 0) >= upTo) return
   acked.set(channelId, upTo)
-  setGot(channelId, getName(), makeGot(upTo, Date.now()), getRetentionMs()).catch(() =>
-    acked.delete(channelId),
+  const got = makeGot(upTo, Date.now())
+  setGot(channelId, getName(), got, getRetentionMs()).catch(() => acked.delete(channelId))
+  alsoCarry(channelId, got) // "Delivered" can travel via friends too
+}
+
+// ---- 1:1 envelopes carried by friends (mailbox.js) -------------------------------------------
+
+// The envelopes I carry for friends (and my own, until they reach someone). Kept in the vault.
+let envPool = new Map()
+let envSaveTimer = null
+const saveEnvPool = () => {
+  clearTimeout(envSaveTimer)
+  envSaveTimer = setTimeout(
+    () => app.vault?.saveShare('mailbox-v1', [...envPool.values()]).catch(() => {}),
+    1000,
   )
+}
+async function loadEnvPool() {
+  const saved = await app.vault?.getShare('mailbox-v1').catch(() => null)
+  if (!Array.isArray(saved)) return
+  const valid = saved.filter(mailbox.validEnvelope).map((e) => [e.id, e])
+  envPool = mailbox.trim(new Map(valid), Date.now())
+}
+
+// Tags addressed to me (friends × recent days), refreshed hourly and when friends change.
+let tagCache = { at: 0, count: -1, map: new Map() }
+async function myTags() {
+  const contacts = listContacts()
+  if (Date.now() - tagCache.at > 60 * 60 * 1000 || tagCache.count !== contacts.length) {
+    const map = await mailbox.myTags(contacts, Date.now())
+    tagCache = { at: Date.now(), count: contacts.length, map }
+  }
+  return tagCache.map
+}
+
+// After posting in a 1:1 chat while the friend is away: seal a copy and hand it to everyone here.
+function alsoCarry(channelId, post) {
+  if (!channelId.startsWith('direct:') || isOnline(channelId)) return
+  const contact = getContact(channelId.slice(7))
+  if (!contact) return
+  mailbox
+    .seal(contact.pairSecret, app.me.userId, post, Date.now())
+    .then((env) => {
+      envPool.set(env.id, env)
+      envPool = mailbox.trim(envPool, Date.now())
+      saveEnvPool()
+      for (const [room, userId] of everyoneHere()) {
+        if (userId === app.me.userId || userId === contact.userId) continue
+        sendEnv(room, 'give', userId, [env]).catch(() => {})
+      }
+    })
+    .catch(() => {})
+}
+
+// Someone arrived in a room: tell them which envelopes I have (they send what I lack, and v.v.).
+function offerEnvelopes(channelId, userId) {
+  if (!userId || userId === app.me.userId) return
+  sendEnv(channelId, 'have', userId, [...envPool.keys()]).catch(() => {})
+}
+
+function answerEnvelopes(channelId, userId, ids) {
+  if (!mailbox.validHave(ids)) return
+  for (const chunk of mailbox.missing(envPool, ids)) {
+    sendEnv(channelId, 'give', userId, chunk).catch(() => {})
+  }
+}
+
+// Envelopes arrived: open the ones for me (quietly; nobody learns which), carry the rest.
+async function receiveEnvelopes(envs) {
+  if (!mailbox.validGive(envs)) return
+  const tags = await myTags()
+  let carried = false
+  for (const env of envs) {
+    if (envPool.has(env.id)) continue
+    const contact = tags.get(env.tag)
+    const opened = contact ? await mailbox.open(contact, env) : null
+    if (opened) {
+      takeCarriedPost(`direct:${contact.userId}`, contact.userId, opened.post)
+    } else if (getCarry()) {
+      envPool.set(env.id, env)
+      carried = true
+    }
+  }
+  if (carried) {
+    envPool = mailbox.trim(envPool, Date.now())
+    saveEnvPool()
+  }
+}
+
+// A friend's post that came in an envelope: same checks as from their own slot.
+function takeCarriedPost(channelId, friendId, post) {
+  if (post?.kind === 'got') {
+    if (markDelivered(channelId, gotUpTo({ posts: [post] }))) app.refresh()
+    return
+  }
+  const slot = cleanSlot({ v: 1, name: 'x', posts: [post] }, Date.now())
+  const fresh = absorb(seenFor(channelId), friendId, slot, forgetCutoff(channelId))
+  if (!fresh.length) return
+  acknowledge(channelId)
+  app.vault?.save(channelId, fresh).catch(() => {})
+  if (fresh.some((p) => p.kind === 'unsend')) purgeUnsent(channelId)
+  if (fresh.some((p) => p.kind === 'invite')) scanInvites().then(() => app.refresh())
+  if (fresh.some((p) => p.kind === 'intro')) scanIntros()
+  app.refresh()
 }
 
 // ---- Vouching: a friend you met in person brings you into a group ------------------------
@@ -994,6 +1097,7 @@ async function connectGroup(group) {
     onPresence: (here, userId) => {
       if (here && userId) offerInventory(group.id, userId)
       if (here && userId) pollNet?.onJoin(group.id, userId).catch(() => {})
+      if (here && userId) offerEnvelopes(channel.id, userId)
       app.refresh()
     },
     onFeed: (userId, slot) => groupFeed(group.id, userId, slot),
@@ -1004,6 +1108,8 @@ async function connectGroup(group) {
     onBallotFwd: (userId, data) => pollNet?.onFwd(group.id, userId, data).catch(() => {}),
     onBallotHold: (userId, data) => pollNet?.onHold(group.id, userId, data).catch(() => {}),
     onBallotPub: (userId, data) => pollNet?.onPub(group.id, userId, data).catch(() => {}),
+    onEnvHave: (userId, ids) => answerEnvelopes(channel.id, userId, ids),
+    onEnvGive: (userId, envs) => receiveEnvelopes(envs).catch(() => {}),
   }
   channel.reseed = () => seedGroupSlot(group.id)
   app.channels.set(channel.id, channel)

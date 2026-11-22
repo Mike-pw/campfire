@@ -207,11 +207,16 @@ carry them. Shared conventions:
   group actions `bal:fwd` (voter → relay, sealed for the holder), `bal:hold` (relay → holder)
   and `bal:pub` (everyone, once the poll closes). One counts per key image `ki` (highest `n`
   wins, so you can change your vote until the poll closes).
-- **1:1 envelopes** (carried by friends): `{ tag, iv, ct, exp }`. `tag` =
-  `HMAC(pairSecret, "campfire/mailbox/v1" ‖ day)` so carriers can't tell who it's for; `ct` =
-  AES-GCM of the post under a key derived from the pair secret; `exp` ≤ 7 days. Carriers keep at
-  most 200 envelopes / 1 MB and offer them by tag to friends they meet; the recipient asks for
-  the tags of each friend for the last 7 days.
+- **1:1 envelopes** (carried by friends, `mailbox.js`): `{ id, tag, iv, ct, exp }`. `tag` =
+  first 22 characters of `derive('campfire/mailbox-tag/v1', pairSecret, day)` (changes daily, means
+  nothing to anyone else); `ct` = AES-GCM of `{ from, post }` under
+  `derive('campfire/mailbox-key/v1', pairSecret)`, with the tag as associated data; `exp` ≤ 7 days.
+  When a friend is away, every 1:1 post (including `got`, so "Delivered" travels too) is also
+  sealed into an envelope and handed to everyone online. Envelopes are exchanged with the
+  actions `env:have` (my ids) / `env:give` (what you lack) in **every** room, 1:1 and group.
+  Phones keep at most 200 envelopes / 1 MB and **share the whole pool**: nobody asks for "their"
+  envelopes, so no carrier learns who talks to whom; each phone quietly opens the ones it can.
+  "Carry for friends" off = only open your own, carry nothing.
 - **Device linking and recovery** happen in person over a living QR (like pairing): the new
   device receives contacts, groups and their secrets directly. **Recovery shares** (k-of-n,
   Shamir over GF(256)) are handed to chosen friends in person: `{ rid, k, n, x, share, blob }`,
@@ -283,12 +288,12 @@ Not a popularity contest: Campfire is for the people you actually know.
    `tests/fixtures/v1.json`).
 2. ~~Remove notifications (D2)~~ done (PR #52).
 3. ~~Message formats for everything below~~ specified in 5.4 (2026-11-22).
-4. **Messaging basics:** reply, edit/unsend, search, mentions, faces (emoji avatars).
-5. **Reactions**, **Event card** (`geo:` links, `.ics`), **shared lists**, **polls/Find a time**.
+4. ~~Messaging basics: reply, edit/unsend, search, mentions, faces~~ done.
+5. ~~Reactions, Event card, shared lists, polls/Find a time~~ done.
 6. ~~Bundle the code into the Android app (D1)~~ done in 0.5.0: same web address (so identity
    and messages carry over), starts with no internet, TURN and update check via native requests.
-7. **1:1 carried by friends** (sealed envelopes).
-8. **Introductions** (one level).
+7. ~~1:1 carried by friends (sealed envelopes)~~ done.
+8. ~~Introductions (one level)~~ done.
 9. **One you, many devices.**
 10. **Social recovery.**
 11. **Secret ballots** (5.5).
