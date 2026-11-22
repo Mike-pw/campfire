@@ -163,6 +163,13 @@ const RULES = {
       (x) => Array.isArray(x) && x.length === 2 && EID_RE.test(x[0]) && textOk(x[1], 100),
     ),
   bkey: (b) => onlyKeys(b, ['pub']) && typeof b.pub === 'string' && BKEY_RE.test(b.pub),
+  // "Meet Alex": an introduction (one level). `secret` seeds the two friends' new private room.
+  intro: (b) =>
+    onlyKeys(b, ['iid', 'who', 'name', 'secret']) &&
+    EID_RE.test(b.iid) &&
+    /^[0-9A-Za-z]{22}$/.test(b.who) &&
+    textOk(b.name, 32) &&
+    /^[A-Za-z0-9_-]{43}$/.test(b.secret),
   // emoji '' = "show my initial again".
   profile: (b) =>
     onlyKeys(b, ['emoji', 'color']) &&
@@ -345,6 +352,16 @@ export function makeAddedOption(pollRef, mine, text, now) {
 }
 
 export const makeBallotKeyPost = (pub, now) => post('bkey', { pub }, now)
+
+// The same introduction goes to both friends: same iid and secret, each told about the other.
+export function makeIntros(a, b, now) {
+  const iid = randomBase64url(9)
+  const secret = randomBase64url(32)
+  return {
+    toA: post('intro', { iid, who: b.userId, name: b.name, secret }, now),
+    toB: post('intro', { iid, who: a.userId, name: a.name, secret }, now),
+  }
+}
 
 // Members' ballot keys: Map userId -> pub (newest per member).
 export function ballotKeys(posts, members = null) {

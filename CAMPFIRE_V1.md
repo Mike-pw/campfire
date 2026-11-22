@@ -197,7 +197,7 @@ carry them. Shared conventions:
 | `poll` | group | `{ pid, q, opts: [text], multi, open, closes, ring: [bkey], when? }` | ≤ 10 options; `multi` = several choices; `open` = members may add options; `closes` epoch ms (creator closes early with a newer version); `when: true` = "Find a time" (options are epoch-ms times; the winner can become a plan); `ring` = the members' ballot keys when the poll was made (only they can vote). Groups only: in a 1:1 chat the other person could always tell your vote. |
 | `popts` ① per poll | group | `{ poll: pollRef, opts: [[oid, text]] }` | Options added by members when `open` (≤ 20 in all). |
 | `bkey` ① | group | `{ pub }` | My ballot key's public half (ristretto255). The secret half never leaves my phone. |
-| `intro` | 1:1 | `{ iid, who, name, words, secret }` | "Meet Alex": sent by the introducer to both people; `secret` seeds their new private room. Both must accept. Contacts made this way are marked "introduced by …" and **can't be introduced onward** (one level). |
+| `intro` | 1:1 | `{ iid, who, name, secret }` | "Meet Alex": sent by the introducer to both people; `secret` seeds their new private room. Both must accept. Contacts made this way are marked "introduced by …" and **can't be introduced onward** (one level). |
 | `link` | 1:1 | `{ devices: [userId] }` | "These are all my devices" (one you, many devices). Friends' apps accept the listed devices into the same conversation and show them as one person. |
 | `relays` ① | 1:1 | `{ urls: [wss URL] }` | Signalling relays that work for you, shared friend to friend (D6). ≤ 10. |
 

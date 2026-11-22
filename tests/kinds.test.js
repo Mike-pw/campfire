@@ -325,3 +325,18 @@ describe('shared lists', async () => {
     ])
   })
 })
+
+describe('introductions', async () => {
+  const { makeIntros } = await import('../src/kinds.js')
+  it('both friends get the same introduction, each told about the other', () => {
+    const a = { userId: 'A'.repeat(22), name: 'Sam' }
+    const b = { userId: 'B'.repeat(22), name: 'Alex' }
+    const { toA, toB } = makeIntros(a, b, NOW)
+    expect(toA.body).toMatchObject({ who: b.userId, name: 'Alex' })
+    expect(toB.body).toMatchObject({ who: a.userId, name: 'Sam' })
+    expect(toA.body.iid).toBe(toB.body.iid)
+    expect(toA.body.secret).toBe(toB.body.secret)
+    expect(validBody('intro', toA.body)).toBe(true)
+    expect(validBody('intro', { ...toA.body, who: 'nope' })).toBe(false)
+  })
+})

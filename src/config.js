@@ -41,7 +41,8 @@ export const DEFAULT_RETENTION_DAYS = 7
 export const TTL_MS = 30 * DAY_MS
 export const MAX_FUTURE_MS = 5 * 60 * 1000
 export const EXPIRY_GRACE_MS = 10 * 60 * 1000 // validate accepts posts up to TTL + grace old
-export const MAX_CONTACTS = 20
+// Friends kept on this phone (V1 decision D3: ~Dunbar's number; local only, not a contract).
+export const MAX_CONTACTS = 150
 export const MAX_NAME = 32
 export const SEND_INTERVAL_MS = 1000 // max 1 post / second
 export const PAIR_TTL_MS = 10 * 60 * 1000
