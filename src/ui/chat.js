@@ -2,6 +2,7 @@ import { MAX_TEXT, SEND_INTERVAL_MS } from '../config.js'
 import { REACTIONS } from '../kinds.js'
 import { appBar, avatar, composerBar, el, iconButton, richText, sheet } from './dom.js'
 import { planRow } from './plans.js'
+import { listRow } from './lists.js'
 
 const hhmm = (ts) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 const chars = (s) => [...s].length
@@ -35,6 +36,9 @@ export function renderChat(
     getPlans = () => [],
     onOpenPlan,
     onNewPlan,
+    getLists = () => [],
+    onOpenList,
+    onNewList,
     onInfo,
     onBack,
   },
@@ -45,8 +49,8 @@ export function renderChat(
     text: `Say hi. Messages go straight to ${friend.name}'s phone and are kept only on your two devices.`,
   })
   const scroller = el('div', { class: 'messages' }, empty, list)
-  // "Plans": upcoming plans in this chat, pinned under the header.
-  const plansStrip = el('ul', { class: 'list plans-strip', 'aria-label': 'Plans' })
+  // Upcoming plans and shared lists in this chat, pinned under the header.
+  const plansStrip = el('ul', { class: 'list plans-strip', 'aria-label': 'Plans and lists' })
   const box = composerBar({
     id: 'composer',
     placeholder: 'Message',
@@ -67,16 +71,17 @@ export function renderChat(
     }),
   )
   box.form.prepend(context)
-  // "+": make something to share here (a plan; lists and polls join later).
+  // "+": make something to share here: a plan or a shared list.
   box.form.querySelector('.composer-row').prepend(
     el('button', {
       class: 'icon-btn at-btn',
       type: 'button',
-      'aria-label': 'Share a plan',
+      'aria-label': 'Share a plan or a list',
       text: '+',
       onclick: () =>
         sheet([
           { text: "Let's meet", hint: 'A plan with a day, time and place', onclick: onNewPlan },
+          { text: 'Shared list', hint: 'Groceries, to-dos, set lists', onclick: onNewList },
         ]),
     }),
   )
@@ -207,11 +212,18 @@ export function renderChat(
   let plansSig = ''
   const refresh = () => {
     const plans = getPlans()
-    const ps = JSON.stringify(plans.map((p) => [p.key, p.title, p.start, p.cancelled, p.answers]))
+    const lists = getLists()
+    const ps = JSON.stringify([
+      plans.map((p) => [p.key, p.title, p.start, p.cancelled, p.answers]),
+      lists.map((l) => [l.key, l.title, l.items]),
+    ])
     if (ps !== plansSig) {
       plansSig = ps
-      plansStrip.replaceChildren(...plans.map((p) => planRow(p, onOpenPlan)))
-      plansStrip.hidden = plans.length === 0
+      plansStrip.replaceChildren(
+        ...plans.map((p) => planRow(p, onOpenPlan)),
+        ...lists.map((l) => listRow(l, onOpenList)),
+      )
+      plansStrip.hidden = plans.length + lists.length === 0
     }
     const items = getTimeline()
     // "Sending…" / "Delivered" under your newest message, if it's the last thing said.

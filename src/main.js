@@ -34,6 +34,9 @@ import {
   eventEnd,
   ics,
   makeEvent,
+  makeItems,
+  makeList,
+  lists,
   makeRsvps,
   mapUrl,
   plans,
@@ -50,7 +53,7 @@ import {
   makeUnsend,
   matches,
   ownForReseed,
-  SINGLE_KINDS,
+  singleId,
   unsentRefs,
 } from './kinds.js'
 import {
@@ -115,6 +118,7 @@ import { el, setFaceLookup, shortTime } from './ui/dom.js'
 import { renderFace } from './ui/face.js'
 import { renderSearch } from './ui/search.js'
 import { renderPlan, renderPlanForm } from './ui/plans.js'
+import { renderList, renderListForm } from './ui/lists.js'
 import { renderCeremonyHost, renderCeremonyJoin, renderStartGroup } from './ui/ceremony.js'
 import { renderChat } from './ui/chat.js'
 import { renderFriend } from './ui/friend.js'
@@ -810,6 +814,9 @@ function openChat(contact) {
       getPlans: () => upcoming(plansIn(channelId), Date.now()),
       onOpenPlan: (key) => openPlan(channelId, key, () => openChat(contact)),
       onNewPlan: () => openPlanForm(channelId, () => openChat(contact)),
+      getLists: () => listsIn(channelId),
+      onOpenList: (key) => openList(channelId, key, () => openChat(contact)),
+      onNewList: () => openListForm(channelId, () => openChat(contact)),
       onInfo: () => openFriend(contact),
       onBack: goHome,
     })
@@ -965,14 +972,13 @@ function seedGroupSlot(gid) {
   const channelId = gchan(gid)
   const newestSingle = new Map()
   for (const p of seenFor(channelId).values()) {
-    if (p.userId !== app.me.userId || !SINGLE_KINDS.includes(p.kind)) continue
-    if (!newestSingle.has(p.kind) || p.ts > newestSingle.get(p.kind).ts) newestSingle.set(p.kind, p)
+    const id = singleId(p)
+    if (p.userId !== app.me.userId || !id) continue
+    if (!newestSingle.has(id) || p.ts > newestSingle.get(id).ts) newestSingle.set(id, p)
   }
   const mine = [...seenFor(channelId).values()]
     .filter(
-      (p) =>
-        p.userId === app.me.userId &&
-        (!SINGLE_KINDS.includes(p.kind) || newestSingle.get(p.kind) === p),
+      (p) => p.userId === app.me.userId && (!singleId(p) || newestSingle.get(singleId(p)) === p),
     )
     .map(({ id, kind, ts, body, sig }) =>
       sig ? { id, kind, ts, body, sig } : { id, kind, ts, body },
@@ -1008,7 +1014,7 @@ function putSingleIn(channelId, post) {
   if (!isGroupChannel(channelId)) return setSingle(channelId, getName(), post, getRetentionMs())
   return writeGroupSlot(channelId.slice(6), (slot) => ({
     ...slot,
-    posts: [...slot.posts.filter((p) => p.kind !== post.kind), post],
+    posts: [...slot.posts.filter((p) => singleId(p) !== singleId(post)), post],
   }))
 }
 
@@ -1100,6 +1106,58 @@ function openPlanForm(channelId, back, existing = null) {
   )
 }
 
+// ---- Shared lists (CAMPFIRE_V1.md 5.4 `list` / `items`) -------------------------------------
+
+function listsIn(channelId) {
+  const members = isGroupChannel(channelId) ? (getGroup(channelId.slice(6))?.members ?? []) : null
+  return lists([...seenFor(channelId).values()], { members })
+}
+
+// My newest items post for one list (I keep one per list).
+function myItems(channelId, listRef) {
+  let best = null
+  for (const p of seenFor(channelId).values()) {
+    if (p.userId !== app.me.userId || p.kind !== 'items' || p.body?.list !== listRef) continue
+    if (!best || p.ts > best.ts) best = p
+  }
+  return best
+}
+
+function openListForm(channelId, back, existing = null) {
+  show((root) =>
+    renderListForm(root, {
+      initial: existing?.title ?? '',
+      onCreate: async (title) => {
+        const lid = existing ? existing.key.slice(23) : undefined
+        const post = makeList(title, Date.now(), lid)
+        await postIn(channelId, post)
+        openList(channelId, `${app.me.userId}:${post.body.lid}`, back)
+      },
+      onBack: existing ? () => openList(channelId, existing.key, back) : back,
+    }),
+  )
+}
+
+function openList(channelId, key, back) {
+  const change = (c) =>
+    putSingleIn(channelId, makeItems(key, myItems(channelId, key)?.body, c, Date.now()))
+  show((root) => {
+    app.refresh = renderList(root, {
+      me: app.me.userId,
+      getList: () => listsIn(channelId).find((l) => l.key === key),
+      nameOf: nameInChannel(channelId),
+      onAdd: (text) => change({ add: text }),
+      onMark: (itemKey, state) => change({ mark: [itemKey, state] }),
+      onRename: (l) => openListForm(channelId, back, l),
+      onClose: () => {
+        const l = listsIn(channelId).find((x) => x.key === key)
+        return postIn(channelId, makeList(l.title, Date.now(), key.slice(23), true))
+      },
+      onBack: back,
+    })
+  })
+}
+
 // Plans must outlive message retention: re-share my upcoming plans (and my answers) every few
 // days until they're over, as the same plan with a newer copy.
 const RESHARE_MS = 3 * 24 * 60 * 60 * 1000
@@ -1110,6 +1168,19 @@ function resharePlans() {
     const list = plansIn(channelId)
     for (const e of staleOwnPlans(list, app.me.userId, now, RESHARE_MS)) {
       postIn(channelId, makeEvent(planFields(e), now, e.eid)).catch(() => {})
+    }
+    // Lists too: the creator re-shares an open list; everyone re-shares their items.
+    for (const l of listsIn(channelId)) {
+      const header = [...seenFor(channelId).values()]
+        .filter((p) => p.kind === 'list' && `${p.userId}:${p.body?.lid}` === l.key)
+        .sort((a, b) => b.ts - a.ts)[0]
+      if (l.author === app.me.userId && header && now - header.ts > RESHARE_MS) {
+        postIn(channelId, makeList(l.title, now, l.key.slice(23))).catch(() => {})
+      }
+      const mine = myItems(channelId, l.key)
+      if (mine && now - mine.ts > RESHARE_MS) {
+        putSingleIn(channelId, { ...makeItems(l.key, mine.body, {}, now) }).catch(() => {})
+      }
     }
     const answers = myLatest(channelId, 'rsvps')
     const live = new Set(upcoming(list, now).map((e) => e.key))
@@ -1871,6 +1942,9 @@ function openGroup(gid) {
       getPlans: () => upcoming(plansIn(gchan(gid)), Date.now()),
       onOpenPlan: (key) => openPlan(gchan(gid), key, () => openGroup(gid)),
       onNewPlan: () => openPlanForm(gchan(gid), () => openGroup(gid)),
+      getLists: () => listsIn(gchan(gid)),
+      onOpenList: (key) => openList(gchan(gid), key, () => openGroup(gid)),
+      onNewList: () => openListForm(gchan(gid), () => openGroup(gid)),
       onInfo: () => openGroupInfo(gid),
       onBack: goHome,
     })
