@@ -188,7 +188,7 @@ import {
   setRetentionDays,
   write,
 } from './store.js'
-import { el, setFaceLookup, shortTime } from './ui/dom.js'
+import { el, leavingCampfire, setFaceLookup, shortTime } from './ui/dom.js'
 import { renderFace } from './ui/face.js'
 import { renderSearch } from './ui/search.js'
 import { renderComeByForm, renderPlan, renderPlanForm } from './ui/plans.js'
@@ -1524,6 +1524,8 @@ function openPlan(channelId, key, back) {
           makeRsvps(myLatest(channelId, 'rsvps')?.body.on, k, answer, Date.now()),
         ),
       onMap: (e) => {
+        // The plan's own link (a venue, a map pin) gets the "Leaving Campfire" check first.
+        if (e.link) return leavingCampfire(e.link)
         const url = mapUrl(e, { native: isAndroidApp() })
         if (url) openOutside(url)
       },
