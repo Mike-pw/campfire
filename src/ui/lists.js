@@ -89,6 +89,8 @@ export function renderList(
     onRename,
     onClose,
     onBack,
+    linePrefix = '', // added in front of each new line (Memories: "2026: ")
+    placeholder = 'Add a line',
   },
 ) {
   const lines = el('ul', { class: 'list card list-items' })
@@ -97,8 +99,8 @@ export function renderList(
     id: 'list-add',
     maxlength: '196',
     autocomplete: 'off',
-    placeholder: 'Add a line',
-    'aria-label': 'Add a line',
+    placeholder,
+    'aria-label': placeholder,
   })
   const isList = () => getList()?.type === 'list'
   const error = el('p', { class: 'error', role: 'alert' })
@@ -113,7 +115,9 @@ export function renderList(
     const text = input.value.trim()
     if (!text) return
     // List lines keep the to-do mark too, so older phones show them as checkboxes.
-    const full = isList() ? `${TODO_PREFIX}${text}` : text
+    const line =
+      editing || !linePrefix || text.startsWith(linePrefix) ? text : `${linePrefix}${text}`
+    const full = isList() ? `${TODO_PREFIX}${line}` : line
     try {
       if (editing) await onEdit(editing, full)
       else await onAdd(full)

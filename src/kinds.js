@@ -779,6 +779,12 @@ export function planSections(list, now) {
 export const staleOwnPlans = (list, me, now, every = 3 * 24 * HOUR) =>
   list.filter((e) => e.author === me && eventEnd(occurrence(e, now)) >= now && now - e.ts > every)
 
+// Special days (2026-11-22): a yearly, all-day plan (birthdays, anniversaries, a group's
+// holidays). Its "Memories" note has an id derived from the plan's (the plan id reversed), so it
+// never clashes with the plan's "who's bringing what" list (which uses the plan id itself).
+export const isSpecialDay = (e) => Boolean(e?.allDay) && e?.every === 'year'
+export const memoriesId = (eid) => [...eid].reverse().join('')
+
 // iCalendar repeat rule for a repeating plan (RFC 5545), or ''.
 export const rrule = (e) =>
   ({

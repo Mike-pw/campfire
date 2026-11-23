@@ -95,6 +95,11 @@ export function renderGroup(
       { text: 'New post', hint: 'Plans, ideas, questions', onclick: onNewTopic },
       { text: "Let's meet", hint: 'A plan with a day, time and place', onclick: onNewPlan },
       {
+        text: 'Special day',
+        hint: 'Birthdays, anniversaries, holidays: every year',
+        onclick: () => onNewPlan('special'),
+      },
+      {
         text: 'Poll',
         hint: 'Decide together, by secret ballot (or find a time)',
         onclick: onNewPoll,
