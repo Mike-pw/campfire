@@ -3,6 +3,14 @@ import { listRow } from './lists.js'
 import { planRow } from './plans.js'
 import { pollRow } from './polls.js'
 
+// The Plans tab, by when.
+const PLAN_SECTIONS = [
+  ['now', 'Happening now'],
+  ['today', 'Today'],
+  ['week', 'This week'],
+  ['later', 'Later'],
+]
+
 // Home tabs: conversations first; then everything of one kind across all of them.
 const TABS = [
   ['chats', 'Chats'],
@@ -39,7 +47,7 @@ export function renderHome(
     onTab,
     me = null, // { name, userId } for the "Just me" row
     onJustMe,
-    plans = [], // [{ e, where, open }]
+    plans = { now: [], today: [], week: [], later: [] }, // each [{ e, where, open }]
     notes = [], // [{ l, where, open }]
     polls = [], // [{ p, where, open }]
   },
@@ -220,10 +228,15 @@ export function renderHome(
     : ''
   const emptyTab = (text) => el('div', { class: 'empty' }, el('p', { class: 'muted', text }))
   const byKind = {
-    plans: () =>
-      plans.length
-        ? el('ul', { class: 'list' }, ...plans.map((x) => planRow(x.e, x.open, x.where)))
-        : emptyTab('No plans coming up. Make one with + in a chat, a group or Just me.'),
+    plans: () => {
+      const parts = PLAN_SECTIONS.filter(([k]) => plans[k].length).flatMap(([k, label]) => [
+        el('p', { class: 'section-label', text: label }),
+        el('ul', { class: 'list' }, ...plans[k].map((x) => planRow(x.e, x.open, x.where))),
+      ])
+      return parts.length
+        ? el('div', {}, ...parts)
+        : emptyTab('No plans coming up. Make one with + in a chat, a group or Just me.')
+    },
     notes: () =>
       notes.length
         ? el('ul', { class: 'list' }, ...notes.map((x) => listRow(x.l, x.open, x.where)))
@@ -233,7 +246,18 @@ export function renderHome(
         ? el('ul', { class: 'list' }, ...polls.map((x) => pollRow(x.p, x.open, x.where)))
         : emptyTab('No polls yet. Groups can decide things together with a secret-ballot poll.'),
   }
+  // On the Chats tab: what's on now and later today, so nobody has to go looking.
+  const soon = [...plans.now, ...plans.today]
+  const nowStrip = soon.length
+    ? el(
+        'div',
+        { class: 'now-strip' },
+        el('p', { class: 'section-label', text: plans.now.length ? 'Now & today' : 'Today' }),
+        el('ul', { class: 'list' }, ...soon.slice(0, 4).map((x) => planRow(x.e, x.open, x.where))),
+      )
+    : ''
   const chats = [
+    nowStrip,
     justMe,
     ...introCards,
     ...inviteCards,

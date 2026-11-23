@@ -41,6 +41,9 @@ import { absorb, cleanSlot, gotUpTo, makeGot, makePost, withoutGot } from './fee
 import {
   conversation,
   latestPerAuthor,
+  occurrence,
+  planSections,
+  rrule,
   makeNoteOrder,
   makeNoteType,
   makeMoveCommit,
@@ -1416,6 +1419,7 @@ const planFields = (e) => ({
   link: e.link,
   note: e.note,
   cancelled: e.cancelled,
+  every: e.every,
 })
 
 const nameInChannel = (channelId) => (userId) => {
@@ -1443,6 +1447,7 @@ async function addToCalendar(e) {
     allDay: Boolean(e.allDay),
     location: e.place ?? '',
     description,
+    rrule: rrule(e),
   })
   if (done) return
   // Computers: a standard .ics file the calendar app opens.
@@ -1459,7 +1464,10 @@ function openPlan(channelId, key, back) {
     app.refresh = renderPlan(root, {
       me: app.me.userId,
       personal: isSelf(channelId),
-      getPlan: () => plansIn(channelId).find((e) => e.key === key),
+      getPlan: () => {
+        const e = plansIn(channelId).find((x) => x.key === key)
+        return e && occurrence(e, Date.now()) // a repeating plan shows its next date
+      },
       nameOf: nameInChannel(channelId),
       onAnswer: (k, answer) =>
         putSingleIn(
@@ -2133,15 +2141,21 @@ function homeTabs() {
     : 'chats'
   const places = allPlaces()
   const back = goHome
-  const plansAll = places
-    .flatMap((pl) =>
-      upcoming(plansIn(pl.channelId), now).map((e) => ({
-        e,
-        where: pl.where,
-        open: (key) => openPlan(pl.channelId, key, back),
-      })),
-    )
-    .sort((a, b) => a.e.start - b.e.start)
+  // Plans by when: Now / Today / This week / Later (repeating ones at their next date).
+  const planGroups = { now: [], today: [], week: [], later: [] }
+  for (const pl of places) {
+    const found = planSections(plansIn(pl.channelId), now)
+    for (const k of Object.keys(planGroups)) {
+      planGroups[k].push(
+        ...found[k].map((e) => ({
+          e,
+          where: pl.where,
+          open: (key) => openPlan(pl.channelId, key, back),
+        })),
+      )
+    }
+  }
+  for (const list of Object.values(planGroups)) list.sort((a, b) => a.e.start - b.e.start)
   const notesAll = places
     .flatMap((pl) =>
       listsIn(pl.channelId).map((l) => ({
@@ -2162,7 +2176,7 @@ function homeTabs() {
     onTab: (t) => (write(HOME_TAB_KEY, t), goHome()),
     me: { name: getName(), userId: app.me.userId },
     onJustMe: openJustMe,
-    plans: plansAll,
+    plans: planGroups,
     notes: notesAll,
     polls: pollsAll,
   }
@@ -2223,6 +2237,7 @@ function searchAll(query) {
   const plans = places
     .flatMap((pl) =>
       plansIn(pl.channelId)
+        .map((e) => occurrence(e, Date.now()))
         .filter((e) => hit(e.title, e.place, e.note))
         .map((e) => ({
           icon: '📅',
