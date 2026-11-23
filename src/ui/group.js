@@ -18,6 +18,7 @@ import {
 import { REACTIONS } from '../kinds.js'
 import { planRow } from './plans.js'
 import { chipRow } from './chipin.js'
+import { capsuleRow } from './capsule.js'
 import { drawRow } from './draws.js'
 import { surpriseRow } from './surprise.js'
 import { findRow } from './findday.js'
@@ -101,6 +102,8 @@ export function renderGroup(
     getSurprises = () => [],
     onOpenSurprise,
     getPins = () => [], // [{ title, what, open }]
+    getCapsules = () => [],
+    onOpenCapsule,
     onOpenPoll,
     onNewPoll,
     onInfo,
@@ -162,6 +165,11 @@ export function renderGroup(
               text: 'Asks & offers',
               hint: 'Borrow, lend, give away, lend a hand',
               onclick: () => onNewList('asks'),
+            },
+            {
+              text: 'Time capsule',
+              hint: 'Sealed now, opened together on a date',
+              onclick: () => onNewList('capsule'),
             },
           ]),
       },
@@ -230,6 +238,7 @@ export function renderGroup(
     )
     const surprises = getSurprises()
     const pinned = getPins()
+    const caps = getCapsules()
     // Tabs, like home: Posts · Plans · Notes · More. Pinned stays on top of every tab.
     const section = (label, rows) =>
       rows.length
@@ -241,7 +250,7 @@ export function renderGroup(
     const emptyTab = (text) => [el('div', { class: 'empty' }, el('p', { class: 'muted', text }))]
     const counts = {
       plans: plans.length + finds.length,
-      notes: lists.length,
+      notes: lists.length + caps.length,
       more: polls.length + drawList.length + chips.length + surprises.length,
     }
     const tabBar = el(
@@ -293,10 +302,16 @@ export function renderGroup(
           : emptyTab('No plans yet. Make one with +.'),
       notes: () =>
         counts.notes
-          ? section(
-              'Notes',
-              lists.map((l) => listRow(l, onOpenList)),
-            )
+          ? [
+              ...section(
+                'Notes',
+                lists.map((l) => listRow(l, onOpenList)),
+              ),
+              ...section(
+                'Time capsules',
+                caps.map((c) => capsuleRow(c, onOpenCapsule)),
+              ),
+            ]
           : emptyTab('No notes yet. Make one with +.'),
       more: () =>
         counts.more

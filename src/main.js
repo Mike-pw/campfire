@@ -44,6 +44,10 @@ import { absorb, cleanSlot, gotUpTo, makeGot, makePost, withoutGot } from './fee
 import {
   conversation,
   latestPerAuthor,
+  capsules,
+  makeCapsule,
+  makeCapsulePiece,
+  makeMyCapsule,
   makePin,
   pins,
   makePresent,
@@ -209,6 +213,7 @@ import { renderSearch } from './ui/search.js'
 import { renderComeByForm, renderPlan, renderPlanForm } from './ui/plans.js'
 import { renderFind, renderFindForm } from './ui/findday.js'
 import { renderWhere } from './ui/where.js'
+import { renderCapsule, renderCapsuleForm } from './ui/capsule.js'
 import { renderChip, renderChipForm } from './ui/chipin.js'
 import { renderDraw, renderDrawForm } from './ui/draws.js'
 import { renderSpace, renderSurpriseForm } from './ui/surprise.js'
@@ -217,6 +222,7 @@ import { renderJustMe } from './ui/justme.js'
 import { renderPoll, renderPollForm } from './ui/polls.js'
 import { linkSecret, newBallotKey, openSealed, sealFor } from './ballot.js'
 import { drawOrder, matchNames, newCommit, revealMatches } from './draws.js'
+import { openCapsule, sealCapsule } from './capsule.js'
 import {
   MAX_SURPRISE_MEMBERS,
   newSurpriseKey,
@@ -482,6 +488,9 @@ async function afterName(code) {
         return connectLinks(gid)
       },
       links: () => [...app.channels.keys()].filter((id) => id.startsWith('link:')),
+      // Seal a test capsule in a group that opens in `seconds` (the form only allows future days).
+      capsuleSoon: (gid, title, text, seconds = 20) =>
+        createCapsule(gchan(gid), { title, text, opens: Date.now() + seconds * 1000 }),
       // Is my commitment out in each group? (no secrets: whether it exists and how old)
       commits: () =>
         listGroups().map((g) => ({
@@ -495,6 +504,10 @@ async function afterName(code) {
   await Promise.all([...listContacts().map(connect), ...listGroups().map(connectGroup)])
   announceMove()
   watchMoves()
+  // Time capsules whose day has come: release my pieces (also checked as group news arrives).
+  setInterval(() => {
+    for (const g of listGroups()) tendCapsules(g.id).catch(() => {})
+  }, 60_000)
   setInterval(watchMoves, 60 * 60 * 1000)
   await scanInvites()
   scanIntros()
@@ -1867,6 +1880,115 @@ function pinsIn(gid) {
   return pins([...seenFor(gchan(gid)).values()], { members: getGroup(gid)?.members ?? [] })
 }
 
+// ---- Time capsules (capsule.js; CAMPFIRE_V1.md 5.4 `capsule` / `cpiece` / `mycapsule`) -----------
+
+function capsulesIn(channelId) {
+  return capsules([...seenFor(channelId).values()], { members: membersOf(channelId) })
+}
+
+// Text once open (async: combining pieces and decrypting), cached per capsule and pieces.
+const capsuleTexts = new Map() // key -> { sig, text }
+function capsuleText(channelId, c) {
+  if (Date.now() < c.opens) return null
+  if (c.kind === 'mycapsule') return c.text
+  const sig = `${c.key}|${c.released.length}`
+  const known = capsuleTexts.get(c.key)
+  if (known?.sig === sig) return known.text
+  capsuleTexts.set(c.key, { sig, text: known?.text ?? null })
+  openCapsule(c.cid, c, c.released)
+    .then((text) => {
+      capsuleTexts.set(c.key, { sig, text })
+      if (text) app.refresh()
+    })
+    .catch(() => {})
+  return known?.text ?? null
+}
+
+// Seal a capsule: in Personal it just waits on this phone; elsewhere its key is split into a
+// piece for each member (sealed for their ballot key), released by their phones after the date.
+async function createCapsule(channelId, { title, text, opens }) {
+  const cid = randomBase64url(9)
+  if (isSelf(channelId)) {
+    const body = { cid, title: title.trim(), opens, text: (text ?? '').trim() }
+    if (!body.text) throw new Error('Empty')
+    return keepForMe(makeMyCapsule(body, Date.now()))
+  }
+  const members = membersOf(channelId) ?? [app.me.userId, channelId.slice(7)]
+  const gid = groupOf(channelId)
+  const posts = [...seenFor(channelId).values()]
+  if (gid) await shareBallotKey(gid)
+  const keys = ballotKeys(posts, members)
+  if (!keys.has(app.me.userId) && gid) keys.set(app.me.userId, (await myBallotKey()).pub)
+  const holders = members.filter((id) => keys.has(id))
+  if (holders.length > 30) throw new Error('Too many')
+  const sealed = await sealCapsule(cid, text, holders.length)
+  const sealedFor = {}
+  for (const [i, id] of holders.entries()) {
+    sealedFor[id] = await sealFor(keys.get(id), sealed.pieces[i])
+  }
+  await postIn(
+    channelId,
+    makeCapsule(
+      {
+        cid,
+        title: title.trim(),
+        opens,
+        iv: sealed.iv,
+        ct: sealed.ct,
+        k: sealed.k,
+        holders: sealedFor,
+      },
+      Date.now(),
+    ),
+  )
+}
+
+// After a capsule's date: release my piece (once).
+async function tendCapsules(gid) {
+  const channelId = gchan(gid)
+  const now = Date.now()
+  for (const c of capsulesIn(channelId)) {
+    if (c.kind !== 'capsule' || now < c.opens || !c.holders[app.me.userId]) continue
+    const mine = [...seenFor(channelId).values()].some(
+      (p) => p.userId === app.me.userId && p.kind === 'cpiece' && p.body?.cap === c.key,
+    )
+    if (mine) continue
+    const { secret } = await myBallotKey()
+    const piece = await openSealed(secret, c.holders[app.me.userId]).catch(() => null)
+    if (piece?.y) await putSingleIn(channelId, makeCapsulePiece(c.key, piece.x, piece.y, now))
+  }
+}
+
+function openCapsuleForm(channelId, back) {
+  show((root) =>
+    renderCapsuleForm(root, {
+      personal: isSelf(channelId),
+      onSave: async (fields) => {
+        await createCapsule(channelId, fields)
+        back()
+      },
+      onBack: back,
+    }),
+  )
+}
+
+function openCapsuleScreen(channelId, key, back) {
+  const gid = groupOf(channelId)
+  if (gid) tendCapsules(gid).catch(() => {})
+  show((root) => {
+    app.refresh = renderCapsule(root, {
+      me: app.me.userId,
+      getCapsule: () => capsulesIn(channelId).find((c) => c.key === key) ?? null,
+      getText: () => {
+        const c = capsulesIn(channelId).find((x) => x.key === key)
+        return c ? capsuleText(channelId, c) : null
+      },
+      nameOf: nameInChannel(channelId),
+      onBack: back,
+    })
+  })
+}
+
 // ---- Draws (CAMPFIRE_V1.md 5.4 `draw` / `dcommit` / `dreveal` / `dnames`; draws.js) ----------
 
 // Worked-out results (async: hashing, opening sealed matches), cached until the draw changes.
@@ -2208,6 +2330,7 @@ const NEW_TITLES = {
   list: 'List',
   wish: 'Wish list',
   asks: 'Asks & offers',
+  capsule: 'Time capsule',
   poll: 'Poll',
 }
 function newFromHome(what, kind = what) {
@@ -2236,6 +2359,7 @@ function newFromHome(what, kind = what) {
       onBack: back,
       onPick: (p) => {
         if (kind === 'poll') return openPollForm(p.id.slice(6), back)
+        if (kind === 'capsule') return openCapsuleForm(p.id, back)
         if (what === 'note') {
           return openListForm(p.id, back, null, kind === 'list', kind === 'wish', kind === 'asks')
         }
@@ -3198,6 +3322,9 @@ function openJustMe() {
       onOpenList: (key) => openList(SELF, key, openJustMe),
       onNewPlan: (kind) => newPlan(SELF, openJustMe, kind),
       onNewList: (asList) => openListForm(SELF, openJustMe, null, asList),
+      getCapsules: () => capsulesIn(SELF),
+      onOpenCapsule: (key) => openCapsuleScreen(SELF, key, openJustMe),
+      onNewCapsule: () => openCapsuleForm(SELF, openJustMe),
       onBack: goHome,
     })
   })
@@ -3507,6 +3634,7 @@ function groupFeed(gid, userId, slot) {
   }
   learnCommits(gid)
   learnNames(gid)
+  tendCapsules(gid).catch(() => {})
   connectLinks(gid).catch(() => {})
   tendDraws(gid).catch(() => {})
   tendSurprises(gid).catch(() => {})
@@ -4159,14 +4287,18 @@ function openGroup(gid) {
       onOpenChip: (key) => openChip(gchan(gid), key, () => openGroup(gid)),
       onOpenList: (key) => openList(gchan(gid), key, () => openGroup(gid)),
       onNewList: (asList) =>
-        openListForm(
-          gchan(gid),
-          () => openGroup(gid),
-          null,
-          asList === true,
-          asList === 'wish',
-          asList === 'asks',
-        ),
+        asList === 'capsule'
+          ? openCapsuleForm(gchan(gid), () => openGroup(gid))
+          : openListForm(
+              gchan(gid),
+              () => openGroup(gid),
+              null,
+              asList === true,
+              asList === 'wish',
+              asList === 'asks',
+            ),
+      getCapsules: () => capsulesIn(gchan(gid)),
+      onOpenCapsule: (key) => openCapsuleScreen(gchan(gid), key, () => openGroup(gid)),
       onInfo: () => openGroupInfo(gid),
       onBack: goHome,
     })
