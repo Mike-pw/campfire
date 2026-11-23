@@ -7,6 +7,8 @@ import {
   listBlocked,
   listContacts,
   clearMoved,
+  settleMove,
+  undoMove,
   moveContact,
   removeContact,
   renameContact,
@@ -117,8 +119,10 @@ describe('introduced contacts', async () => {
     expect(moved.movedAt).toBe(99)
     expect(getContact(userId(1))).toBeNull()
     expect(isBlocked(userId(1))).toBe(false) // moving is not removing
+    expect(moved).toMatchObject({ movedFrom: userId(1), notice: 'moved' })
     clearMoved(userId(9))
-    expect(getContact(userId(9)).movedAt).toBeUndefined()
+    expect(getContact(userId(9)).notice).toBeUndefined()
+    expect(getContact(userId(9)).movedFrom).toBe(userId(1)) // still disputable for a while
     expect(() => moveContact(userId(2), userId(3))).toThrow()
     removeContact(userId(4))
     addContact(friend(5))
@@ -140,5 +144,27 @@ describe('stored contacts this version can’t read', () => {
     const after = JSON.parse(localStorage.getItem('campfire.contacts.v1'))
     expect(after.some((c) => c.userId === 'odd')).toBe(true)
     expect(listContacts().map((c) => c.name)).toEqual(['Sam'])
+  })
+})
+
+describe('"That\u2019s not me": undoing a move', () => {
+  it('goes back to the old id, shows a notice, and refuses that new id from then on', () => {
+    const f = addContact(friend(1, 'Alex'))
+    moveContact(userId(1), userId(9))
+    const back = undoMove(userId(9))
+    expect(back).toMatchObject({ userId: userId(1), pairSecret: f.pairSecret, notice: 'disputed' })
+    expect(back.refused).toEqual([userId(9)])
+    expect(back.movedFrom).toBeUndefined()
+    expect(getContact(userId(9))).toBeNull()
+    expect(() => moveContact(userId(1), userId(9))).toThrow('Refused')
+    expect(() => moveContact(userId(1), userId(8))).not.toThrow() // a real later move still works
+  })
+
+  it('after the window, the move stands and can no longer be undone', () => {
+    addContact(friend(1))
+    moveContact(userId(1), userId(9))
+    settleMove(userId(9))
+    expect(getContact(userId(9)).movedFrom).toBeUndefined()
+    expect(() => undoMove(userId(9))).toThrow()
   })
 })

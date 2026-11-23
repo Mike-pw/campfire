@@ -33,6 +33,7 @@ export const KEYED_SINGLES = {
   skeys: (b) => (b ? `${b.for}.${b.kid}` : undefined), // a surprise space's key, sealed per member
   skey: (b) => (b ? `${b.for}.${b.kid}` : undefined), // that key, published after the day
   sealed: (b) => b?.tag, // a post inside a surprise space (one-per-person ones carry a tag)
+  notme: (b) => b?.to, // my old phone: "that move to <to> wasn't me"
   norder: (b) => b?.list, // a note's line order (anyone's newest counts)
 }
 export const NOTE_TYPES = ['text', 'list', 'wish', 'asks'] // wish: claims hidden from its owner; asks: asks & offers
@@ -229,6 +230,8 @@ const RULES = {
     Object.keys(b.keys).length >= 1 &&
     Object.keys(b.keys).length <= MAX_SURPRISE_KEYS &&
     Object.entries(b.keys).every(([id, x]) => USER_RE.test(id) && id !== b.for && sealedOk(x)),
+  // My old phone disputes a move claimed in my name (CAMPFIRE_V1.md 8b), within 7 days.
+  notme: (b) => onlyKeys(b, ['to']) && USER_RE.test(b.to),
   skey: (b) =>
     onlyKeys(b, ['for', 'kid', 'key']) &&
     USER_RE.test(b.for) &&
@@ -788,6 +791,7 @@ export function surpriseSpaces(posts, { members = null } = {}) {
 
 export const makeSurpriseKeys = (fields, now) =>
   post('skeys', { for: fields.for, kid: fields.kid, until: fields.until, keys: fields.keys }, now)
+export const makeNotMe = (to, now) => post('notme', { to }, now)
 export const makeSurpriseReveal = (forId, kid, key, now) =>
   post('skey', { for: forId, kid, key }, now)
 export const makeSealed = (forId, kid, sealed, tag, now) =>

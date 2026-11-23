@@ -12,6 +12,9 @@ import {
 import {
   addContact,
   clearMoved,
+  DISPUTE_MS,
+  settleMove,
+  undoMove,
   getContact,
   isBlocked,
   metInPerson,
@@ -41,6 +44,7 @@ import { absorb, cleanSlot, gotUpTo, makeGot, makePost, withoutGot } from './fee
 import {
   conversation,
   latestPerAuthor,
+  makeNotMe,
   makeSealed,
   makeSurpriseKeys,
   makeSurpriseReveal,
@@ -119,6 +123,7 @@ import {
 } from './forum.js'
 import {
   applyMove,
+  undoGroupMove,
   getGroup,
   inviteFor,
   listGroups,
@@ -161,6 +166,8 @@ import {
   unsendFromChannel,
   ownSlot,
   joinMoveRoom,
+  joinWatchRoom,
+  sendNotMe,
   sendMoveOk,
   startRecoveryRoom,
 } from './room.js'
@@ -283,6 +290,8 @@ const app = {
   invites: new Map(),
   // iid -> { from, fromName, who, name, secret } : introductions from friends, not yet accepted
   intros: new Map(),
+  // "That's not me": friends or groups saying this phone's person moved. key -> alert
+  moveAlerts: new Map(),
   update: false, // a newer Android app is out (until "Later", for this session)
   cleanup: () => {}, // stops timers of the current screen
   refresh: () => {}, // redraws the current screen after a post or presence change
@@ -454,6 +463,8 @@ async function afterName(code) {
     globalThis.campfireDebug = {
       publishCommits,
       publishGroupMoves,
+      // Pretend a friend's phone said this phone's person moved (to test the card).
+      fakeMoveAlert: (friendId, to) => noteMoveSeen(`friend:${friendId}`, to, friendId),
       // Is my commitment out in each group? (no secrets: whether it exists and how old)
       commits: () =>
         listGroups().map((g) => ({
@@ -466,6 +477,8 @@ async function afterName(code) {
   }
   await Promise.all([...listContacts().map(connect), ...listGroups().map(connectGroup)])
   announceMove()
+  watchMoves()
+  setInterval(watchMoves, 60 * 60 * 1000)
   await scanInvites()
   scanIntros()
   sweepEnded()
@@ -589,6 +602,7 @@ const channelHandlers = (channelId) => ({
   onRecPiece: (userId, piece) => app.recovery?.onPiece(userId, piece).catch(() => {}),
   onRecAck: (userId, data) => app.recovery?.onAck(userId, data).catch(() => {}),
   onMoveHello: (userId, data) => acceptMove(channelId, userId, data).catch(() => {}),
+  onMoveSeen: (userId, data) => noteMoveSeen(`friend:${userId}`, data?.to, userId),
   onEnvHave: (userId, ids) => answerEnvelopes(channelId, userId, ids),
   onEnvGive: (userId, envs) => receiveEnvelopes(envs).catch(() => {}),
   onFeed: (userId, slot) => {
@@ -1042,6 +1056,14 @@ function goHome() {
       })),
       onMeet: (iid) => acceptIntro(iid).catch(() => goHome()),
       onDismissIntro: (iid) => (dismissIntro(iid), goHome()),
+      moveAlerts: [...app.moveAlerts.values()].map((a) => ({
+        ...a,
+        where: a.friendId
+          ? `${getContact(a.friendId)?.name ?? 'A friend'}’s phone`
+          : `Someone in ${getGroup(a.gid)?.name ?? 'a group'}`,
+      })),
+      onNotMe: (a) => sayNotMe(a).then(goHome, goHome),
+      onItWasMe: (a) => (dismissMoveAlert(a), goHome()),
       onJoinInvite: (id) => joinInvite(id).catch(() => goHome()),
       onDismissInvite: (id) => (dismissInvite(id), goHome()),
       onStartGroup: () =>
@@ -1188,7 +1210,7 @@ function openChat(contact) {
         return items
       },
       getDelivered: () => getDelivered(channelId),
-      moved: Boolean(contact.movedAt),
+      moved: contact.notice ?? '', // 'moved' | 'disputed' | ''
       onMovedSeen: () => {
         clearMoved(contact.userId)
         openChat(getContact(contact.userId) ?? contact)
@@ -2424,8 +2446,94 @@ async function acceptMove(channelId, newId, data) {
   setTimeout(() => leaveChannel(channelId).catch(() => {}), 2000) // let "got it" leave first
   app.channels.delete(channelId)
   await connect(moved)
+  watchMoves()
   if (app.openChannel === channelId) openChat(moved)
   else app.refresh()
+}
+
+// ---- "That's not me" (CAMPFIRE_V1.md 8b) --------------------------------------------------------
+// For 7 days after a friend moves, my phone keeps an ear in our old room. If their old phone
+// shows up, it's told about the move; if it answers "That's not me", the move is undone here
+// and that new phone is never accepted for them again.
+const watching = new Map() // current userId -> watch room
+function watchMoves() {
+  const now = Date.now()
+  for (const c of listContacts()) {
+    if (!c.movedFrom) continue
+    if (now - c.movedAt > DISPUTE_MS) {
+      watching.get(c.userId)?.leave()
+      watching.delete(c.userId)
+      settleMove(c.userId)
+      continue
+    }
+    if (watching.has(c.userId)) continue
+    const current = c.userId
+    directChannel(app.me.userId, { ...c, userId: c.movedFrom })
+      .then((old) => {
+        if (watching.has(current)) return
+        watching.set(
+          current,
+          joinWatchRoom(old, { to: current, onNotMe: () => undoAccepted(current) }),
+        )
+      })
+      .catch(() => {})
+  }
+}
+
+async function undoAccepted(currentId) {
+  watching.get(currentId)?.leave()
+  watching.delete(currentId)
+  let back
+  try {
+    back = undoMove(currentId)
+  } catch {
+    return
+  }
+  // Same conversation, old id again.
+  const from = `direct:${currentId}`
+  const to = `direct:${back.userId}`
+  const posts = [...seenFor(from).values()]
+  app.seen.set(to, new Map([...seenFor(to), ...seenFor(from)]))
+  app.seen.delete(from)
+  await app.vault
+    ?.save(to, posts)
+    .then(() => app.vault.forgetChannel(from))
+    .catch(() => {})
+  leaveChannel(from).catch(() => {})
+  app.channels.delete(from)
+  await connect(back)
+  if (app.openChannel === from) openChat(back)
+  else app.refresh()
+}
+
+// On my (old) phone: someone says I moved. `key`: "friend:<id>" or "group:<gid>".
+function noteMoveSeen(key, to, friendId = null, gid = null) {
+  if (!USER_ID_RE.test(to ?? '') || to === app.me.userId) return
+  const dismissed = JSON.parse(read('campfire.notme-dismissed.v1') ?? '[]')
+  if (Array.isArray(dismissed) && dismissed.includes(`${key}>${to}`)) return
+  if (app.moveAlerts.get(key)?.to === to) return
+  app.moveAlerts.set(key, { key, to, friendId, gid })
+  app.refresh()
+}
+
+function dismissMoveAlert(alert) {
+  app.moveAlerts.delete(alert.key)
+  let list = []
+  try {
+    list = JSON.parse(read('campfire.notme-dismissed.v1') ?? '[]')
+  } catch {
+    // start over
+  }
+  write(
+    'campfire.notme-dismissed.v1',
+    JSON.stringify([...list, `${alert.key}>${alert.to}`].slice(-50)),
+  )
+}
+
+async function sayNotMe(alert) {
+  if (alert.friendId) await sendNotMe(`direct:${alert.friendId}`, alert.to)
+  if (alert.gid) await putSingleIn(gchan(alert.gid), makeNotMe(alert.to, Date.now()))
+  dismissMoveAlert(alert)
 }
 
 // ---- Moves in groups ----------------------------------------------------------------------------
@@ -2444,6 +2552,7 @@ async function considerMove(gid, newId, body) {
     const group = getGroup(gid)
     if (!group || newId === body.from || !group.members.includes(body.from)) return
     if (body.from === app.me.userId || group.moved?.[body.from]) return // the first move wins
+    if (group.refusedMoves?.includes(`${body.from}>${newId}`)) return // disputed before
     if (!(await checkReveal(body.reveal, group.commits?.[body.from]))) return
     const g = getGroup(gid)
     if (g.moved?.[body.from]) return
@@ -3050,6 +3159,27 @@ function groupFeed(gid, userId, slot) {
     ...seenFor(gchan(gid)).values(),
   ].filter((p) => p.kind === 'moved' && validKindBody('moved', p.body) && !moved[p.body.from])
   for (const p of claims) considerMove(gid, p.userId, p.body).catch(() => {})
+  // Someone claims I moved: my phone can say "That's not me".
+  for (const p of [
+    ...(slot.posts ?? []).map((x) => ({ ...x, userId })),
+    ...seenFor(gchan(gid)).values(),
+  ]) {
+    if (p.kind === 'moved' && validKindBody('moved', p.body) && p.body.from === app.me.userId) {
+      noteMoveSeen(`group:${gid}`, p.userId, null, gid)
+    }
+  }
+  // A member's old phone says a move in its name wasn't it (within 7 days): undo it.
+  for (const [from, to] of Object.entries(moved)) {
+    if (Date.now() - (group.movedAt?.[from] ?? 0) > DISPUTE_MS) continue
+    const said = (st.slots.get(from)?.posts ?? []).some(
+      (p) => p.kind === 'notme' && validKindBody('notme', p.body) && p.body.to === to,
+    )
+    if (said) {
+      group = saveGroup(undoGroupMove(getGroup(gid), from))
+      syncMembers(gid, group)
+      return groupFeed(gid, userId, slot)
+    }
+  }
   const norm = (id) => moved[id] ?? id
   const slots = new Map(
     [...st.slots]

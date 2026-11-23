@@ -78,17 +78,28 @@ export function saveGroup(group) {
     const c = group.commits?.[id]
     if (typeof c === 'string' && COMMIT_RE.test(c)) commits[id] = c
   }
-  // Members who moved to a new phone: old id -> new id (only new ids that are members).
+  // Members who moved to a new phone: old id -> new id (only new ids that are members), when
+  // (for the "That's not me" window), and moves their old phone disputed ("<from>><to>").
   const moved = {}
+  const movedAt = {}
   for (const [from, to] of Object.entries(group.moved ?? {}).slice(0, MAX_MEMBERS)) {
-    if (USER_ID_RE.test(from) && USER_ID_RE.test(to) && group.members.includes(to)) moved[from] = to
+    if (USER_ID_RE.test(from) && USER_ID_RE.test(to) && group.members.includes(to)) {
+      moved[from] = to
+      const at = group.movedAt?.[from]
+      if (Number.isSafeInteger(at)) movedAt[from] = at
+    }
   }
+  const refusedMoves = (Array.isArray(group.refusedMoves) ? group.refusedMoves : [])
+    .filter((x) => typeof x === 'string' && /^[0-9A-Za-z]{22}>[0-9A-Za-z]{22}$/.test(x))
+    .slice(-MAX_MEMBERS)
   const next = {
     ...group,
     names,
     keys,
     commits,
     moved,
+    movedAt,
+    refusedMoves,
     type: GROUP_TYPES.includes(group.type) ? group.type : 'open',
   }
   if (!isValidGroup(next)) throw new Error('Invalid group')
@@ -104,7 +115,7 @@ export function removeGroup(id) {
 
 // A member moved to a new phone (CAMPFIRE_V1.md 5.4, checked by the caller): the new id takes
 // the old one's place everywhere; the old id is remembered so it never comes back in.
-export function applyMove(group, from, to, commit) {
+export function applyMove(group, from, to, commit, now = Date.now()) {
   const swap = (id) => (id === from ? to : id)
   const names = { ...group.names }
   if (names[from] && !names[to]) names[to] = names[from]
@@ -120,6 +131,37 @@ export function applyMove(group, from, to, commit) {
     keys,
     commits,
     moved: { ...group.moved, [from]: to },
+    movedAt: { ...group.movedAt, [from]: now },
+  }
+}
+
+// Their old phone said "That's not me": the old id comes back, and that move is never accepted
+// again in this group.
+export function undoGroupMove(group, from) {
+  const to = group.moved?.[from]
+  if (!to) return group
+  const swap = (id) => (id === to ? from : id)
+  const names = { ...group.names }
+  if (names[to] && !names[from]) names[from] = names[to]
+  delete names[to]
+  const keys = { ...group.keys }
+  delete keys[to]
+  const commits = { ...group.commits }
+  delete commits[to]
+  const moved = { ...group.moved }
+  delete moved[from]
+  const movedAt = { ...group.movedAt }
+  delete movedAt[from]
+  return {
+    ...group,
+    members: [...new Set(group.members.map(swap))],
+    createdBy: swap(group.createdBy),
+    names,
+    keys,
+    commits,
+    moved,
+    movedAt,
+    refusedMoves: [...(group.refusedMoves ?? []), `${from}>${to}`],
   }
 }
 

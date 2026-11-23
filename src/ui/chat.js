@@ -46,7 +46,7 @@ export function renderChat(
     onOpenList,
     onNewList,
     onInfo,
-    moved = false, // they moved to a new phone (CAMPFIRE_V1.md 8b)
+    moved = '', // 'moved' to a new phone, or a move 'disputed' by their old one (8b)
     onMovedSeen,
     onBack,
   },
@@ -356,10 +356,22 @@ export function renderChat(
         ? el(
             'div',
             { class: 'card invite' },
-            el('p', {}, el('strong', { text: `${friend.name} moved to a new phone` })),
+            el(
+              'p',
+              {},
+              el('strong', {
+                text:
+                  moved === 'disputed'
+                    ? `${friend.name}’s old phone says that move wasn’t them`
+                    : `${friend.name} moved to a new phone`,
+              }),
+            ),
             el('p', {
               class: 'muted small',
-              text: 'Their words have changed. Compare them when you next meet (tap ⓘ to see them).',
+              text:
+                moved === 'disputed'
+                  ? 'So this chat is back on their old phone. Check with them when you next meet.'
+                  : 'Their words have changed. Compare them when you next meet (tap ⓘ to see them).',
             }),
             el(
               'div',
