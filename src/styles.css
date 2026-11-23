@@ -1434,6 +1434,54 @@ a.btn {
   text-decoration: line-through;
   opacity: 0.6;
 }
+/* Notes: drag by the grip, swipe a line left to remove it. */
+.list-item {
+  gap: 0.6rem;
+  padding-left: 0.4rem;
+  touch-action: pan-y;
+  background: var(--surface);
+  transition: transform 0.15s ease-out;
+}
+.list-item.dragging {
+  position: relative;
+  z-index: 1;
+  background: var(--surface-2);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.25);
+  transition: none;
+}
+.list-item .swipe {
+  cursor: pointer;
+  user-select: none;
+}
+.grip {
+  flex: none;
+  width: 32px;
+  height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1.1rem;
+  cursor: grab;
+  touch-action: none;
+}
+.grip:active {
+  cursor: grabbing;
+}
+.undo-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0 1rem 0.5rem;
+  padding: 0.5rem 0.9rem;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+@media (prefers-reduced-motion: reduce) {
+  .list-item {
+    transition: none;
+  }
+}
 
 /* Polls */
 .poll-bar {

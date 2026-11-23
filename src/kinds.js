@@ -19,7 +19,14 @@ export const MAX_ITEMS = 100 // items one person adds to one list
 export const MAX_MARKS = 300
 const STATES = ['open', 'done', 'gone']
 // One-per-person-per-thing kinds: newest per author AND key (e.g. my items in each list).
-export const KEYED_SINGLES = { items: (b) => b?.list, popts: (b) => b?.poll }
+export const KEYED_SINGLES = {
+  items: (b) => b?.list,
+  popts: (b) => b?.poll,
+  ntype: (b) => b?.list, // a note's type (its maker's newest counts)
+  norder: (b) => b?.list, // a note's line order (anyone's newest counts)
+}
+export const NOTE_TYPES = ['text', 'list']
+export const MAX_ORDER = 500
 export const MAX_POLL_OPTS = 10
 export const MAX_ADDED_OPTS = 20 // options members add to an open poll, all together
 const BKEY_RE = /^[A-Za-z0-9_-]{43}$/
@@ -112,6 +119,14 @@ const RULES = {
     EID_RE.test(b.lid) &&
     textOk(b.title, 120) &&
     (b.closed === undefined || typeof b.closed === 'boolean'),
+  // Notes (2026-11-22): Text or List, chosen by the note's maker; the order of its lines.
+  ntype: (b) => onlyKeys(b, ['list', 'type']) && REF_RE.test(b.list) && NOTE_TYPES.includes(b.type),
+  norder: (b) =>
+    onlyKeys(b, ['list', 'order']) &&
+    REF_RE.test(b.list) &&
+    Array.isArray(b.order) &&
+    b.order.length <= MAX_ORDER &&
+    b.order.every((k) => typeof k === 'string' && MARK_KEY_RE.test(k)),
   items: (b) =>
     onlyKeys(b, ['list', 'add', 'marks']) &&
     REF_RE.test(b.list) &&
@@ -322,6 +337,20 @@ export function lists(posts, { members = null } = {}) {
     const k = `${p.userId}|${p.body.list}`
     if (!itemPosts.has(k) || p.ts > itemPosts.get(k).ts) itemPosts.set(k, p)
   }
+  // A note's type (only its maker's counts) and its line order (anyone's newest counts).
+  const types = new Map()
+  const orders = new Map()
+  for (const p of posts) {
+    if (p.kind === 'ntype' && validBody('ntype', p.body)) {
+      if (!p.body.list.startsWith(`${p.userId}:`)) continue
+      const prev = types.get(p.body.list)
+      if (!prev || p.ts > prev.ts) types.set(p.body.list, p)
+    } else if (p.kind === 'norder' && ok(p.userId) && validBody('norder', p.body)) {
+      const prev = orders.get(p.body.list)
+      if (!prev || p.ts > prev.ts || (p.ts === prev.ts && p.id > prev.id))
+        orders.set(p.body.list, p)
+    }
+  }
   return [...headers.entries()]
     .map(([key, h]) => {
       const mine = [...itemPosts.values()].filter((p) => p.body.list === key)
@@ -343,18 +372,35 @@ export function lists(posts, { members = null } = {}) {
         .map((it) => ({ ...it, state: marks.get(it.key)?.[0] ?? 'open' }))
         .filter((it) => it.state !== 'gone')
         .sort((a, b) => a.at - b.at || (a.key < b.key ? -1 : 1))
+      const lines = items.map((it) => ({ ...it, ...lineOf(it.text) }))
+      // Older notes have no type: a List if every line is a to-do.
+      const type =
+        types.get(key)?.body.type ??
+        (lines.length && lines.every((it) => it.todo) ? 'list' : 'text')
+      // Arranged lines first (as last arranged), then newer ones as added. In a List, done lines
+      // sink to the bottom.
+      const rank = new Map((orders.get(key)?.body.order ?? []).map((k, i) => [k, i]))
+      const pos = (it) => rank.get(it.key) ?? rank.size + lines.indexOf(it)
+      const ordered = [...lines].sort((a, b) => pos(a) - pos(b))
+      if (type === 'list') ordered.sort((a, b) => (a.state === 'done') - (b.state === 'done'))
       return {
         key,
         author: h.userId,
         title: h.body.title,
         ts: h.ts,
         closed: Boolean(h.body.closed),
-        items: items.map((it) => ({ ...it, ...lineOf(it.text) })),
+        type,
+        items: ordered,
       }
     })
     .filter((l) => !l.closed)
     .sort((a, b) => b.ts - a.ts)
 }
+
+// A note's type (Text or List) and its line order.
+export const makeNoteType = (list, type, now) => post('ntype', { list, type }, now)
+export const makeNoteOrder = (list, order, now) =>
+  post('norder', { list, order: [...new Set(order)].slice(0, MAX_ORDER) }, now)
 
 // A poll. `fields`: { q, opts, multi, open, closes, when? }; `ring`: the members' ballot keys now.
 export function makePoll(fields, ring, now, pid = randomBase64url(9)) {

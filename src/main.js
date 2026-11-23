@@ -41,6 +41,8 @@ import { absorb, cleanSlot, gotUpTo, makeGot, makePost, withoutGot } from './fee
 import {
   conversation,
   latestPerAuthor,
+  makeNoteOrder,
+  makeNoteType,
   makeMoveCommit,
   makeMoved,
   moveCommits,
@@ -1493,7 +1495,7 @@ function openPlanForm(channelId, back, existing = null) {
   )
 }
 
-// ---- Shared lists (CAMPFIRE_V1.md 5.4 `list` / `items`) -------------------------------------
+// ---- Notes, Text or List (CAMPFIRE_V1.md 5.4 `list` / `items` / `ntype` / `norder`) -------------------------------------
 
 function listsIn(channelId) {
   const members = isGroupChannel(channelId) ? (getGroup(channelId.slice(6))?.members ?? []) : null
@@ -1519,25 +1521,29 @@ function openListForm(channelId, back, existing = null, asList = false) {
         const lid = existing ? existing.key.slice(23) : undefined
         const post = makeList(title, Date.now(), lid)
         await postIn(channelId, post)
-        openList(channelId, `${app.me.userId}:${post.body.lid}`, back, existing ? null : asList)
+        const key = `${app.me.userId}:${post.body.lid}`
+        if (!existing && asList) await putSingleIn(channelId, makeNoteType(key, 'list', Date.now()))
+        openList(channelId, key, back)
       },
       onBack: existing ? () => openList(channelId, existing.key, back) : back,
     }),
   )
 }
 
-function openList(channelId, key, back, asList = null) {
+function openList(channelId, key, back) {
   const change = (c) =>
     putSingleIn(channelId, makeItems(key, myItems(channelId, key)?.body, c, Date.now()))
   show((root) => {
     app.refresh = renderList(root, {
       me: app.me.userId,
       getList: () => listsIn(channelId).find((l) => l.key === key),
-      asList,
       nameOf: nameInChannel(channelId),
       onAdd: (text) => change({ add: text }),
       onMark: (itemKey, state) => change({ mark: [itemKey, state] }),
       onEdit: (iid, text) => change({ edit: [iid, text] }),
+      onReorder: (order) => putSingleIn(channelId, makeNoteOrder(key, order, Date.now())),
+      onType: (type) =>
+        putSingleIn(channelId, makeNoteType(key, type, Date.now())).then(() => app.refresh()),
       onRename: (l) => openListForm(channelId, back, l),
       onClose: () => {
         const l = listsIn(channelId).find((x) => x.key === key)
@@ -2114,7 +2120,7 @@ function shareRelays() {
   setExtraRelays(recommendedRelays(friends, RELAYS, MAX_EXTRA_RELAYS))
 }
 
-// Home tabs: Plans / Notes & lists / Polls gather everything of that kind across "Just me",
+// Home tabs: Plans / Notes / Polls gather everything of that kind across "Just me",
 // every chat and every group, labelled with where it lives. The chosen tab is remembered.
 const HOME_TAB_KEY = 'campfire.hometab.v1'
 function homeTabs() {
@@ -2231,7 +2237,7 @@ function searchAll(query) {
         if (!hit(l.title) && !line) return []
         return [
           {
-            icon: l.items.length && l.items.every((i) => i.todo) ? '☑️' : '📝',
+            icon: l.type === 'list' ? '☑️' : '📝',
             title: l.title,
             subtitle: [pl.where, line ? clip(line.body) : ''].filter(Boolean).join(' · '),
             ts: l.ts,
