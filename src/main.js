@@ -1131,6 +1131,11 @@ async function openSettings() {
       carry: getCarry(),
       onCarry: (on) => setCarry(on),
       recovery: app.recovery?.status() ?? null,
+      privateNet: viaFriendsOnly(),
+      onPrivateNet: (on) => {
+        write(FRIENDS_ONLY_KEY, on ? '1' : '0')
+        location.reload() // rooms are joined at start
+      },
       flame: flameSetting,
       onFlame: (on) => {
         flameSetting = on

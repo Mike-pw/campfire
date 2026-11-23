@@ -29,7 +29,7 @@ export const RELAYS = [
 // The newest Android app (android/app/build.gradle versionCode). The app loads its screens from
 // the website, so screen changes reach everyone at once; only phone-level changes (notifications,
 // NFC, background) need a new APK, and older apps then offer "Update". Bump with every APK.
-export const LATEST_APK_CODE = 9
+export const LATEST_APK_CODE = 9 // 10 once 0.10.0 is published
 
 export const MAX_TEXT = 500
 export const MAX_UNKNOWN_BODY = 8192 // bytes of JSON, per post of an unknown kind
