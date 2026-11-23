@@ -219,11 +219,35 @@ carry them. Shared conventions:
   Phones keep at most 200 envelopes / 1 MB and **share the whole pool**: nobody asks for "their"
   envelopes, so no carrier learns who talks to whom; each phone quietly opens the ones it can.
   "Carry for friends" off = only open your own, carry nothing.
-- **Device linking and recovery** happen in person over a living QR (like pairing): the new
-  device receives contacts, groups and their secrets directly. **Recovery shares** (k-of-n,
-  Shamir over GF(256)) are handed to chosen friends in person: `{ rid, k, n, x, share, blob }`,
-  where `blob` is your encrypted identity + contacts + groups, held by each recovery friend;
-  any k shares open it.
+- **Recovery and moving phones** (`recovery.js`, `shamir.js`; design in 8b). An identity key
+  can't be exported, so a new phone always gets a **new** user id; what moves is everything
+  else.
+  - *Backup* (JSON, sealed): `{ v: 1, ts, me: { userId, name, face? }, moveSecret, contacts:
+    [{ userId, name, pairSecret, addedAt, via? }], groups: [{ id, name, secret, createdBy,
+    members, names, type, addedAt }] }`. Sealed with AES-GCM under a random 32-byte recovery
+    key, associated data `campfire/backup/v1:<bid>`.
+  - *Piece* (what each friend met in person keeps for you): `{ v: 1, bid, ts, k, x, y, iv, ct }`
+    = the sealed backup + share `(x, y)` of the recovery key (Shamir over GF(2^8), polynomial
+    0x11b). `k` = 3 for ≤ 9 friends, 4 for ≤ 20, 5 beyond; recovery needs at least 3 friends met
+    in person. A new generation (new key, new `bid`) is handed out when your friends, your
+    groups or your name change. Sent in the 1:1 room with action `rec:piece`, acknowledged with
+    `rec:ack { bid }`; a friend keeps only your newest piece.
+  - *Recovery code*: `#recover=<newUserId>.<session>` + living frame, shown by the new phone.
+    A friend's phone that scans it offers "help <name> recover" (they pick who's in front of
+    them) and sends `rec:give { iv, ct, c, t }` in the room derived from the session secret:
+    the piece sealed under `derive('campfire/recovery-session/v1', session)` with associated
+    data `<newUserId>:<giverUserId>`. Your own old phone scanning it instead hands over the whole
+    backup (`campfire/move-handover/v1`).
+  - *Telling a friend* (1:1): the new phone joins the old 1:1 room and sends
+    `mv:hello { from, to, proof }`, `proof = derive('campfire/move/v1', pairSecret, from, to)`;
+    the friend's phone switches the contact to the new id (keeping the pair secret and
+    messages), answers `mv:ok`, and shows "<name> moved to a new phone: compare words when you
+    next meet".
+  - *Telling a group*: every member publishes a single post `mvc { c }` per group,
+    `c = SHA-256(reveal)`, `reveal = derive('campfire/move-reveal/v1', moveSecret, groupId,
+    userId)`. The new phone posts `moved { from, reveal, c }` (its own new commitment); members
+    accept it only if `SHA-256(reveal)` equals `from`'s published `c`, and then swap `from` for
+    the new id. (The group secret can't prove a move: every member has it.)
 
 **Decided 2026-11-22:**
 
@@ -344,8 +368,10 @@ Not a popularity contest: Campfire is for the people you actually know.
   3. **Telling friends:** in each 1:1 room, the new phone sends "I'm now user Y", sealed with a
      key derived from your pairing secret with that friend (only you two, or the friends who
      helped restore you, could make it). Their app switches the contact to Y and shows
-     "Mike moved to a new phone: compare words when you next meet". Groups: the same, sealed
-     with the group secret; members swap the old id for the new one.
+     "Mike moved to a new phone: compare words when you next meet". Groups: every member
+     has the group secret, so it can't prove anything; instead each phone publishes a one-way
+     commitment per group ahead of time, and the move reveals what's behind it (only your
+     backup can). Members then swap the old id for the new one (formats in 5.4).
   4. **Moving to a new phone** is the same, with the backup handed over in person by your old
      phone instead of by friends.
   Honest limits: enough friends acting together could restore "you" on their own phone (that's
