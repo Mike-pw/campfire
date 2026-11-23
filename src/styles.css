@@ -301,7 +301,7 @@ main {
 }
 
 .row.unread .row-meta {
-  color: var(--accent);
+  color: inherit; /* calm: bold + one dot say "new"; no extra colour */
 }
 
 .unread-dot {
@@ -1361,8 +1361,8 @@ a.btn {
 .plan-icon {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: 48px; /* same as an avatar, so every row's text lines up */
+  height: 48px;
   flex: none;
   border-radius: 12px;
   background: var(--surface-2);
