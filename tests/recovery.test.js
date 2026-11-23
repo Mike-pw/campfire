@@ -94,9 +94,9 @@ describe('Shamir over GF(256)', () => {
 })
 
 describe('recovery thresholds', () => {
-  it('both of 2, 3 of up to 9, 4 of up to 20, 5 beyond; never with 1 friend', () => {
+  it('both of 2, otherwise any 3 (at most 3, however big the circle); never with 1', () => {
     expect([0, 1].map(thresholdFor)).toEqual([null, null])
-    expect([2, 3, 9, 10, 20, 21, 150].map(thresholdFor)).toEqual([2, 3, 3, 4, 4, 5, 5])
+    expect([2, 3, 9, 10, 20, 21, 150].map(thresholdFor)).toEqual([2, 3, 3, 3, 3, 3, 3])
   })
 })
 
