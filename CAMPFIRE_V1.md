@@ -28,6 +28,12 @@ company in the middle, and the people using Campfire are its network.
 6. **Small, text-first, long-lived.** Every feature must justify its weight. V1 should be able to
    run unchanged for years.
 7. **Old and new versions always work together** (section 5).
+8. **A few building blocks, used many ways** (Mike, 2026-11-22). Not a feature per use case:
+   small core pieces (plans, notes and lists, claims, draws, "surprise for…") that people combine
+   for whatever their life needs: Secret Santa, a shower registry, chores, borrowing a ladder,
+   "Up for grabs / Looking for". Everything should **bring out the best in people**: helpful and
+   generous, never score-keeping (no favour ledgers, no points), never a way to shut someone out.
+   Small groups who know each other make this work.
 
 ---
 
