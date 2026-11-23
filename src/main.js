@@ -41,6 +41,9 @@ import { absorb, cleanSlot, gotUpTo, makeGot, makePost, withoutGot } from './fee
 import {
   conversation,
   latestPerAuthor,
+  makeMoveCommit,
+  makeMoved,
+  moveCommits,
   applyChanges,
   eventEnd,
   ics,
@@ -91,7 +94,15 @@ import {
   topicList,
   validCarriedPost,
 } from './forum.js'
-import { getGroup, inviteFor, listGroups, parseWelcome, removeGroup, saveGroup } from './groups.js'
+import {
+  applyMove,
+  getGroup,
+  inviteFor,
+  listGroups,
+  parseWelcome,
+  removeGroup,
+  saveGroup,
+} from './groups.js'
 import { fingerprint } from './fingerprint.js'
 import {
   isFreshFrame,
@@ -166,8 +177,11 @@ import { createPollNet } from './pollnet.js'
 import { createRecoveryNet } from './recoverynet.js'
 import {
   checkMoveProof,
+  checkReveal,
   makeBackup,
+  moveCommit,
   moveProof,
+  moveReveal,
   openHandover,
   openPiece,
   openPieces,
@@ -399,6 +413,21 @@ async function afterName(code) {
   // This device's post-signing key (kept in the vault; a fresh one each session without it).
   app.postKey = app.vault?.postKey ?? (await newPostKey())
   startRecovery()
+  // Preview builds only (never the real site or app): a handle for testing.
+  if (!isRealApp()) {
+    globalThis.campfireDebug = {
+      publishCommits,
+      publishGroupMoves,
+      // Is my commitment out in each group? (no secrets: whether it exists and how old)
+      commits: () =>
+        listGroups().map((g) => ({
+          group: g.name,
+          ended: Boolean(g.endedAt),
+          published: Boolean(myLatest(gchan(g.id), 'mvc')),
+          canPublish: Boolean(app.recovery?.moveSecret()),
+        })),
+    }
+  }
   await Promise.all([...listContacts().map(connect), ...listGroups().map(connectGroup)])
   announceMove()
   await scanInvites()
@@ -1168,7 +1197,16 @@ function metEvidence(gid) {
   )
   for (const [id, s] of st.slots) if (Array.isArray(s.admitted)) met.set(id, s.admitted)
   met.set(app.me.userId, metInCircle(gid))
-  return met
+  // Members who moved to a new phone count under their new id (old slots are ignored).
+  const moved = group.moved ?? {}
+  if (!Object.keys(moved).length) return met
+  const norm = (id) => moved[id] ?? id
+  const out = new Map()
+  for (const [id, list] of met) {
+    if (moved[id] && met.has(moved[id])) continue
+    out.set(norm(id), [...new Set(list.map(norm))])
+  }
+  return out
 }
 
 // Who my slot says I've met in a close circle: everyone involved that I'm paired with 1:1.
@@ -1561,6 +1599,11 @@ function startRecovery() {
   const check = () => {
     app.recovery.tidy().catch(() => {})
     app.recovery.refresh().catch(() => {})
+    app.recovery
+      .load()
+      .then(publishCommits)
+      .then(publishGroupMoves)
+      .catch(() => {})
   }
   setTimeout(check, 30_000) // after friends have had a moment to connect
   setInterval(check, 5 * 60 * 1000)
@@ -1674,6 +1717,7 @@ async function restoreFrom(backup) {
         members: [...new Set(g.members.map(swap))],
         createdBy: swap(g.createdBy),
         names,
+        moved: from !== to ? { [from]: to } : {},
         addedAt: Date.now(),
       })
     } catch {
@@ -1683,6 +1727,14 @@ async function restoreFrom(backup) {
   await app.vault?.saveShare('move-secret-v1', backup.moveSecret).catch(() => {})
   if (from !== to) {
     write(MOVING_KEY, JSON.stringify({ from, contacts: backup.contacts.map((c) => c.userId) }))
+    write(
+      MOVING_GROUPS_KEY,
+      JSON.stringify({
+        from,
+        groups: backup.groups.map((g) => g.id),
+        until: Date.now() + MOVED_SHOWN_MS,
+      }),
+    )
   }
 }
 
@@ -1741,6 +1793,87 @@ async function acceptMove(channelId, newId, data) {
   await connect(moved)
   if (app.openChannel === channelId) openChat(moved)
   else app.refresh()
+}
+
+// ---- Moves in groups ----------------------------------------------------------------------------
+// Every member publishes a commitment per group ahead of time (`mvc`); a restored phone reveals
+// what's behind it (`moved`). The group secret can't prove anything: every member has it.
+
+const MOVING_GROUPS_KEY = 'campfire.moving-groups.v1' // { from, groups: [gid], until }
+const MOVED_SHOWN_MS = 30 * 24 * 60 * 60 * 1000 // keep saying "I moved" in groups for a month
+
+async function considerMove(gid, newId, body) {
+  const st = gstate(gid)
+  st.checkingMove ??= new Set()
+  if (st.checkingMove.has(newId)) return
+  st.checkingMove.add(newId)
+  try {
+    const group = getGroup(gid)
+    if (!group || newId === body.from || !group.members.includes(body.from)) return
+    if (body.from === app.me.userId || group.moved?.[body.from]) return // the first move wins
+    if (!(await checkReveal(body.reveal, group.commits?.[body.from]))) return
+    const g = getGroup(gid)
+    if (g.moved?.[body.from]) return
+    const saved = saveGroup(applyMove(g, body.from, newId, body.c))
+    syncMembers(gid, saved)
+    const slot = st.slots.get(newId)
+    if (slot) groupFeed(gid, newId, slot)
+    app.refresh()
+  } finally {
+    st.checkingMove.delete(newId)
+  }
+}
+
+// Members' move commitments, remembered past retention (only from their own posts), from
+// everything absorbed so far (slots and carried posts).
+function learnCommits(gid) {
+  const group = getGroup(gid)
+  if (!group) return
+  const commits = { ...group.commits }
+  for (const [id, c] of moveCommits([...seenFor(gchan(gid)).values()])) {
+    if (group.members.includes(id)) commits[id] = c
+  }
+  if (JSON.stringify(commits) !== JSON.stringify(group.commits ?? {})) {
+    saveGroup({ ...group, commits })
+  }
+}
+
+// My commitment in each of my groups (re-shared every few days so newcomers have it too).
+async function publishCommits() {
+  const secret = app.recovery?.moveSecret()
+  if (!secret) return
+  const now = Date.now()
+  for (const g of listGroups()) {
+    if (g.endedAt) continue
+    const channelId = gchan(g.id)
+    const c = await moveCommit(secret, g.id, app.me.userId)
+    const mine = myLatest(channelId, 'mvc')
+    if (mine?.body.c === c && now - mine.ts < RESHARE_MS) continue
+    await putSingleIn(channelId, makeMoveCommit(c, now)).catch(() => {})
+  }
+}
+
+// A restored phone: "I moved" in each group, for a month (re-shared like plans).
+async function publishGroupMoves() {
+  let moving
+  try {
+    moving = JSON.parse(read(MOVING_GROUPS_KEY) ?? 'null')
+  } catch {
+    return
+  }
+  const secret = app.recovery?.moveSecret()
+  if (!moving || !secret || !USER_ID_RE.test(moving.from) || !Array.isArray(moving.groups)) return
+  const now = Date.now()
+  if (now > moving.until) return write(MOVING_GROUPS_KEY, 'null')
+  for (const gid of moving.groups) {
+    if (!getGroup(gid)) continue
+    const channelId = gchan(gid)
+    const mine = myLatest(channelId, 'moved')
+    if (mine?.body.from === moving.from && now - mine.ts < RESHARE_MS) continue
+    const reveal = await moveReveal(secret, gid, moving.from)
+    const c = await moveCommit(secret, gid, app.me.userId)
+    await putSingleIn(channelId, makeMoved(moving.from, reveal, c, now)).catch(() => {})
+  }
 }
 
 // The phone that scanned a restore code: my own new phone, or a friend who lost theirs.
@@ -2171,13 +2304,36 @@ function groupFeed(gid, userId, slot) {
     if (fresh.length) app.vault?.save(gchan(gid), fresh).catch(() => {})
     return app.refresh()
   }
+  // Members who moved count under their new id everywhere (CAMPFIRE_V1.md 5.4). A restored
+  // phone's proof is checked whether or not it already counts as a member (others may vouch).
+  const moved = group.moved ?? {}
+  const claims = [
+    ...(slot.posts ?? []).map((p) => ({ ...p, userId })),
+    ...seenFor(gchan(gid)).values(),
+  ].filter((p) => p.kind === 'moved' && validKindBody('moved', p.body) && !moved[p.body.from])
+  for (const p of claims) considerMove(gid, p.userId, p.body).catch(() => {})
+  const norm = (id) => moved[id] ?? id
+  const slots = new Map(
+    [...st.slots]
+      .filter(([id]) => !moved[id])
+      .map(([id, s]) => [
+        id,
+        Array.isArray(s.admitted) ? { ...s, admitted: s.admitted.map(norm) } : s,
+      ]),
+  )
   let members =
     group.type === 'close'
       ? closeCircleMembers(group.createdBy, metEvidence(gid))
-      : closeMembership(group.members, st.slots)
-  // Sealed circle: once sealed, exactly the sealed members — nobody else, ever.
-  const circle = circleState(seenFor(gchan(gid)), group)
+      : closeMembership(group.members.map(norm), slots)
+  // Sealed circle: once sealed, exactly the sealed members — nobody else, ever. (The seal was
+  // posted under the creator's id at the time.)
+  const sealer = Object.keys(moved).find((from) => moved[from] === group.createdBy)
+  const circle = circleState(seenFor(gchan(gid)), {
+    ...group,
+    createdBy: sealer ?? group.createdBy,
+  })
   if (circle.sealed) members = circle.sealed
+  members = [...new Set(members.map(norm))]
   const names = { ...group.names }
   let keys = { ...group.keys }
   for (const id of members) {
@@ -2210,6 +2366,7 @@ function groupFeed(gid, userId, slot) {
     }
     setVotes(gid, id, s.votes, s.v === 2 ? { vt: s.vt, vsig: s.vsig } : null)
   }
+  learnCommits(gid)
   checkEnded(gid)
   // Close circle: someone new appeared that I've met → say so in my slot (auto-confirm).
   if (group.type === 'close') {
@@ -2627,6 +2784,7 @@ async function receiveCarried(gid, fromUserId, give) {
     if (!(await verify(key, votesBytes(gid, a, vt, clean), vsig))) continue
     setVotes(gid, a, clean, { vt, vsig })
   }
+  if (fresh.some((p) => p.kind === 'mvc')) learnCommits(gid)
   if (fresh.length || give.v.length) app.refresh()
 }
 

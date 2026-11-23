@@ -357,3 +357,27 @@ describe('relays shared by friends (D6)', async () => {
     expect(recommendedRelays([sam, alex], ['wss://built.in'], 1)).toEqual(['wss://b.example'])
   })
 })
+
+describe('moves in groups (mvc / moved)', async () => {
+  const { makeMoveCommit, makeMoved, moveCommits, singleId, validBody } =
+    await import('../src/kinds.js')
+  const C = 'c'.repeat(43)
+  const R = 'r'.repeat(43)
+  const FROM = 'F'.repeat(22)
+
+  it('accepts well-formed bodies only', () => {
+    expect(validBody('mvc', makeMoveCommit(C, NOW).body)).toBe(true)
+    expect(validBody('mvc', { c: 'short' })).toBe(false)
+    expect(validBody('mvc', { c: C, extra: 1 })).toBe(false)
+    expect(validBody('moved', makeMoved(FROM, R, C, NOW).body)).toBe(true)
+    expect(validBody('moved', { from: 'nope', reveal: R, c: C })).toBe(false)
+    expect(validBody('moved', { from: FROM, reveal: R })).toBe(false)
+  })
+
+  it('one per person, newest wins', () => {
+    const a = { ...makeMoveCommit(C, NOW), userId: SAM }
+    const b = { ...makeMoveCommit('d'.repeat(43), NOW + 1), userId: SAM }
+    expect(singleId(a)).toBe(singleId(b))
+    expect(moveCommits([b, a]).get(SAM)).toBe('d'.repeat(43))
+  })
+})

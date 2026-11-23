@@ -10,7 +10,7 @@ import { randomBase64url } from './crypto.js'
 export const REF_RE = /^[0-9A-Za-z]{22}:[A-Za-z0-9_-]{12}$/ // "<authorUserId>:<postId>"
 export const SHOWN_KINDS = ['text', 'reply'] // kinds that appear as messages in a 1:1 chat
 // One-per-person kinds: each author keeps only their newest (by ts) in a conversation.
-export const SINGLE_KINDS = ['got', 'reacts', 'profile', 'rsvps', 'bkey', 'relays']
+export const SINGLE_KINDS = ['got', 'reacts', 'profile', 'rsvps', 'bkey', 'relays', 'mvc', 'moved']
 export const REACTIONS = ['❤️', '😂', '👍', '😮', '😢', '🔥'] // offered in the app; any emoji is accepted
 export const MAX_REACTS = 40
 export const MAX_MENTIONS = 20
@@ -164,6 +164,14 @@ const RULES = {
     ),
   bkey: (b) => onlyKeys(b, ['pub']) && typeof b.pub === 'string' && BKEY_RE.test(b.pub),
   // Signalling relays that work for this friend (D6): bare wss:// origins only.
+  // Moving to a new phone in a group (CAMPFIRE_V1.md 5.4): my commitment, and the reveal.
+  mvc: (b) => onlyKeys(b, ['c']) && BKEY_RE.test(b.c),
+  moved: (b) =>
+    onlyKeys(b, ['from', 'reveal', 'c']) &&
+    typeof b.from === 'string' &&
+    /^[0-9A-Za-z]{22}$/.test(b.from) &&
+    BKEY_RE.test(b.reveal) &&
+    BKEY_RE.test(b.c),
   relays: (b) =>
     onlyKeys(b, ['urls']) &&
     Array.isArray(b.urls) &&
@@ -379,6 +387,15 @@ export function makeAddedOption(pollRef, mine, text, now) {
 export const makeBallotKeyPost = (pub, now) => post('bkey', { pub }, now)
 export const makeRelays = (urls, now) =>
   post('relays', { urls: [...new Set(urls)].slice(0, 10) }, now)
+
+// Moving phones in a group: publish a commitment ahead of time; after a restore, the reveal
+// (and the new phone's own fresh commitment).
+export const makeMoveCommit = (c, now) => post('mvc', { c }, now)
+export const makeMoved = (from, reveal, c, now) => post('moved', { from, reveal, c }, now)
+
+// Members' newest move commitments from what we've seen: Map userId -> c.
+export const moveCommits = (posts) =>
+  new Map([...latestPerAuthor(posts, 'mvc')].map(([id, p]) => [id, p.body.c]))
 
 // Relays friends recommend that I don't use yet: the most-recommended first (ties: name).
 export function recommendedRelays(postsByFriend, builtIn, max) {
