@@ -6,6 +6,8 @@ import {
   isBlocked,
   listBlocked,
   listContacts,
+  clearMoved,
+  moveContact,
   removeContact,
   renameContact,
   unblock,
@@ -106,5 +108,20 @@ describe('introduced contacts', async () => {
     expect(metInPerson({ userId: 'x' })).toBe(true)
     expect(metInPerson({ userId: 'x', via: 'y' })).toBe(false)
     expect(metInPerson(null)).toBe(false)
+  })
+
+  it('a friend who moved to a new phone keeps name and secret under the new id', () => {
+    const f = addContact(friend(1, 'Alex'), 5)
+    const moved = moveContact(userId(1), userId(9), 99)
+    expect(moved).toMatchObject({ userId: userId(9), name: 'Alex', pairSecret: f.pairSecret })
+    expect(moved.movedAt).toBe(99)
+    expect(getContact(userId(1))).toBeNull()
+    expect(isBlocked(userId(1))).toBe(false) // moving is not removing
+    clearMoved(userId(9))
+    expect(getContact(userId(9)).movedAt).toBeUndefined()
+    expect(() => moveContact(userId(2), userId(3))).toThrow()
+    removeContact(userId(4))
+    addContact(friend(5))
+    expect(() => moveContact(userId(5), userId(4))).toThrow() // never onto a blocked id
   })
 })

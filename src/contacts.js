@@ -27,7 +27,8 @@ const isValidContact = (c) =>
   SECRET_RE.test(c.pairSecret) &&
   normalizeName(c.name) === c.name &&
   Number.isSafeInteger(c.addedAt) &&
-  (c.via === undefined || USER_ID_RE.test(c.via))
+  (c.via === undefined || USER_ID_RE.test(c.via)) &&
+  (c.movedAt === undefined || Number.isSafeInteger(c.movedAt))
 
 // Met in person (paired by scanning), as opposed to introduced by a friend (`via`).
 export const metInPerson = (c) => Boolean(c) && c.via === undefined
@@ -55,6 +56,29 @@ export function addContact({ userId, name, pairSecret, via }, now = Date.now()) 
   if (!isValidContact(contact)) throw new Error('Invalid contact')
   save(CONTACTS_KEY, [...others, contact])
   return contact
+}
+
+// A friend moved to a new phone (CAMPFIRE_V1.md 5.4): same friend, same pair secret, new id.
+// `movedAt` stays until you've seen the notice ("compare words when you next meet").
+export function moveContact(fromId, toId, now = Date.now()) {
+  const list = listContacts()
+  const old = list.find((c) => c.userId === fromId)
+  if (!old || !USER_ID_RE.test(toId) || isBlocked(toId)) throw new Error('Cannot move')
+  const moved = { ...old, userId: toId, movedAt: now }
+  save(CONTACTS_KEY, [...list.filter((c) => c.userId !== fromId && c.userId !== toId), moved])
+  return moved
+}
+
+export function clearMoved(userId) {
+  save(
+    CONTACTS_KEY,
+    listContacts().map((c) => {
+      if (c.userId !== userId) return c
+      const rest = { ...c }
+      delete rest.movedAt
+      return rest
+    }),
+  )
 }
 
 export function renameContact(userId, name) {

@@ -40,6 +40,8 @@ export function renderChat(
     onOpenList,
     onNewList,
     onInfo,
+    moved = false, // they moved to a new phone (CAMPFIRE_V1.md 8b)
+    onMovedSeen,
     onBack,
   },
 ) {
@@ -311,6 +313,22 @@ export function renderChat(
         lead: avatar(friend.name, friend.userId ?? friend.name),
         actions: [iconButton('info', `About ${friend.name}: verify, rename, remove`, onInfo)],
       }),
+      moved
+        ? el(
+            'div',
+            { class: 'card invite' },
+            el('p', {}, el('strong', { text: `${friend.name} moved to a new phone` })),
+            el('p', {
+              class: 'muted small',
+              text: 'Their words have changed. Compare them when you next meet (tap ⓘ to see them).',
+            }),
+            el(
+              'div',
+              { class: 'invite-actions' },
+              el('button', { class: 'link', type: 'button', text: 'Got it', onclick: onMovedSeen }),
+            ),
+          )
+        : '',
       plansStrip,
       scroller,
       box.form,

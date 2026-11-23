@@ -53,6 +53,16 @@ export async function groupChannel(group) {
   }
 }
 
+// Short-lived room where a new phone collects recovery pieces (or a whole backup from your old
+// phone). Only holders of the code's session secret can find it.
+export async function recoveryChannel(session) {
+  const [roomId, password] = await Promise.all([
+    derive('campfire/recover-room/v1', session),
+    derive('campfire/recover-pw/v1', session),
+  ])
+  return { id: 'recovery', type: 'recovery', roomId, password }
+}
+
 // Short-lived room for a group ceremony (the group QR). Only holders of the code can find it.
 export async function ceremonyChannel(code) {
   const [roomId, password] = await Promise.all([

@@ -37,7 +37,7 @@ public class MainActivity extends BridgeActivity {
     // A scanned Campfire QR code is a link (https://…/#pair=… or #join=…). Android opens it
     // here (App Links). Only exact Campfire codes are passed to the page.
     private static final Pattern CODE = Pattern.compile(
-        "^(pair|join|vault)=[0-9A-Za-z]{22}\\.[A-Za-z0-9_-]{43}(\\.[0-9]{1,12}\\.[A-Za-z0-9_-]{16})?$");
+        "^(pair|join|vault|recover)=[0-9A-Za-z]{22}\\.[A-Za-z0-9_-]{43}(\\.[0-9]{1,12}\\.[A-Za-z0-9_-]{16})?$");
     private String pendingCode;
     private boolean pageLoaded;
 
