@@ -45,19 +45,91 @@ const counts = (e) =>
     .filter(Boolean)
     .join(', ')
 
-// A compact row for the "Plans" strip (1:1) and "Upcoming" (groups).
-export function planRow(e, onOpen, where = '') {
+// A compact row for the "Plans" strip (1:1) and "Upcoming" (groups). On now: 🔥.
+export function planRow(e, onOpen, where = '', now = Date.now()) {
+  const on = !e.cancelled && !e.allDay && e.start <= now && (e.end ?? e.start + 3 * 3600_000) > now
   return row({
     lead: el('span', {
       class: 'plan-icon',
       'aria-hidden': 'true',
-      text: e.cancelled ? '✕' : special(e) ? '✨' : '📅',
+      text: e.cancelled ? '✕' : on ? '🔥' : special(e) ? '✨' : '📅',
     }),
     title: e.cancelled ? `${e.title} (cancelled)` : e.title,
     subtitle: [where, when(e), repeatLabel(e), e.place, counts(e)].filter(Boolean).join(' · '),
     label: `Plan: ${e.title}, ${when(e)}${e.cancelled ? ', cancelled' : ''}`,
     onclick: () => onOpen(e.key),
   })
+}
+
+// "Come by": a plan that starts now. One line, until when, and (optionally) where.
+export function renderComeByForm(root, { onSave, onBack }) {
+  const pad = (n) => String(n).padStart(2, '0')
+  const what = el('input', {
+    id: 'comeby-what',
+    maxlength: '120',
+    autocomplete: 'off',
+    placeholder: 'Board games at mine, come by!',
+  })
+  // Until: about three hours from now, on the half hour.
+  const later = new Date(Date.now() + 3 * 3600_000)
+  later.setMinutes(later.getMinutes() < 30 ? 30 : 60, 0, 0)
+  const until = el('input', {
+    id: 'comeby-until',
+    type: 'time',
+    value: `${pad(later.getHours())}:${pad(later.getMinutes())}`,
+  })
+  const place = el('input', {
+    id: 'comeby-where',
+    maxlength: '200',
+    autocomplete: 'off',
+    placeholder: 'My place, the park…',
+  })
+  const error = el('p', { class: 'error', role: 'alert' })
+  const share = el('button', { class: 'btn btn-small', type: 'button', text: 'Share' })
+  share.addEventListener('click', async () => {
+    error.textContent = ''
+    const start = Date.now()
+    const [h, m] = until.value.split(':').map(Number)
+    const end = new Date(start)
+    end.setHours(h || 0, m || 0, 0, 0)
+    if (end.getTime() <= start) end.setDate(end.getDate() + 1) // "until 1 AM": tomorrow
+    share.disabled = true
+    try {
+      await onSave({
+        title: what.value,
+        start,
+        end: end.getTime(),
+        tz: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+        place: place.value,
+      })
+    } catch (err) {
+      error.textContent =
+        err.message === 'Title needed'
+          ? 'What’s happening? A few words is plenty.'
+          : "Couldn't share that just now."
+      share.disabled = false
+    }
+  })
+  const field = (label, input) =>
+    el('label', { class: 'field' }, el('span', { text: label }), input)
+  root.replaceChildren(
+    appBar({ title: 'Come by', onBack, actions: [share] }),
+    page(
+      el(
+        'div',
+        { class: 'compose-post plan-form' },
+        field('What’s happening', what),
+        field('Until', until),
+        field('Where (optional)', place),
+        el('p', {
+          class: 'section-note',
+          text: 'It starts now and shows at the top for everyone here until it’s over. No notifications: people see it when they open Campfire.',
+        }),
+        error,
+      ),
+    ),
+  )
+  what.focus()
 }
 
 // One plan: details, answers, Map, Add to calendar; the person who made it can edit or cancel.

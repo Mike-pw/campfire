@@ -93,6 +93,11 @@ export function renderGroup(
   const fabBtn = fab('New post or plan', () =>
     sheet([
       { text: 'New post', hint: 'Plans, ideas, questions', onclick: onNewTopic },
+      {
+        text: 'Come by',
+        hint: 'Happening now: anyone here is welcome',
+        onclick: () => onNewPlan('comeby'),
+      },
       { text: "Let's meet", hint: 'A plan with a day, time and place', onclick: onNewPlan },
       {
         text: 'Special day',

@@ -176,7 +176,7 @@ import {
 import { el, setFaceLookup, shortTime } from './ui/dom.js'
 import { renderFace } from './ui/face.js'
 import { renderSearch } from './ui/search.js'
-import { renderPlan, renderPlanForm } from './ui/plans.js'
+import { renderComeByForm, renderPlan, renderPlanForm } from './ui/plans.js'
 import { renderList, renderListForm } from './ui/lists.js'
 import { renderJustMe } from './ui/justme.js'
 import { renderPoll, renderPollForm } from './ui/polls.js'
@@ -1169,8 +1169,7 @@ function openChat(contact) {
       ...chatActions(channelId),
       getPlans: () => upcoming(plansIn(channelId), Date.now()),
       onOpenPlan: (key) => openPlan(channelId, key, () => openChat(contact)),
-      onNewPlan: (kind) =>
-        openPlanForm(channelId, () => openChat(contact), null, kind === 'special'),
+      onNewPlan: (kind) => newPlan(channelId, () => openChat(contact), kind),
       getLists: () => listsIn(channelId),
       onOpenList: (key) => openList(channelId, key, () => openChat(contact)),
       onNewList: (asList) => openListForm(channelId, () => openChat(contact), null, asList),
@@ -1509,6 +1508,23 @@ function openPlan(channelId, key, back) {
       onBack: back,
     })
   })
+}
+
+// + → Come by / Let's meet / Special day.
+function newPlan(channelId, back, kind) {
+  if (kind === 'comeby') {
+    return show((root) =>
+      renderComeByForm(root, {
+        onSave: async (fields) => {
+          const post = makeEvent(fields, Date.now())
+          await postIn(channelId, post)
+          openPlan(channelId, `${app.me.userId}:${post.body.eid}`, back)
+        },
+        onBack: back,
+      }),
+    )
+  }
+  openPlanForm(channelId, back, null, kind === 'special')
 }
 
 function openPlanForm(channelId, back, existing = null, special = false) {
@@ -2249,7 +2265,7 @@ function openJustMe() {
       getLists: () => listsIn(SELF),
       onOpenPlan: (key) => openPlan(SELF, key, openJustMe),
       onOpenList: (key) => openList(SELF, key, openJustMe),
-      onNewPlan: (kind) => openPlanForm(SELF, openJustMe, null, kind === 'special'),
+      onNewPlan: (kind) => newPlan(SELF, openJustMe, kind),
       onNewList: (asList) => openListForm(SELF, openJustMe, null, asList),
       onBack: goHome,
     })
@@ -3124,7 +3140,7 @@ function openGroup(gid) {
       onOpenTopic: (key) => openTopic(gid, key),
       getPlans: () => upcoming(plansIn(gchan(gid)), Date.now()),
       onOpenPlan: (key) => openPlan(gchan(gid), key, () => openGroup(gid)),
-      onNewPlan: (kind) => openPlanForm(gchan(gid), () => openGroup(gid), null, kind === 'special'),
+      onNewPlan: (kind) => newPlan(gchan(gid), () => openGroup(gid), kind),
       getPolls: () => pollsIn(gid),
       onOpenPoll: (key) => openPoll(gid, key),
       onNewPoll: () => openPollForm(gid),
