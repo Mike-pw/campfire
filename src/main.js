@@ -1,6 +1,6 @@
 import './styles.css'
 import { registerSW } from 'virtual:pwa-register'
-import { directChannel, groupChannel, groupKeys, recoveryChannel } from './channels.js'
+import { directChannel, groupChannel, groupKeys, linkChannel, recoveryChannel } from './channels.js'
 import {
   CANONICAL_ORIGIN,
   isRealApp,
@@ -44,6 +44,7 @@ import { absorb, cleanSlot, gotUpTo, makeGot, makePost, withoutGot } from './fee
 import {
   conversation,
   latestPerAuthor,
+  makePresent,
   makeIam,
   makeNotMe,
   makeSealed,
@@ -211,7 +212,7 @@ import { renderSpace, renderSurpriseForm } from './ui/surprise.js'
 import { renderList, renderListForm } from './ui/lists.js'
 import { renderJustMe } from './ui/justme.js'
 import { renderPoll, renderPollForm } from './ui/polls.js'
-import { newBallotKey, openSealed, sealFor } from './ballot.js'
+import { linkSecret, newBallotKey, openSealed, sealFor } from './ballot.js'
 import { drawOrder, matchNames, newCommit, revealMatches } from './draws.js'
 import {
   MAX_SURPRISE_MEMBERS,
@@ -471,6 +472,13 @@ async function afterName(code) {
       publishGroupMoves,
       // Pretend a friend's phone said this phone's person moved (to test the card).
       fakeMoveAlert: (friendId, to) => noteMoveSeen(`friend:${friendId}`, to, friendId),
+      // Mark members as met in person in a group (to test private group links).
+      markMet: (gid, ids) => {
+        const g = getGroup(gid)
+        if (g) saveGroup({ ...g, inPerson: [...new Set([...(g.inPerson ?? []), ...ids])] })
+        return connectLinks(gid)
+      },
+      links: () => [...app.channels.keys()].filter((id) => id.startsWith('link:')),
       // Is my commitment out in each group? (no secrets: whether it exists and how old)
       commits: () =>
         listGroups().map((g) => ({
@@ -1357,6 +1365,7 @@ async function connectGroup(group) {
   if (!viaFriendsOnly()) joinChannel(channel, channel.handlers)
   else channel.joined = false
   channel.reseed()
+  connectLinks(group.id).catch(() => {})
 }
 
 // ---- Groups over friend links (CAMPFIRE_V1.md 8b, the network plan) ------------------------------
@@ -1370,31 +1379,42 @@ const viaFriendsOnly = () => read(FRIENDS_ONLY_KEY) === '1'
 // My friends in a group (the people my phone may talk to directly about it).
 function friendsIn(gid) {
   const group = getGroup(gid)
-  if (!group) return []
+  if (!group || linksOnly()) return []
   return listContacts()
     .map((c) => c.userId)
     .filter((id) => group.members.includes(id))
 }
 
+// Can I reach this member about this group directly: our 1:1 room or our private link?
+const reachable = (gid, id) => isOnline(`direct:${id}`) || isOnline(linkOf(gid, id))
+
 // Members I can reach right now: in the group room, or over a friend link.
 function groupOnline(gid) {
   const here = new Set(onlineMembers(gchan(gid)))
-  for (const id of friendsIn(gid)) if (isOnline(`direct:${id}`)) here.add(id)
+  for (const id of [...friendsIn(gid), ...linkPeers(gid)]) if (reachable(gid, id)) here.add(id)
   return [...here]
 }
 
 // Group traffic to one member: the group room if they're in it, else our friend link.
 async function groupSend(gid, kind, userId, data) {
   if (onlineMembers(gchan(gid)).includes(userId)) return sendCarry(gchan(gid), kind, userId, data)
-  return sendToFriend(userId, 'act', { gid, kind, data })
+  return sendToFriend(userId, 'act', { gid, kind, data }, [linkOf(gid, userId)], !linksOnly())
 }
 
 // A friend arrived: for every group we share, hand over my record and ask what they lack.
 function shareGroupsWith(friendId) {
   for (const g of listGroups()) {
+    if (linksOnly() && !linkPeers(g.id).includes(friendId)) continue
     if (g.endedAt || !g.members.includes(friendId) || !g.members.includes(app.me.userId)) continue
     const slot = app.mySlots.get(g.id) ?? ownSlot(gchan(g.id))
-    if (slot) sendToFriend(friendId, 'slot', { gid: g.id, slot }).catch(() => {})
+    if (slot)
+      sendToFriend(
+        friendId,
+        'slot',
+        { gid: g.id, slot },
+        [linkOf(g.id, friendId)],
+        !linksOnly(),
+      ).catch(() => {})
     offerInventory(g.id, friendId)
     // Ballots I relay for them, and closed polls' results, go over this link too.
     pollNet?.onJoin(g.id, friendId).catch(() => {})
@@ -1410,8 +1430,9 @@ function pushSlotToFriends(gid) {
     setTimeout(() => {
       const slot = app.mySlots.get(gid)
       if (!slot) return
-      for (const id of friendsIn(gid)) {
-        if (isOnline(`direct:${id}`)) sendToFriend(id, 'slot', { gid, slot }).catch(() => {})
+      for (const id of new Set([...friendsIn(gid), ...linkPeers(gid)])) {
+        if (reachable(gid, id))
+          sendToFriend(id, 'slot', { gid, slot }, [linkOf(gid, id)], !linksOnly()).catch(() => {})
       }
     }, 1500),
   )
@@ -1425,6 +1446,68 @@ function receiveFriendSlot(friendId, data) {
   const now = Date.now()
   if (!validateGroupSlot(data.slot, now)) return
   groupFeed(gid, friendId, cleanGroupSlot(data.slot, now))
+}
+
+// Members I met in person in a group (and aren't 1:1 friends with): the ceremony I hosted or
+// joined, plus later arrivals at that ceremony as its host listed them (signed, around the
+// time I was there). Only these get a direct link to my phone.
+const PRESENT_WINDOW_MS = 12 * 60 * 60 * 1000
+const LINKS_ONLY_KEY = 'campfire.links-only.v1' // test switch: ignore 1:1 rooms for group traffic
+const linksOnly = () => read(LINKS_ONLY_KEY) === '1'
+function linkPeers(gid) {
+  const g = getGroup(gid)
+  if (!g) return []
+  const me = app.me.userId
+  const met = new Set(g.inPerson ?? [])
+  if (g.joinedVia) {
+    for (const p of seenFor(gchan(gid)).values()) {
+      if (p.kind !== 'present' || p.userId !== g.joinedVia.host) continue
+      if (!validKindBody('present', p.body) || !p.body.ids.includes(me)) continue
+      if (Math.abs(p.ts - g.joinedVia.at) > PRESENT_WINDOW_MS) continue
+      for (const id of p.body.ids) met.add(id)
+    }
+  }
+  const friends =
+    read(LINKS_ONLY_KEY) === '1' ? new Set() : new Set(listContacts().map((c) => c.userId))
+  return [...met].filter((id) => id !== me && g.members.includes(id) && !friends.has(id))
+}
+
+const linkOf = (gid, id) => `link:${gid}:${id}`
+
+// Open a private link with each member I met in person (only when groups go over friend links).
+const linking = new Set()
+async function connectLinks(gid) {
+  if (!viaFriendsOnly() || linking.has(gid)) return
+  linking.add(gid)
+  try {
+    const group = getGroup(gid)
+    const keys = ballotKeys([...seenFor(gchan(gid)).values()], group?.members ?? [])
+    const peers = linkPeers(gid).filter((id) => keys.has(id) && !app.channels.has(linkOf(gid, id)))
+    if (!peers.length) return
+    const { secret } = await myBallotKey()
+    for (const peer of peers) {
+      const channel = await linkChannel(
+        gid,
+        app.me.userId,
+        peer,
+        linkSecret(secret, keys.get(peer)),
+      )
+      channel.handlers = {
+        onPresence: (here) => {
+          if (here) shareGroupsWith(peer)
+          app.refresh()
+        },
+        onFeed: () => {}, // links carry group traffic only
+        onGroupSlot: (userId, data) => receiveFriendSlot(userId, data),
+        onGroupAct: (userId, data) => receiveFriendAct(userId, data),
+      }
+      channel.reseed = () => {}
+      app.channels.set(channel.id, channel)
+      joinChannel(channel, channel.handlers)
+    }
+  } finally {
+    linking.delete(gid)
+  }
 }
 
 // Group traffic a friend carried to me: the same handlers as the group room's.
@@ -3358,6 +3441,7 @@ function groupFeed(gid, userId, slot) {
   }
   learnCommits(gid)
   learnNames(gid)
+  connectLinks(gid).catch(() => {})
   tendDraws(gid).catch(() => {})
   tendSurprises(gid).catch(() => {})
   checkEnded(gid)
@@ -3872,6 +3956,10 @@ async function createGroup(name, invitees = [], ceremony = true, type = 'open') 
 }
 
 function openCeremonyHost(gid) {
+  // Everyone admitted in this ceremony was here together: say so (signed), so members who met
+  // in person can open private links to each other (groups over friend links).
+  const sid = randomBase64url(9)
+  const here = []
   show((root) =>
     renderCeremonyHost(root, {
       me: { userId: app.me.userId, words: app.words },
@@ -3883,8 +3971,17 @@ function openCeremonyHost(gid) {
           throw new Error('Group full')
         }
         const members = group.members.includes(userId) ? group.members : [...group.members, userId]
-        const saved = saveGroup({ ...group, members, names: { ...group.names, [userId]: name } })
+        const saved = saveGroup({
+          ...group,
+          members,
+          names: { ...group.names, [userId]: name },
+          inPerson: [...(group.inPerson ?? []), userId],
+        })
         syncMembers(gid, saved)
+        if (!here.includes(userId)) here.push(userId)
+        putSingleIn(gchan(gid), makePresent(sid, [app.me.userId, ...here], Date.now())).catch(
+          () => {},
+        )
         return saved
       },
       onDone: () => openGroup(gid),
@@ -3905,6 +4002,14 @@ function openCeremonyJoin(code) {
           ...incoming,
           members,
           names: { ...incoming.names, ...existing?.names },
+          // Everyone already here met me now; the host can tell me about later arrivals.
+          inPerson: [
+            ...new Set([
+              ...(existing?.inPerson ?? []),
+              ...incoming.members.filter((id) => id !== app.me.userId),
+            ]),
+          ],
+          joinedVia: { host: code.inviterId, at: Date.now() },
         })
         if (existing) syncMembers(group.id, group)
         else await connectGroup(group)

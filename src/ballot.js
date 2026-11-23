@@ -185,3 +185,15 @@ export async function openSealed(secret, { e, iv, ct }) {
   )
   return JSON.parse(new TextDecoder().decode(plain))
 }
+
+// A secret only two members can work out (Diffie-Hellman on their ballot keys): mine times
+// theirs. Used for a private link between two members who met in person (groups over friend
+// links, CAMPFIRE_V1.md 8b), so only they ever meet in its room. Returns 32 bytes, base64url.
+export function linkSecret(mySecret, theirPub) {
+  const shared = pointFrom(theirPub)
+    .multiply(scalarFrom(fromBase64url(mySecret)))
+    .toBytes()
+  return toBase64url(
+    sha256(new Uint8Array([...new TextEncoder().encode('campfire/link/v1'), ...shared])),
+  )
+}
