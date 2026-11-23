@@ -10,7 +10,17 @@ import { randomBase64url } from './crypto.js'
 export const REF_RE = /^[0-9A-Za-z]{22}:[A-Za-z0-9_-]{12}$/ // "<authorUserId>:<postId>"
 export const SHOWN_KINDS = ['text', 'reply'] // kinds that appear as messages in a 1:1 chat
 // One-per-person kinds: each author keeps only their newest (by ts) in a conversation.
-export const SINGLE_KINDS = ['got', 'reacts', 'profile', 'rsvps', 'bkey', 'relays', 'mvc', 'moved']
+export const SINGLE_KINDS = [
+  'got',
+  'reacts',
+  'profile',
+  'rsvps',
+  'bkey',
+  'relays',
+  'mvc',
+  'moved',
+  'iam',
+]
 export const REACTIONS = ['❤️', '😂', '👍', '😮', '😢', '🔥'] // offered in the app; any emoji is accepted
 export const MAX_REACTS = 40
 export const MAX_MENTIONS = 20
@@ -230,6 +240,9 @@ const RULES = {
     Object.keys(b.keys).length >= 1 &&
     Object.keys(b.keys).length <= MAX_SURPRISE_KEYS &&
     Object.entries(b.keys).every(([id, x]) => USER_RE.test(id) && id !== b.for && sealedOk(x)),
+  // My name in a group, signed, so it reaches members who never see my group record directly
+  // (groups over friend links).
+  iam: (b) => onlyKeys(b, ['name']) && textOk(b.name, 60),
   // My old phone disputes a move claimed in my name (CAMPFIRE_V1.md 8b), within 7 days.
   notme: (b) => onlyKeys(b, ['to']) && USER_RE.test(b.to),
   skey: (b) =>
@@ -792,6 +805,7 @@ export function surpriseSpaces(posts, { members = null } = {}) {
 export const makeSurpriseKeys = (fields, now) =>
   post('skeys', { for: fields.for, kid: fields.kid, until: fields.until, keys: fields.keys }, now)
 export const makeNotMe = (to, now) => post('notme', { to }, now)
+export const makeIam = (name, now) => post('iam', { name }, now)
 export const makeSurpriseReveal = (forId, kid, key, now) =>
   post('skey', { for: forId, kid, key }, now)
 export const makeSealed = (forId, kid, sealed, tag, now) =>

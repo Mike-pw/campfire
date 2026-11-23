@@ -44,6 +44,7 @@ import { absorb, cleanSlot, gotUpTo, makeGot, makePost, withoutGot } from './fee
 import {
   conversation,
   latestPerAuthor,
+  makeIam,
   makeNotMe,
   makeSealed,
   makeSurpriseKeys,
@@ -107,19 +108,21 @@ import {
   unsentRefs,
 } from './kinds.js'
 import {
+  circleState,
+  cleanGroupSlot,
+  closeCircleMembers,
   closeMembership,
   commentsFor,
-  validGroupBody,
   emptyGroupSlot,
   fitGroupSlot,
   makeComment,
   makeTopic,
-  circleState,
-  closeCircleMembers,
   notYetMet,
   TOPIC_KEY_RE,
   topicList,
+  validateGroupSlot,
   validCarriedPost,
+  validGroupBody,
 } from './forum.js'
 import {
   applyMove,
@@ -166,6 +169,8 @@ import {
   unsendFromChannel,
   ownSlot,
   joinMoveRoom,
+  inRoom,
+  sendToFriend,
   joinWatchRoom,
   sendNotMe,
   sendMoveOk,
@@ -292,6 +297,7 @@ const app = {
   intros: new Map(),
   // "That's not me": friends or groups saying this phone's person moved. key -> alert
   moveAlerts: new Map(),
+  mySlots: new Map(), // gid -> my own group record (also when not in the group room)
   update: false, // a newer Android app is out (until "Later", for this session)
   cleanup: () => {}, // stops timers of the current screen
   refresh: () => {}, // redraws the current screen after a post or presence change
@@ -597,8 +603,11 @@ const channelHandlers = (channelId) => ({
   onPresence: (here) => {
     if (here) offerEnvelopes(channelId, channelId.slice(7))
     if (here) app.recovery?.offer(channelId.slice(7)).catch(() => {})
+    if (here) shareGroupsWith(channelId.slice(7))
     app.refresh()
   },
+  onGroupSlot: (userId, data) => receiveFriendSlot(userId, data),
+  onGroupAct: (userId, data) => receiveFriendAct(userId, data),
   onRecPiece: (userId, piece) => app.recovery?.onPiece(userId, piece).catch(() => {}),
   onRecAck: (userId, data) => app.recovery?.onAck(userId, data).catch(() => {}),
   onMoveHello: (userId, data) => acceptMove(channelId, userId, data).catch(() => {}),
@@ -1344,8 +1353,94 @@ async function connectGroup(group) {
   }
   channel.reseed = () => seedGroupSlot(group.id)
   app.channels.set(channel.id, channel)
-  joinChannel(channel, channel.handlers)
+  // Test switch for the network plan: groups only over friend links, never the group room.
+  if (!viaFriendsOnly()) joinChannel(channel, channel.handlers)
+  else channel.joined = false
   channel.reseed()
+}
+
+// ---- Groups over friend links (CAMPFIRE_V1.md 8b, the network plan) ------------------------------
+// Every group I share with a friend also travels over our 1:1 link: my group record (the same
+// "slot" the group room carries) and everything carried (signed posts and votes, ballots, vault
+// pieces). My phone checks what arrives exactly as if it came from the group room. Next step:
+// no group room at all, so only people I've met in person ever see my address.
+const FRIENDS_ONLY_KEY = 'campfire.groups-via-friends.v1'
+const viaFriendsOnly = () => read(FRIENDS_ONLY_KEY) === '1'
+
+// My friends in a group (the people my phone may talk to directly about it).
+function friendsIn(gid) {
+  const group = getGroup(gid)
+  if (!group) return []
+  return listContacts()
+    .map((c) => c.userId)
+    .filter((id) => group.members.includes(id))
+}
+
+// Members I can reach right now: in the group room, or over a friend link.
+function groupOnline(gid) {
+  const here = new Set(onlineMembers(gchan(gid)))
+  for (const id of friendsIn(gid)) if (isOnline(`direct:${id}`)) here.add(id)
+  return [...here]
+}
+
+// Group traffic to one member: the group room if they're in it, else our friend link.
+async function groupSend(gid, kind, userId, data) {
+  if (onlineMembers(gchan(gid)).includes(userId)) return sendCarry(gchan(gid), kind, userId, data)
+  return sendToFriend(userId, 'act', { gid, kind, data })
+}
+
+// A friend arrived: for every group we share, hand over my record and ask what they lack.
+function shareGroupsWith(friendId) {
+  for (const g of listGroups()) {
+    if (g.endedAt || !g.members.includes(friendId) || !g.members.includes(app.me.userId)) continue
+    const slot = app.mySlots.get(g.id) ?? ownSlot(gchan(g.id))
+    if (slot) sendToFriend(friendId, 'slot', { gid: g.id, slot }).catch(() => {})
+    offerInventory(g.id, friendId)
+    // Ballots I relay for them, and closed polls' results, go over this link too.
+    pollNet?.onJoin(g.id, friendId).catch(() => {})
+  }
+}
+
+// My record changed: tell friends in that group who are here.
+const slotPushTimers = new Map()
+function pushSlotToFriends(gid) {
+  clearTimeout(slotPushTimers.get(gid))
+  slotPushTimers.set(
+    gid,
+    setTimeout(() => {
+      const slot = app.mySlots.get(gid)
+      if (!slot) return
+      for (const id of friendsIn(gid)) {
+        if (isOnline(`direct:${id}`)) sendToFriend(id, 'slot', { gid, slot }).catch(() => {})
+      }
+    }, 1500),
+  )
+}
+
+// A friend's record for a group we're both in: checked like any group record.
+function receiveFriendSlot(friendId, data) {
+  const gid = data?.gid
+  const group = typeof gid === 'string' ? getGroup(gid) : null
+  if (!group || group.endedAt || !group.members.includes(app.me.userId)) return
+  const now = Date.now()
+  if (!validateGroupSlot(data.slot, now)) return
+  groupFeed(gid, friendId, cleanGroupSlot(data.slot, now))
+}
+
+// Group traffic a friend carried to me: the same handlers as the group room's.
+function receiveFriendAct(friendId, data) {
+  const gid = data?.gid
+  if (typeof gid !== 'string' || !getGroup(gid)) return
+  const acts = {
+    have: () => answerInventory(gid, friendId, data.data),
+    give: () => receiveCarried(gid, friendId, data.data).catch(() => {}),
+    vshare: () => receiveVaultShare(gid, friendId, data.data).catch(() => {}),
+    vgive: () => receiveVaultGive(gid, friendId, data.data).catch(() => {}),
+    bfwd: () => pollNet?.onFwd(gid, friendId, data.data).catch(() => {}),
+    bhold: () => pollNet?.onHold(gid, friendId, data.data).catch(() => {}),
+    bpub: () => pollNet?.onPub(gid, friendId, data.data).catch(() => {}),
+  }
+  acts[data.kind]?.()
 }
 
 // Our slot = our stored topics/comments (signed) + our votes (signed) + everyone we know is a
@@ -1358,7 +1453,7 @@ function writeGroupSlot(gid, change = (slot) => slot) {
     if (!group) return
     const channelId = gchan(gid)
     const me = app.me.userId
-    const prev = ownSlot(channelId)
+    const prev = ownSlot(channelId) ?? app.mySlots.get(gid)
     const base = { ...emptyGroupSlot(getName()), ...(prev ?? {}), v: 2 }
     const live = new Set(groupTopics(gid).map((t) => t.key))
     const next = fitGroupSlot(
@@ -1383,7 +1478,11 @@ function writeGroupSlot(gid, change = (slot) => slot) {
       next.vt = Date.now()
       next.vsig = await sign(app.postKey.privateKey, votesBytes(gid, me, next.vt, next.votes))
     }
+    app.mySlots.set(gid, next)
     await setOwnSlot(channelId, next)
+    // Not in the group room: take in my own posts here (the room would have echoed them).
+    if (!inRoom(channelId)) groupFeed(gid, me, cleanGroupSlot(next, Date.now()))
+    pushSlotToFriends(gid)
   }
   const p = (slotQueue.get(gid) ?? Promise.resolve()).then(run)
   slotQueue.set(
@@ -1416,7 +1515,15 @@ function seedGroupSlot(gid) {
   })
     .then(() => shareFace(channelId))
     .then(() => shareBallotKey(gid))
+    .then(() => shareName(gid))
     .catch(() => {})
+}
+
+// My name as a signed post in the group (for members who only hear from me through friends).
+async function shareName(gid) {
+  const channelId = gchan(gid)
+  if (myLatest(channelId, 'iam')?.body.name === getName()) return
+  await putSingleIn(channelId, makeIam(getName(), Date.now()))
 }
 
 // ---- Plans ("Let's meet", CAMPFIRE_V1.md 5.4 `event`) ----------------------------------------
@@ -2566,6 +2673,21 @@ async function considerMove(gid, newId, body) {
   }
 }
 
+// Names of members whose group record I never see directly: from their signed `iam` posts.
+function learnNames(gid) {
+  const group = getGroup(gid)
+  if (!group) return
+  const st = gstate(gid)
+  const names = { ...group.names }
+  let changed = false
+  for (const [id, p] of latestPerAuthor([...seenFor(gchan(gid)).values()], 'iam')) {
+    if (!group.members.includes(id) || st.slots.get(id)?.name) continue // their own record wins
+    const clean = p.body.name.trim().slice(0, 40)
+    if (clean && names[id] !== clean) ((names[id] = clean), (changed = true))
+  }
+  if (changed) saveGroup({ ...group, names })
+}
+
 // Members' move commitments, remembered past retention (only from their own posts), from
 // everything absorbed so far (slots and carried posts).
 function learnCommits(gid) {
@@ -2721,8 +2843,8 @@ function startPollNet() {
       clearTimeout(saveTimer)
       saveTimer = setTimeout(() => app.vault?.saveShare('polls-v1', state).catch(() => {}), 500)
     },
-    send: (gid, kind, userId, data) => sendCarry(gchan(gid), kind, userId, data),
-    online: (gid) => onlineMembers(gchan(gid)),
+    send: (gid, kind, userId, data) => groupSend(gid, kind, userId, data),
+    online: (gid) => groupOnline(gid),
     members: (gid) => getGroup(gid)?.members ?? [],
     keys: (gid) => ballotKeys([...seenFor(gchan(gid)).values()], getGroup(gid)?.members ?? []),
     poll: (gid, ref) => pollsIn(gid).find((p) => p.key === ref) ?? null,
@@ -3235,12 +3357,13 @@ function groupFeed(gid, userId, slot) {
     setVotes(gid, id, s.votes, s.v === 2 ? { vt: s.vt, vsig: s.vsig } : null)
   }
   learnCommits(gid)
+  learnNames(gid)
   tendDraws(gid).catch(() => {})
   tendSurprises(gid).catch(() => {})
   checkEnded(gid)
   // Close circle: someone new appeared that I've met → say so in my slot (auto-confirm).
   if (group.type === 'close') {
-    const mine = ownSlot(gchan(gid))?.admitted ?? []
+    const mine = (ownSlot(gchan(gid)) ?? app.mySlots.get(gid))?.admitted ?? []
     const met = metInCircle(gid)
     if (met.some((id) => !mine.includes(id))) writeGroupSlot(gid).catch(() => {})
   }
@@ -3316,7 +3439,7 @@ const getShare = async (vaultId) =>
 async function createVault(gid) {
   const group = getGroup(gid)
   if (!group || vaultOf(gid)) return
-  const online = new Set(onlineMembers(gchan(gid)))
+  const online = new Set(groupOnline(gid))
   const others = group.members.filter((id) => id !== app.me.userId)
   if (others.some((id) => !online.has(id))) throw new Error('Not everyone is here')
   const holders = [app.me.userId, ...others]
@@ -3325,7 +3448,7 @@ async function createVault(gid) {
   const shares = splitKey(key, holders.length)
   // Each piece goes privately to its holder (pairwise-encrypted, never to the whole group).
   for (let i = 1; i < holders.length; i++) {
-    await sendCarry(gchan(gid), 'vshare', holders[i], { vault: vaultId, share: shares[i] })
+    await groupSend(gid, 'vshare', holders[i], { vault: vaultId, share: shares[i] })
   }
   memoryShares.set(vaultId, shares[0])
   await app.vault?.saveShare(vaultId, shares[0]).catch(() => {})
@@ -3434,7 +3557,7 @@ async function helpOpen(code) {
       giver: app.me.userId,
       share,
     })
-    await sendCarry(gchan(group.id), 'vgive', code.inviterId, {
+    await groupSend(group.id, 'vgive', code.inviterId, {
       vault: vault.vaultId,
       ...sealed,
       c: code.frame.c,
@@ -3450,7 +3573,7 @@ async function vaultState(gid) {
   const vault = vaultOf(gid)
   const nameOf = nameIn(group)
   if (!vault) {
-    const online = new Set(onlineMembers(gchan(gid)))
+    const online = new Set(groupOnline(gid))
     const missing = group.members.filter((id) => id !== app.me.userId && !online.has(id))
     return {
       kind: 'none',
@@ -3605,7 +3728,7 @@ function offerInventory(gid, userId) {
   const group = getGroup(gid)
   if (!group?.members.includes(userId) || userId === app.me.userId) return
   const inv = inventory(seenFor(gchan(gid)), gstate(gid).voteMeta, carryOpts(gid))
-  sendCarry(gchan(gid), 'have', userId, inv).catch(() => {})
+  groupSend(gid, 'have', userId, inv).catch(() => {})
 }
 
 // They told us what they hold: send what they lack (unless carrying is switched off).
@@ -3613,7 +3736,7 @@ function answerInventory(gid, userId, inv) {
   if (!getCarry() || !validInventory(inv)) return
   if (!getGroup(gid)?.members.includes(userId)) return
   const give = missingFor(inv, userId, seenFor(gchan(gid)), gstate(gid).voteMeta, carryOpts(gid))
-  if (give.p.length || give.v.length) sendCarry(gchan(gid), 'give', userId, give).catch(() => {})
+  if (give.p.length || give.v.length) groupSend(gid, 'give', userId, give).catch(() => {})
 }
 
 // Carried posts and votes: verify every signature with the author's vouched post key.
