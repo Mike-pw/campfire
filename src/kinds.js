@@ -35,7 +35,7 @@ export const KEYED_SINGLES = {
   sealed: (b) => b?.tag, // a post inside a surprise space (one-per-person ones carry a tag)
   norder: (b) => b?.list, // a note's line order (anyone's newest counts)
 }
-export const NOTE_TYPES = ['text', 'list']
+export const NOTE_TYPES = ['text', 'list', 'wish'] // wish: claims are hidden from its owner
 export const MAX_ORDER = 500
 export const MAX_POLL_OPTS = 10
 export const MAX_FIND_OPTS = 21
