@@ -41,6 +41,8 @@ import { absorb, cleanSlot, gotUpTo, makeGot, makePost, withoutGot } from './fee
 import {
   conversation,
   latestPerAuthor,
+  isSpecialDay,
+  memoriesId,
   makeClaims,
   occurrence,
   planSections,
@@ -1167,7 +1169,8 @@ function openChat(contact) {
       ...chatActions(channelId),
       getPlans: () => upcoming(plansIn(channelId), Date.now()),
       onOpenPlan: (key) => openPlan(channelId, key, () => openChat(contact)),
-      onNewPlan: () => openPlanForm(channelId, () => openChat(contact)),
+      onNewPlan: (kind) =>
+        openPlanForm(channelId, () => openChat(contact), null, kind === 'special'),
       getLists: () => listsIn(channelId),
       onOpenList: (key) => openList(channelId, key, () => openChat(contact)),
       onNewList: (asList) => openListForm(channelId, () => openChat(contact), null, asList),
@@ -1481,6 +1484,20 @@ function openPlan(channelId, key, back) {
       },
       onCalendar: (e) => addToCalendar(e).catch(() => {}),
       getBringList: () => listsIn(channelId).find((l) => l.key === key) ?? null,
+      getMemories: () =>
+        listsIn(channelId).find(
+          (l) => l.key === `${key.slice(0, 23)}${memoriesId(key.slice(23))}`,
+        ) ?? null,
+      onMemories: () =>
+        openList(
+          channelId,
+          `${key.slice(0, 23)}${memoriesId(key.slice(23))}`,
+          () => openPlan(channelId, key, back),
+          {
+            linePrefix: `${new Date().getFullYear()}: `,
+            placeholder: 'Add a memory from this year',
+          },
+        ),
       onBringList: () =>
         openBringList(channelId, key, () => openPlan(channelId, key, back)).catch(() => {}),
       onEdit: (e) => openPlanForm(channelId, () => openPlan(channelId, key, back), e),
@@ -1494,13 +1511,20 @@ function openPlan(channelId, key, back) {
   })
 }
 
-function openPlanForm(channelId, back, existing = null) {
+function openPlanForm(channelId, back, existing = null, special = false) {
   show((root) =>
     renderPlanForm(root, {
       initial: existing,
+      special: special || isSpecialDay(existing),
       onSave: async (fields) => {
-        const post = makeEvent(fields, Date.now(), existing?.eid)
+        const now = Date.now()
+        const post = makeEvent(fields, now, existing?.eid)
         await postIn(channelId, post)
+        // A new special day starts with its Memories note, so anyone can add to it.
+        if (!existing && isSpecialDay(post.body)) {
+          const title = `Memories: ${post.body.title}`.slice(0, 120)
+          await postIn(channelId, makeList(title, now, memoriesId(post.body.eid)))
+        }
         openPlan(channelId, `${app.me.userId}:${post.body.eid}`, back)
       },
       onBack: back,
@@ -1566,7 +1590,7 @@ function openListForm(channelId, back, existing = null, asList = false) {
   )
 }
 
-function openList(channelId, key, back) {
+function openList(channelId, key, back, { linePrefix = '', placeholder } = {}) {
   const change = (c) =>
     putSingleIn(channelId, makeItems(key, myItems(channelId, key)?.body, c, Date.now()))
   show((root) => {
@@ -1574,6 +1598,8 @@ function openList(channelId, key, back) {
       me: app.me.userId,
       getList: () => listsIn(channelId).find((l) => l.key === key),
       nameOf: nameInChannel(channelId),
+      linePrefix,
+      placeholder,
       onAdd: (text) => change({ add: text }),
       onMark: (itemKey, state) => change({ mark: [itemKey, state] }),
       onEdit: (iid, text) => change({ edit: [iid, text] }),
@@ -2223,7 +2249,7 @@ function openJustMe() {
       getLists: () => listsIn(SELF),
       onOpenPlan: (key) => openPlan(SELF, key, openJustMe),
       onOpenList: (key) => openList(SELF, key, openJustMe),
-      onNewPlan: () => openPlanForm(SELF, openJustMe),
+      onNewPlan: (kind) => openPlanForm(SELF, openJustMe, null, kind === 'special'),
       onNewList: (asList) => openListForm(SELF, openJustMe, null, asList),
       onBack: goHome,
     })
@@ -3098,7 +3124,7 @@ function openGroup(gid) {
       onOpenTopic: (key) => openTopic(gid, key),
       getPlans: () => upcoming(plansIn(gchan(gid)), Date.now()),
       onOpenPlan: (key) => openPlan(gchan(gid), key, () => openGroup(gid)),
-      onNewPlan: () => openPlanForm(gchan(gid), () => openGroup(gid)),
+      onNewPlan: (kind) => openPlanForm(gchan(gid), () => openGroup(gid), null, kind === 'special'),
       getPolls: () => pollsIn(gid),
       onOpenPoll: (key) => openPoll(gid, key),
       onNewPoll: () => openPollForm(gid),

@@ -12,6 +12,11 @@ export function renderJustMe(
   const add = () =>
     sheet([
       { text: 'Plan', hint: 'A day, a time, a place: for your calendar', onclick: onNewPlan },
+      {
+        text: 'Special day',
+        hint: 'Birthdays, anniversaries, holidays: every year',
+        onclick: () => onNewPlan('special'),
+      },
       { text: 'Note', hint: 'Anything to write down', onclick: () => onNewList(false) },
       { text: 'List', hint: 'Groceries, to-dos', onclick: () => onNewList(true) },
     ])

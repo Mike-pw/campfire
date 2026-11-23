@@ -84,6 +84,11 @@ export function renderChat(
         sheet([
           { text: "Let's meet", hint: 'A plan with a day, time and place', onclick: onNewPlan },
           {
+            text: 'Special day',
+            hint: 'Birthdays, anniversaries, holidays: every year',
+            onclick: () => onNewPlan('special'),
+          },
+          {
             text: 'Note',
             hint: 'Ideas, plans, anything to write down together',
             onclick: () => onNewList(false),

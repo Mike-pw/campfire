@@ -530,3 +530,15 @@ describe('claiming lines ("I’ll bring it")', async () => {
     expect(validBody('claims', { list: ref, on: { nope: 1 } })).toBe(false)
   })
 })
+
+describe('special days', async () => {
+  const { isSpecialDay, memoriesId, validBody, makeList } = await import('../src/kinds.js')
+  it('are yearly, all-day plans; their Memories note id never clashes with the plan’s', () => {
+    expect(isSpecialDay({ allDay: true, every: 'year' })).toBe(true)
+    expect(isSpecialDay({ allDay: true, every: 'month' })).toBe(false)
+    expect(isSpecialDay({ every: 'year' })).toBe(false)
+    const eid = 'abcDEF123_-x'
+    expect(memoriesId(eid)).not.toBe(eid)
+    expect(validBody('list', makeList('Memories: x', NOW, memoriesId(eid)).body)).toBe(true)
+  })
+})

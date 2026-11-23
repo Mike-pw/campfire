@@ -1,7 +1,10 @@
 // "Let's meet": plans with a time and a place (CAMPFIRE_V1.md 5.4 `event`). Everything links out
 // to the tools people already use: "Map" opens their maps app, "Add to calendar" their calendar.
 // No location permission: the place is text someone typed.
+import { isSpecialDay } from '../kinds.js'
 import { appBar, el, page, row } from './dom.js'
+
+const special = (e) => isSpecialDay(e)
 
 const ANSWERS = [
   ['yes', 'Going'],
@@ -45,7 +48,11 @@ const counts = (e) =>
 // A compact row for the "Plans" strip (1:1) and "Upcoming" (groups).
 export function planRow(e, onOpen, where = '') {
   return row({
-    lead: el('span', { class: 'plan-icon', 'aria-hidden': 'true', text: e.cancelled ? '✕' : '📅' }),
+    lead: el('span', {
+      class: 'plan-icon',
+      'aria-hidden': 'true',
+      text: e.cancelled ? '✕' : special(e) ? '✨' : '📅',
+    }),
     title: e.cancelled ? `${e.title} (cancelled)` : e.title,
     subtitle: [where, when(e), repeatLabel(e), e.place, counts(e)].filter(Boolean).join(' · '),
     label: `Plan: ${e.title}, ${when(e)}${e.cancelled ? ', cancelled' : ''}`,
@@ -68,12 +75,32 @@ export function renderPlan(
     onCancel,
     getBringList = () => null,
     onBringList,
+    getMemories = () => null,
+    onMemories,
     onBack,
   },
 ) {
   const body = el('div', { class: 'plan-full' })
+  // A special day's memories: a line or two each year, from anyone here.
+  const memoriesSection = () => {
+    const l = getMemories()
+    if (!l) return ''
+    return el(
+      'ul',
+      { class: 'list card' },
+      row({
+        lead: el('span', { class: 'plan-icon', 'aria-hidden': 'true', text: '✨' }),
+        title: 'Memories',
+        subtitle: l.items.length
+          ? `${l.items.length} ${l.items.length === 1 ? 'memory' : 'memories'}`
+          : 'Add the first one',
+        onclick: onMemories,
+      }),
+    )
+  }
   // "Who's bringing what": a List tied to this plan (anyone adds and takes lines; its maker starts it).
   const bringSection = (e) => {
+    if (special(e)) return memoriesSection()
     const l = getBringList()
     if (l) {
       const taken = l.items.filter((i) => i.claimedBy.length).length
@@ -118,7 +145,7 @@ export function renderPlan(
       e.place ? el('p', { class: 'plan-place', text: e.place }) : '',
       e.note ? el('p', { class: 'post-body', text: e.note }) : '',
       e.link ? el('p', { class: 'post-meta', text: new URL(e.link).hostname }) : '',
-      e.cancelled || personal
+      e.cancelled || personal || special(e)
         ? ''
         : el(
             'div',
@@ -172,7 +199,7 @@ export function renderPlan(
           ? el('button', {
               class: 'link danger',
               type: 'button',
-              text: 'Cancel this plan',
+              text: special(e) ? 'Remove this day' : 'Cancel this plan',
               onclick: () => onCancel(e),
             })
           : '',
@@ -185,7 +212,7 @@ export function renderPlan(
 }
 
 // New plan / edit plan. Times are entered in this phone's time zone.
-export function renderPlanForm(root, { initial, onSave, onBack }) {
+export function renderPlanForm(root, { initial, special: isSpecial = false, onSave, onBack }) {
   const pad = (n) => String(n).padStart(2, '0')
   const localDate = (ms) => {
     const d = new Date(ms)
@@ -203,6 +230,7 @@ export function renderPlanForm(root, { initial, onSave, onBack }) {
     maxlength: '120',
     autocomplete: 'off',
     value: initial?.title ?? '',
+    placeholder: isSpecial ? 'Linda’s birthday, our anniversary…' : '',
   })
   const date = el('input', { id: 'plan-date', type: 'date', value: localDate(start) })
   const time = el('input', {
@@ -221,7 +249,7 @@ export function renderPlanForm(root, { initial, onSave, onBack }) {
     class: 'switch',
     role: 'switch',
   })
-  allDay.checked = Boolean(initial?.allDay)
+  allDay.checked = Boolean(initial?.allDay) || isSpecial
   const every = el(
     'select',
     { id: 'plan-every', class: 'row-select' },
@@ -233,7 +261,31 @@ export function renderPlanForm(root, { initial, onSave, onBack }) {
       ['year', 'Every year'],
     ].map(([value, text]) => el('option', { value, text })),
   )
-  every.value = initial?.every ?? ''
+  every.value = isSpecial ? 'year' : (initial?.every ?? '')
+  // Special days: pick what kind of day; it puts its emoji in front of the name.
+  const KINDS = [
+    ['🎂', 'Birthday'],
+    ['💍', 'Anniversary'],
+    ['🤝', 'Friendiversary'],
+    ['🎉', 'Holiday'],
+    ['⭐', 'Other'],
+  ]
+  const kindChips = el(
+    'div',
+    { class: 'chips', role: 'group', 'aria-label': 'Kind of day' },
+    ...KINDS.map(([emoji, label]) =>
+      el('button', {
+        class: 'chip',
+        type: 'button',
+        text: `${emoji} ${label}`,
+        onclick: () => {
+          const bare = title.value.replace(/^(🎂|💍|🤝|🎉|⭐)\s*/u, '')
+          title.value = `${emoji} ${bare}`
+          title.focus()
+        },
+      }),
+    ),
+  )
   const place = el('input', {
     id: 'plan-place',
     maxlength: '200',
@@ -289,7 +341,7 @@ export function renderPlanForm(root, { initial, onSave, onBack }) {
         place: place.value,
         link: link.value,
         note: note.value,
-        every: every.value || undefined,
+        every: isSpecial ? 'year' : every.value || undefined,
       })
     } catch (err) {
       error.textContent =
@@ -304,28 +356,45 @@ export function renderPlanForm(root, { initial, onSave, onBack }) {
     }
   })
   root.replaceChildren(
-    appBar({ title: initial ? 'Edit plan' : "Let's meet", onBack, actions: [save] }),
+    appBar({
+      title: isSpecial
+        ? initial
+          ? 'Edit special day'
+          : 'Special day'
+        : initial
+          ? 'Edit plan'
+          : "Let's meet",
+      onBack,
+      actions: [save],
+    }),
     page(
       el(
         'div',
         { class: 'compose-post plan-form' },
-        field('What', title),
-        field('Day', date),
-        el(
-          'label',
-          { class: 'row', for: 'plan-allday' },
-          el('span', { class: 'row-main row-title', text: 'All day' }),
-          allDay,
-        ),
-        timeRow,
-        el(
-          'label',
-          { class: 'row', for: 'plan-every' },
-          el('span', { class: 'row-main row-title', text: 'Repeats' }),
-          every,
-        ),
-        field('Where', place),
-        field('Link (optional)', link),
+        ...(isSpecial
+          ? [
+              kindChips,
+              field('Whose day, or what day?', title),
+              field('Date (it comes back every year)', date),
+            ]
+          : [
+              field('What', title),
+              field('Day', date),
+              el(
+                'label',
+                { class: 'row', for: 'plan-allday' },
+                el('span', { class: 'row-main row-title', text: 'All day' }),
+                allDay,
+              ),
+              timeRow,
+              el(
+                'label',
+                { class: 'row', for: 'plan-every' },
+                el('span', { class: 'row-main row-title', text: 'Repeats' }),
+                every,
+              ),
+            ]),
+        ...(isSpecial ? [] : [field('Where', place), field('Link (optional)', link)]),
         field('Note (optional)', note),
         error,
       ),
