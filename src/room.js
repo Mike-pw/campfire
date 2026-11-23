@@ -143,6 +143,7 @@ export function joinChannel(
     onRecPiece,
     onRecAck,
     onMoveHello,
+    onMoveSeen,
   },
 ) {
   if (rooms.has(channel.id)) return
@@ -164,6 +165,10 @@ export function joinChannel(
       // The friend's new phone says "I moved" (from a new id, so not the usual peer check).
       mvhello: room.makeAction('mv:hello'),
       mvok: room.makeAction('mv:ok'),
+      // "That's not me" (CAMPFIRE_V1.md 8b): a friend tells my old phone it saw me move; my old
+      // phone can answer that it wasn't me.
+      mvseen: room.makeAction('mv:seen'),
+      mvno: room.makeAction('mv:no'),
     }
     direct.mvhello.onMessage((data, { userId }) => {
       if (userId !== channel.peerUserId) onMoveHello?.(userId, data)
@@ -175,6 +180,7 @@ export function joinChannel(
       }
     direct.piece.onMessage(fromFriend(onRecPiece))
     direct.ack.onMessage(fromFriend(onRecAck))
+    direct.mvseen.onMessage(fromFriend(onMoveSeen))
   }
   // Carrying copies (spec v4 D2): inventories and missing posts, member to member.
   let carry = null
@@ -309,6 +315,15 @@ export async function sendMoveOk(channelId, newUserId) {
   const target = entry?.room.getUsers()[newUserId]?.peerIds
   if (!entry?.direct || !target?.length) return false
   await entry.direct.mvok.send({ ok: true }, { target })
+  return true
+}
+
+// My old phone answers a friend: "That's not me" (the move to `to` wasn't mine).
+export async function sendNotMe(channelId, to) {
+  const entry = rooms.get(channelId)
+  const target = entry?.room.getUsers()[entry.channel.peerUserId]?.peerIds
+  if (!entry?.direct || !target?.length) return false
+  await entry.direct.mvno.send({ to }, { target })
   return true
 }
 
@@ -562,6 +577,32 @@ export function startRecoveryRoom(channel, { target = null, onGive, onMove, onAr
 
 // A restored phone tells a friend "I moved", in the 1:1 room it shared with them under its old
 // id (`channel` = directChannel(oldId, friend)). Only the friend counts here.
+// After a friend moved: keep an ear in our old room with their old phone for a while. If that
+// phone shows up, tell it about the move (`seen`); if it answers "That's not me", undo it.
+// `channel.peerUserId` = the friend's old id; only that phone counts.
+export function joinWatchRoom(channel, { to, onNotMe }) {
+  const room = joinRoom(roomConfig(channel.password, relayList, 2), channel.roomId)
+  const seen = room.makeAction('mv:seen')
+  const no = room.makeAction('mv:no')
+  const tell = () => {
+    const peers = room.getUsers()[channel.peerUserId]?.peerIds
+    if (peers?.length) seen.send({ to }, { target: peers }).catch(() => {})
+  }
+  room.onUserJoin(({ userId }) => {
+    if (userId === channel.peerUserId) tell()
+  })
+  no.onMessage((data, { userId }) => {
+    if (userId === channel.peerUserId && data?.to === to) onNotMe()
+  })
+  const timer = setInterval(tell, 60_000)
+  return {
+    leave: () => {
+      clearInterval(timer)
+      room.leave().catch(() => {})
+    },
+  }
+}
+
 export function joinMoveRoom(channel, { onArrive, onOk }) {
   const room = joinRoom(roomConfig(channel.password, relayList, 3), channel.roomId)
   const hello = room.makeAction('mv:hello')

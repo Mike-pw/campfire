@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { randomBase64url } from '../src/crypto.js'
 import {
   applyMove,
+  undoGroupMove,
   getGroup,
   listGroups,
   parseWelcome,
@@ -154,5 +155,26 @@ describe('stored groups this version can’t read', () => {
     localStorage.setItem('campfire.groups.v1', '{not json')
     expect(() => saveGroup(group())).toThrow()
     expect(localStorage.getItem('campfire.groups.v1')).toBe('{not json')
+  })
+})
+
+describe('"That\u2019s not me" in a group', () => {
+  const NEW = 'N'.repeat(22)
+  it('puts the old id back, remembers the refusal, and survives saving', () => {
+    const g = saveGroup(group({ members: [HOST, ME, OTHER], commits: { [HOST]: 'h'.repeat(43) } }))
+    const moved = saveGroup(applyMove(g, HOST, NEW, 'c'.repeat(43), 1234))
+    expect(moved.movedAt).toEqual({ [HOST]: 1234 })
+    const back = saveGroup(undoGroupMove(moved, HOST))
+    expect(back.members.sort()).toEqual([HOST, ME, OTHER].sort())
+    expect(back.createdBy).toBe(HOST)
+    expect(back.names[HOST]).toBe('Hana')
+    expect(back.names[NEW]).toBeUndefined()
+    expect(back.moved).toEqual({})
+    expect(back.refusedMoves).toEqual([`${HOST}>${NEW}`])
+  })
+
+  it('does nothing for someone who never moved', () => {
+    const g = saveGroup(group())
+    expect(undoGroupMove(g, ME)).toBe(g)
   })
 })
