@@ -82,6 +82,11 @@ export function renderChat(
       text: '+',
       onclick: () =>
         sheet([
+          {
+            text: 'Come by',
+            hint: 'Happening now: anyone here is welcome',
+            onclick: () => onNewPlan('comeby'),
+          },
           { text: "Let's meet", hint: 'A plan with a day, time and place', onclick: onNewPlan },
           {
             text: 'Special day',
