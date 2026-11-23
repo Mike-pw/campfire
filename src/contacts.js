@@ -20,6 +20,19 @@ function save(key, value) {
   if (!write(key, JSON.stringify(value))) throw new Error('Storage unavailable')
 }
 
+// Write contacts back, keeping stored records this version can't read (damaged, or from a newer
+// version) as they are, never silently dropping them. Unreadable storage is never overwritten.
+function saveContacts(list) {
+  let all
+  try {
+    all = JSON.parse(read(CONTACTS_KEY) ?? '[]')
+  } catch {
+    throw new Error('Storage unreadable')
+  }
+  const unread = Array.isArray(all) ? all.filter((c) => !isValidContact(c)) : []
+  save(CONTACTS_KEY, [...unread, ...list])
+}
+
 const isValidContact = (c) =>
   c !== null &&
   typeof c === 'object' &&
@@ -54,7 +67,7 @@ export function addContact({ userId, name, pairSecret, via }, now = Date.now()) 
   const contact = { userId, name: normalizeName(name) ?? 'Friend', pairSecret, addedAt: now }
   if (via) contact.via = via
   if (!isValidContact(contact)) throw new Error('Invalid contact')
-  save(CONTACTS_KEY, [...others, contact])
+  saveContacts([...others, contact])
   return contact
 }
 
@@ -65,13 +78,12 @@ export function moveContact(fromId, toId, now = Date.now()) {
   const old = list.find((c) => c.userId === fromId)
   if (!old || !USER_ID_RE.test(toId) || isBlocked(toId)) throw new Error('Cannot move')
   const moved = { ...old, userId: toId, movedAt: now }
-  save(CONTACTS_KEY, [...list.filter((c) => c.userId !== fromId && c.userId !== toId), moved])
+  saveContacts([...list.filter((c) => c.userId !== fromId && c.userId !== toId), moved])
   return moved
 }
 
 export function clearMoved(userId) {
-  save(
-    CONTACTS_KEY,
+  saveContacts(
     listContacts().map((c) => {
       if (c.userId !== userId) return c
       const rest = { ...c }
@@ -84,18 +96,12 @@ export function clearMoved(userId) {
 export function renameContact(userId, name) {
   const clean = normalizeName(name)
   if (!clean) throw new Error('Invalid name')
-  save(
-    CONTACTS_KEY,
-    listContacts().map((c) => (c.userId === userId ? { ...c, name: clean } : c)),
-  )
+  saveContacts(listContacts().map((c) => (c.userId === userId ? { ...c, name: clean } : c)))
 }
 
 // Deletes the contact and its secret, and blocks the userId (re-adding needs an explicit unblock).
 export function removeContact(userId) {
-  save(
-    CONTACTS_KEY,
-    listContacts().filter((c) => c.userId !== userId),
-  )
+  saveContacts(listContacts().filter((c) => c.userId !== userId))
   if (!isBlocked(userId)) save(BLOCKED_KEY, [...loadList(BLOCKED_KEY), userId])
 }
 

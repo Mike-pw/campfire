@@ -125,3 +125,20 @@ describe('introduced contacts', async () => {
     expect(() => moveContact(userId(5), userId(4))).toThrow() // never onto a blocked id
   })
 })
+
+describe('stored contacts this version can’t read', () => {
+  it('are kept when another contact is added, renamed or removed', () => {
+    addContact(friend(1))
+    const stored = JSON.parse(localStorage.getItem('campfire.contacts.v1'))
+    localStorage.setItem(
+      'campfire.contacts.v1',
+      JSON.stringify([...stored, { userId: 'odd', fromNewerVersion: true }]),
+    )
+    addContact(friend(2))
+    renameContact(userId(2), 'Sam')
+    removeContact(userId(1))
+    const after = JSON.parse(localStorage.getItem('campfire.contacts.v1'))
+    expect(after.some((c) => c.userId === 'odd')).toBe(true)
+    expect(listContacts().map((c) => c.name)).toEqual(['Sam'])
+  })
+})

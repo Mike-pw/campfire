@@ -28,13 +28,27 @@ const isValidGroup = (g) =>
   Number.isSafeInteger(g.addedAt) &&
   (g.type === undefined || GROUP_TYPES.includes(g.type))
 
-function load() {
+// Everything stored, readable or not. Records this version can't read (damaged, or written by a
+// newer version) are kept as they are when others are saved, never silently dropped.
+function loadAll() {
   try {
     const value = JSON.parse(read(GROUPS_KEY) ?? '[]')
-    return Array.isArray(value) ? value.filter(isValidGroup) : []
+    return Array.isArray(value) ? value : []
   } catch {
-    return []
+    return null // unreadable storage: don't overwrite it
   }
+}
+
+function load() {
+  return (loadAll() ?? []).filter(isValidGroup)
+}
+
+// Write `list` (valid groups) back, keeping any stored records this version couldn't read.
+function saveKeeping(list) {
+  const all = loadAll()
+  if (all === null) throw new Error('Storage unreadable')
+  const unread = all.filter((g) => !isValidGroup(g))
+  save([...unread, ...list])
 }
 
 function save(list) {
@@ -80,12 +94,12 @@ export function saveGroup(group) {
   if (!isValidGroup(next)) throw new Error('Invalid group')
   const others = load().filter((g) => g.id !== group.id)
   if (others.length >= MAX_GROUPS) throw new Error('Too many groups')
-  save([...others, next])
+  saveKeeping([...others, next])
   return next
 }
 
 export function removeGroup(id) {
-  save(load().filter((g) => g.id !== id))
+  saveKeeping(load().filter((g) => g.id !== id))
 }
 
 // A member moved to a new phone (CAMPFIRE_V1.md 5.4, checked by the caller): the new id takes
