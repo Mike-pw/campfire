@@ -1,6 +1,7 @@
 package app.campfire.poc;
 
 import android.app.Activity;
+import android.app.KeyguardManager;
 import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
@@ -12,7 +13,9 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import androidx.activity.result.ActivityResult;
 import java.util.regex.Pattern;
 
 /**
@@ -217,5 +220,37 @@ public class CampfirePlugin extends Plugin {
     public void setHoldFlame(PluginCall call) {
         KeepFireService.setHoldFlame(getContext(), Boolean.TRUE.equals(call.getBoolean("on", false)));
         call.resolve();
+    }
+
+    // "Confirm it's you" with the phone's own screen lock (PIN, pattern, fingerprint), before
+    // handing over this Campfire or a friend's recovery piece. A phone without a screen lock
+    // can't ask: then { ok: true, secure: false }.
+    @PluginMethod
+    public void confirmOwner(PluginCall call) {
+        KeyguardManager km = (KeyguardManager) getContext().getSystemService(Context.KEYGUARD_SERVICE);
+        if (km == null || !km.isDeviceSecure()) {
+            JSObject out = new JSObject();
+            out.put("ok", true);
+            out.put("secure", false);
+            call.resolve(out);
+            return;
+        }
+        String why = call.getString("reason", "Confirm it's you");
+        @SuppressWarnings("deprecation")
+        Intent intent = km.createConfirmDeviceCredentialIntent("Confirm it's you", why);
+        if (intent == null) {
+            call.reject("Unavailable");
+            return;
+        }
+        startActivityForResult(call, intent, "ownerConfirmed");
+    }
+
+    @ActivityCallback
+    private void ownerConfirmed(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        JSObject out = new JSObject();
+        out.put("ok", result.getResultCode() == Activity.RESULT_OK);
+        out.put("secure", true);
+        call.resolve(out);
     }
 }
