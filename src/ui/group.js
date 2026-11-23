@@ -58,6 +58,15 @@ function signals({ up, down, mine, onVote, onDoubt = null, small = false }) {
   )
 }
 
+// A group page's tabs (remembered while the app is open).
+const GROUP_TABS = [
+  ['posts', 'Posts'],
+  ['plans', 'Plans'],
+  ['notes', 'Notes'],
+  ['more', 'More'],
+]
+let groupTab = 'posts'
+
 // Several people doubt it, and more doubt it than find it helpful: say so, gently.
 const doubted = (t) => t.down >= 2 && t.down > t.up
 
@@ -221,76 +230,98 @@ export function renderGroup(
     )
     const surprises = getSurprises()
     const pinned = getPins()
-    upcoming.replaceChildren(
-      ...(pinned.length
+    // Tabs, like home: Posts · Plans · Notes · More. Pinned stays on top of every tab.
+    const section = (label, rows) =>
+      rows.length
         ? [
-            el('p', { class: 'section-label', text: '📌 Pinned' }),
-            el(
-              'ul',
-              { class: 'list card' },
-              ...pinned.map((p) =>
-                row({
-                  lead: el('span', {
-                    class: 'plan-icon',
-                    'aria-hidden': 'true',
-                    text: p.what === 'note' ? '📝' : '📌',
-                  }),
-                  title: p.title,
-                  subtitle: p.what === 'note' ? 'Note' : 'Post',
-                  onclick: p.open,
-                }),
-              ),
-            ),
+            el('p', { class: 'section-label', text: label }),
+            el('ul', { class: 'list card' }, ...rows),
           ]
-        : []),
-      ...(surprises.length
-        ? [
-            el('p', { class: 'section-label', text: 'Surprises' }),
-            el(
-              'ul',
-              { class: 'list card' },
-              ...surprises.map((x) => surpriseRow(x, onOpenSurprise)),
-            ),
-          ]
-        : []),
-      ...(drawList.length
-        ? [
-            el('p', { class: 'section-label', text: 'Draws' }),
-            el('ul', { class: 'list card' }, ...drawList.map((d) => drawRow(d, onOpenDraw))),
-          ]
-        : []),
-      ...(chips.length
-        ? [
-            el('p', { class: 'section-label', text: 'Chipping in' }),
-            el('ul', { class: 'list card' }, ...chips.map((c) => chipRow(c, onOpenChip))),
-          ]
-        : []),
-      ...(finds.length
-        ? [
-            el('p', { class: 'section-label', text: 'Finding a day' }),
-            el('ul', { class: 'list card' }, ...finds.map((f) => findRow(f, onOpenFind))),
-          ]
-        : []),
-      ...(plans.length
-        ? [
-            el('p', { class: 'section-label', text: 'Upcoming' }),
-            el('ul', { class: 'list card' }, ...plans.map((p) => planRow(p, onOpenPlan))),
-          ]
-        : []),
-      ...(polls.length
-        ? [
-            el('p', { class: 'section-label', text: 'Polls' }),
-            el('ul', { class: 'list card' }, ...polls.map((p) => pollRow(p, onOpenPoll))),
-          ]
-        : []),
-      ...(lists.length
-        ? [
-            el('p', { class: 'section-label', text: 'Notes' }),
-            el('ul', { class: 'list card' }, ...lists.map((l) => listRow(l, onOpenList))),
-          ]
-        : []),
+        : []
+    const emptyTab = (text) => [el('div', { class: 'empty' }, el('p', { class: 'muted', text }))]
+    const counts = {
+      plans: plans.length + finds.length,
+      notes: lists.length,
+      more: polls.length + drawList.length + chips.length + surprises.length,
+    }
+    const tabBar = el(
+      'div',
+      { class: 'chips group-tabs', role: 'tablist', 'aria-label': 'Show' },
+      ...GROUP_TABS.map(([key, label]) =>
+        el('button', {
+          class: key === groupTab ? 'chip on' : 'chip',
+          type: 'button',
+          role: 'tab',
+          'aria-selected': String(key === groupTab),
+          text: counts[key] ? `${label} ${counts[key]}` : label,
+          onclick: () => {
+            groupTab = key
+            refresh()
+          },
+        }),
+      ),
     )
-    content.replaceChildren(upcoming, list)
+    const pinnedPart = section(
+      '📌 Pinned',
+      pinned.map((p) =>
+        row({
+          lead: el('span', {
+            class: 'plan-icon',
+            'aria-hidden': 'true',
+            text: p.what === 'note' ? '📝' : '📌',
+          }),
+          title: p.title,
+          subtitle: p.what === 'note' ? 'Note' : 'Post',
+          onclick: p.open,
+        }),
+      ),
+    )
+    const byTab = {
+      posts: () => [list],
+      plans: () =>
+        counts.plans
+          ? [
+              ...section(
+                'Finding a day',
+                finds.map((f) => findRow(f, onOpenFind)),
+              ),
+              ...section(
+                'Upcoming',
+                plans.map((p) => planRow(p, onOpenPlan)),
+              ),
+            ]
+          : emptyTab('No plans yet. Make one with +.'),
+      notes: () =>
+        counts.notes
+          ? section(
+              'Notes',
+              lists.map((l) => listRow(l, onOpenList)),
+            )
+          : emptyTab('No notes yet. Make one with +.'),
+      more: () =>
+        counts.more
+          ? [
+              ...section(
+                'Polls',
+                polls.map((p) => pollRow(p, onOpenPoll)),
+              ),
+              ...section(
+                'Chipping in',
+                chips.map((c) => chipRow(c, onOpenChip)),
+              ),
+              ...section(
+                'Draws',
+                drawList.map((d) => drawRow(d, onOpenDraw)),
+              ),
+              ...section(
+                'Surprises',
+                surprises.map((x) => surpriseRow(x, onOpenSurprise)),
+              ),
+            ]
+          : emptyTab('Polls, draws, chip-ins and surprises show up here.'),
+    }
+    upcoming.replaceChildren(...pinnedPart, tabBar)
+    content.replaceChildren(upcoming, ...byTab[groupTab]())
     fabBtn.hidden = Boolean(circle.close?.meWaiting)
     if (circle.close) {
       const { meWaiting, waiting } = circle.close
@@ -370,12 +401,14 @@ export function renderGroup(
                 el(
                   'div',
                   { class: 'post-foot' },
-                  el(
-                    'p',
-                    { class: 'post-meta' },
-                    icon('comment'),
-                    ` ${plural(t.comments, 'comment')}`,
-                  ),
+                  t.comments
+                    ? el(
+                        'p',
+                        { class: 'post-meta' },
+                        icon('comment'),
+                        ` ${plural(t.comments, 'comment')}`,
+                      )
+                    : el('span', {}),
                   signals({
                     up: t.up,
                     down: t.down,
