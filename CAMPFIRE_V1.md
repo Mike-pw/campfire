@@ -50,7 +50,7 @@ company in the middle, and the people using Campfire are its network.
 | **Social recovery** | **[build]** Choose a few friends who each hold a piece of your recovery secret. Lose your phone, meet enough of them in person, and your identity and friends come back on a new phone. |
 | **Embers** | **[build]** Friends you haven't talked to in ~3 months fold into a quiet "Embers" list; the app checks in with them a few times a day instead of staying connected. Opening their chat relights them. Nobody is dropped or told anything. |
 | **Keeping messages** | On your device for 1, 7 or 30 days (your choice; default 7). "Forget all messages". |
-| **Friends network** | Your app relays for friends while it's open, and carries group posts (and sealed 1:1 envelopes) for people who were away ("Carry for friends", on by default, can be switched off). **[build] Hold the flame:** optional setting to keep relaying after you swipe the app away. |
+| **Friends network** | Your app relays for friends while it's open, and carries group posts (and sealed 1:1 envelopes) for people who were away ("Carry for friends", on by default, can be switched off). **Hold the flame** (Android, 0.7.0): optional setting to keep relaying after you swipe the app away. |
 | **No notifications** | Campfire never interrupts you. Nobody can consent to being interrupted by someone else, so it doesn't happen: you open Campfire when *you* think of it, and new messages are already waiting (unread conversations shown in bold). **[build]** remove the 0.4.0 notifications. |
 | **Safety** | Block someone. Plain-language errors ("Couldn't light that message"). |
 | **Updates** | The Android app offers "A new Campfire app is ready" when a newer one exists. |
@@ -302,7 +302,11 @@ Not a popularity contest: Campfire is for the people you actually know.
 12. ~~Embers~~ done (quiet ~90 days → folded section; 5-min check-ins every 6 h; relight on
     open; a message either way brings them back). Still to do: measure how many friends a phone
     can keep.
-13. **Hold the flame.**
+13. ~~Hold the flame~~ done in 0.7.0 (Settings → Hold the flame, off unless turned on): after a
+    swipe-away the background service runs its own copy of Campfire (bundled code, same address,
+    so same identity) on a private display nobody sees; opening Campfire hands back to the
+    screen. Tested on a Galaxy S22: process, relay connections and WebRTC kept after swipe-away;
+    clean hand-back on reopen.
 14. **Signalling that outlives trends (D6):** ~~relay sharing~~ done (CSP `wss:`, `relays` posts,
     up to 3 friend-recommended relays from the next start); still to evaluate: a second, older
     standard (MQTT).
@@ -325,7 +329,8 @@ Not a popularity contest: Campfire is for the people you actually know.
   1:1 rooms and show one name; groups admit the device via the owner. Considerably more
   complex (room membership, groups and circles all learn about linked devices).
   *Recommended: (a) first, then (b).*
-- **Social recovery and moving to a new phone (designed 2026-11-22, needs Mike's OK).**
+- **Social recovery and moving to a new phone (designed 2026-11-22, approved by Mike the same
+  day: "restores friends and groups; nothing is really meant to be saved forever").**
   Finding: each phone's identity key is generated **non-extractable** (Trystero stores it so it
   can never be exported). That's good security, but no backup can carry the same key. So:
   1. **What's backed up:** your name, face, friends (their user ids, names, pairing secrets) and
@@ -347,8 +352,7 @@ Not a popularity contest: Campfire is for the people you actually know.
   why the threshold grows with your circle); messages aren't in the backup (they never leave
   devices), only your friends and groups.
 
-- **Hold the flame:** keeping relays alive after a swipe-away needs the web view to live in the
-  background service instead of the screen (native work, tested on a phone).
+- ~~**Hold the flame**~~ built in 0.7.0 (see roadmap 13).
 
 ## 9. Decisions (locked 2026-11-22)
 

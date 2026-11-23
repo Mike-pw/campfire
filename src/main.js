@@ -166,7 +166,9 @@ import { newPostKey, postBytes, sign, verify, votesBytes } from './signing.js'
 import {
   appVersionCode,
   clearNotifications,
+  holdFlame,
   isAndroidApp,
+  setHoldFlame,
   addToCalendarNative,
   latestAppCode,
   openUpdate,
@@ -255,7 +257,10 @@ function boot() {
   // A pairing link always takes over (steal): pair right here, where the person is looking.
   // Handing the code to a backgrounded app doesn't work on Android, which freezes it and
   // can't bring it to the front.
-  claimLock(code ? { steal: true } : { ifAvailable: true }, code)
+  // In the Android app there is only ever one Campfire that matters: the newest one started
+  // (its screen, or its background copy after being swiped away: hold the flame). It takes over.
+  const takeOver = code || isAndroidApp()
+  claimLock(takeOver ? { steal: true } : { ifAvailable: true }, code)
 }
 
 function claimLock(options, code) {
@@ -966,7 +971,10 @@ function goHome() {
   })
 }
 
+let flameSetting = null // "Hold the flame" (Android app 0.7.0+), read when Settings opens
+
 async function openSettings() {
+  flameSetting = await holdFlame()
   const blocked = await Promise.all(
     listBlocked().map(async (userId) => ({ userId, words: await fingerprint(userId) })),
   )
@@ -979,6 +987,11 @@ async function openSettings() {
       retentionDays: getRetentionDays(),
       carry: getCarry(),
       onCarry: (on) => setCarry(on),
+      flame: flameSetting,
+      onFlame: (on) => {
+        flameSetting = on
+        setHoldFlame(on).catch(() => {})
+      },
       canStore: Boolean(app.vault),
       onRetention: (days) => {
         setRetentionDays(days)

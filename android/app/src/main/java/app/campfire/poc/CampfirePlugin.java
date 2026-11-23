@@ -204,4 +204,18 @@ public class CampfirePlugin extends Plugin {
         });
         call.resolve();
     }
+
+    // Hold the flame: keep relaying after Campfire is swiped away (off unless the person turns it on).
+    @PluginMethod
+    public void holdFlame(PluginCall call) {
+        JSObject out = new JSObject();
+        out.put("on", KeepFireService.holdFlame(getContext()));
+        call.resolve(out);
+    }
+
+    @PluginMethod
+    public void setHoldFlame(PluginCall call) {
+        KeepFireService.setHoldFlame(getContext(), Boolean.TRUE.equals(call.getBoolean("on", false)));
+        call.resolve();
+    }
 }

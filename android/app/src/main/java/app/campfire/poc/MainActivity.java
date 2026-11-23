@@ -44,6 +44,9 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(CampfirePlugin.class);
+        // If the service was holding the flame (Campfire swiped away), its copy steps aside
+        // before this screen's page starts: one Campfire at a time.
+        KeepFireService.dropFlame();
         super.onCreate(savedInstanceState);
         // No notification permission (V1 decision D2: Campfire never notifies). On Android 13+
         // the background service still runs; its status line just isn't shown.
