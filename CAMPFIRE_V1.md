@@ -414,6 +414,33 @@ Not a popularity contest: Campfire is for the people you actually know.
 
 - ~~**Hold the flame**~~ built in 0.7.0 (see roadmap 13).
 
+- **The network plan: users are the relays (Mike, 2026-11-22: "this is how it NEEDS to work").**
+  Finding: a phone joining a room hands its connection details (which include its internet
+  address) to everyone in that room *before* either side knows who the other is. 1:1 rooms are
+  already private (only the friend has the pair secret), but **group rooms show every member's
+  address to every other member**, including members you've never met.
+  1. **Groups travel over friend links.** No shared group room: group posts, votes and the other
+     group records flow through 1:1 connections, friend to friend (they're already signed by
+     their authors and carried). A member you haven't met in person reaches you through a friend
+     you have. **Only people you've met in person ever see your address.** Group features that
+     talk live inside the room today (member lists, secret-ballot hand-offs, draws, surprise
+     keys) move onto friend links too.
+  2. **Introductions through friends.** When two phones share an online friend, that friend
+     passes along the connection details; the public Nostr servers are only needed for a
+     phone's very first contact.
+  3. **Many hops, like Tor.** You → any of your in-person friends → any phones in the network →
+     any of the recipient's in-person friends → them. Several routes at once; the first to
+     arrive wins; a dropped message goes another way. Strangers relay freely in the middle and
+     learn neither who's talking nor where. (Rule: the first and last hop are always people the
+     sender and recipient met in person: anyone can volunteer as a relay, including the one
+     person you're hiding from.) Relays can't read or change anything (sealed and signed).
+  These change how messages travel, not the message formats.
+- **Moves:** moving with your old phone needs only that phone and its screen lock. Friends see
+  "moved to a new phone: compare words", and the old phone can answer **"That's not me"** for 7
+  days, which undoes the move everywhere. (Stricter option, not chosen: friends must confirm.)
+- **Links:** tapping a link shows "Leaving Campfire: you're opening a link to **site.com**"
+  [Cancel] [Open]. Look-alike characters are shown encoded.
+
 ## 9. Decisions (locked 2026-11-22)
 
 - **D1** Bundle the Android app's code: **yes**, and test it on real phones.
