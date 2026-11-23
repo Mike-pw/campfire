@@ -41,13 +41,24 @@ function world(names) {
 }
 
 describe('handing out and keeping recovery pieces', () => {
-  it('fewer than 3 friends met in person: nothing handed out', async () => {
+  it('one friend met in person: nothing handed out (they alone could restore you)', async () => {
+    const w = world(['me', 'a', 'b'])
+    w.befriend('me', 'a')
+    w.befriend('me', 'b', 'a'.padEnd(22, 'x')) // introduced: doesn't count
+    await w.phones.get('me').refresh()
+    expect(w.phones.get('me').status()).toMatchObject({ met: 1, k: null, needMore: 1, holders: 0 })
+    expect(w.phones.get('a').status().holding).toBe(0)
+  })
+
+  it('two friends met in person: both keep a piece, both are needed', async () => {
     const w = world(['me', 'a', 'b'])
     w.befriend('me', 'a')
     w.befriend('me', 'b')
     await w.phones.get('me').refresh()
-    expect(w.phones.get('me').status()).toMatchObject({ met: 2, k: null, needMore: 1, holders: 0 })
-    expect(w.phones.get('a').status().holding).toBe(0)
+    expect(w.phones.get('me').status()).toMatchObject({ met: 2, k: 2, holders: 2 })
+    const a = w.phones.get('a').heldFor(id('me'))
+    expect(await openPieces([a])).toBeNull()
+    expect((await openPieces([a, w.phones.get('b').heldFor(id('me'))])).me.name).toBe('me')
   })
 
   it('every friend met in person keeps a piece; any 3 open my backup', async () => {

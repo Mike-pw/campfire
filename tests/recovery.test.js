@@ -94,9 +94,9 @@ describe('Shamir over GF(256)', () => {
 })
 
 describe('recovery thresholds', () => {
-  it('3 of up to 9, 4 of up to 20, 5 beyond; none below 3 friends', () => {
-    expect([0, 1, 2].map(thresholdFor)).toEqual([null, null, null])
-    expect([3, 9, 10, 20, 21, 150].map(thresholdFor)).toEqual([3, 3, 4, 4, 5, 5])
+  it('both of 2, 3 of up to 9, 4 of up to 20, 5 beyond; never with 1 friend', () => {
+    expect([0, 1].map(thresholdFor)).toEqual([null, null])
+    expect([2, 3, 9, 10, 20, 21, 150].map(thresholdFor)).toEqual([2, 3, 3, 4, 4, 5, 5])
   })
 })
 
@@ -139,8 +139,12 @@ describe('backups held by friends', () => {
     expect((await openPieces(mixed)).me.name).toBe('Mike N')
   })
 
-  it('needs at least 3 friends', async () => {
-    await expect(newGeneration(backup, friends.slice(0, 2), NOW)).rejects.toThrow()
+  it('needs at least 2 friends; with 2, both are needed', async () => {
+    await expect(newGeneration(backup, friends.slice(0, 1), NOW)).rejects.toThrow()
+    const gen = await newGeneration(backup, friends.slice(0, 2), NOW)
+    const [a, b] = friends.slice(0, 2).map((f) => gen.pieces.get(f))
+    expect(await openPieces([a])).toBeNull()
+    expect(await openPieces([a, b])).toEqual(backup)
   })
 
   it('a new backup is handed out when friends or groups change, not for names of others', () => {

@@ -129,7 +129,7 @@ export function createRecoveryNet(deps) {
     return {
       met,
       k,
-      needMore: k ? 0 : Math.max(0, 3 - met),
+      needMore: k ? 0 : Math.max(0, 2 - met),
       holders: gen ? Object.values(gen.acked).filter((b) => b === gen.bid).length : 0,
       holding: Object.keys(held).length,
     }

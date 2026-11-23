@@ -192,7 +192,7 @@ function recoverySection({ met, k, needMore, holders, holding }) {
     : `Meet ${plural(needMore, 'more friend', 'more friends')} in person`
   const sub = k
     ? `${plural(holders, 'friend has', 'friends have')} your newest piece so far`
-    : 'Recovery starts once 3 friends you met in person keep a piece'
+    : 'Recovery starts once 2 friends you met in person keep a piece'
   return [
     el('p', { class: 'section-label', text: 'Recovery' }),
     el(

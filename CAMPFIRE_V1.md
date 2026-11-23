@@ -228,8 +228,8 @@ carry them. Shared conventions:
     key, associated data `campfire/backup/v1:<bid>`.
   - *Piece* (what each friend met in person keeps for you): `{ v: 1, bid, ts, k, x, y, iv, ct }`
     = the sealed backup + share `(x, y)` of the recovery key (Shamir over GF(2^8), polynomial
-    0x11b). `k` = 3 for ≤ 9 friends, 4 for ≤ 20, 5 beyond; recovery needs at least 3 friends met
-    in person. A new generation (new key, new `bid`) is handed out when your friends, your
+    0x11b). `k` = 2 for exactly 2 friends (both needed; for small circles), 3 for ≤ 9, 4 for
+    ≤ 20, 5 beyond; never with only 1 friend met in person. A new generation (new key, new `bid`) is handed out when your friends, your
     groups or your name change. Sent in the 1:1 room with action `rec:piece`, acknowledged with
     `rec:ack { bid }`; a friend keeps only your newest piece.
   - *Recovery code*: `#recover=<newUserId>.<session>` + living frame, shown by the new phone.
@@ -364,7 +364,7 @@ Not a popularity contest: Campfire is for the people you actually know.
   1. **What's backed up:** your name, face, friends (their user ids, names, pairing secrets) and
      groups (secrets, members), encrypted with a recovery key. **Every friend met in person**
      holds the encrypted backup plus one Shamir share of the recovery key (Mike: "we share in
-     each other's identity"). Threshold: 3 (≤ 9 friends), 4 (≤ 20), 5 beyond. Refreshed when
+     each other's identity"). Threshold: 2 of exactly 2 (Mike, later the same day: fine for small circles), 3 (≤ 9 friends), 4 (≤ 20), 5 beyond; never 1. Refreshed when
      friends or groups change.
   2. **Recovering:** on a new phone, meet that many friends in person (scan, as when pairing);
      each hands over their share and the backup. The phone rebuilds the recovery key and opens
