@@ -223,6 +223,7 @@ carry them. Shared conventions:
 | `sealed` | group | `{ for, kid, iv, ct, tag? }` | Any post (plan, note, chip-in, claims…) inside the space, AES-GCM with the space key (associated data `campfire/surprise/v1:<for>:<kid>`). One-per-person posts carry `tag` = HKDF(key, singleId), so the newest replaces the last without revealing anything. |
 | `skey` ① per space | group | `{ for, kid, key }` | The space's key, published by any holder once `until` has passed: then that person sees everything too. Nothing stays hidden. |
 | `notme` ① per claim | group | `{ to }` | **That's not me**: a member's old phone disputes a move to `to` claimed in its name, within 7 days. Members swap the old id back and never accept that move again (`refusedMoves`). In 1:1, the same happens with actions `mv:seen` (a friend tells the old phone) / `mv:no` (the old phone answers) in the old room. |
+| `iam` ① | group | `{ name }` | My name in a group, signed, for members who only hear from me through friends (groups over friend links). Their own group record's name wins. |
 | `poll` | group | `{ pid, q, opts: [text], multi, open, closes, ring: [bkey], when? }` | ≤ 10 options; `multi` = several choices; `open` = members may add options; `closes` epoch ms (creator closes early with a newer version); `when: true` = "Find a time" (options are epoch-ms times; the winner can become a plan); `ring` = the members' ballot keys when the poll was made (only they can vote). Groups only: in a 1:1 chat the other person could always tell your vote. |
 | `popts` ① per poll | group | `{ poll: pollRef, opts: [[oid, text]] }` | Options added by members when `open` (≤ 20 in all). |
 | `bkey` ① | group | `{ pub }` | My ballot key's public half (ristretto255). The secret half never leaves my phone. |
@@ -436,6 +437,14 @@ Not a popularity contest: Campfire is for the people you actually know.
      sender and recipient met in person: anyone can volunteer as a relay, including the one
      person you're hiding from.) Relays can't read or change anything (sealed and signed).
   These change how messages travel, not the message formats.
+  **Progress (2026-11-23):** step 1 built *alongside* group rooms. Every group I share with a
+  friend also travels over our 1:1 link: my group record (`g:slot`) and all group traffic
+  (`g:act`: carried posts and votes, secret-ballot hand-offs, vault pieces), checked exactly as
+  if it came from the room. Members' names travel as signed `iam` posts. A test switch
+  (`campfire.groups-via-friends.v1` = `1`) never joins group rooms; with it on, three test
+  browsers exchanged posts, carried a post to a member who was away through a friend, and ran
+  a secret-ballot poll (all three votes counted). Making it the default waits for a real-phone
+  test.
 - **Moves:** moving with your old phone needs only that phone and its screen lock. Friends see
   "moved to a new phone: compare words", and the old phone can answer **"That's not me"** for 7
   days, which undoes the move everywhere. (Stricter option, not chosen: friends must confirm.)

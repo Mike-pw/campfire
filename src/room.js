@@ -144,6 +144,8 @@ export function joinChannel(
     onRecAck,
     onMoveHello,
     onMoveSeen,
+    onGroupSlot,
+    onGroupAct,
   },
 ) {
   if (rooms.has(channel.id)) return
@@ -169,6 +171,10 @@ export function joinChannel(
       // phone can answer that it wasn't me.
       mvseen: room.makeAction('mv:seen'),
       mvno: room.makeAction('mv:no'),
+      // Groups over friend links (CAMPFIRE_V1.md 8b, the network plan): a friend hands over their
+      // group record (`g:slot`) and carries group traffic (`g:act`) for groups we share.
+      gslot: room.makeAction('g:slot'),
+      gact: room.makeAction('g:act'),
     }
     direct.mvhello.onMessage((data, { userId }) => {
       if (userId !== channel.peerUserId) onMoveHello?.(userId, data)
@@ -181,6 +187,8 @@ export function joinChannel(
     direct.piece.onMessage(fromFriend(onRecPiece))
     direct.ack.onMessage(fromFriend(onRecAck))
     direct.mvseen.onMessage(fromFriend(onMoveSeen))
+    direct.gslot.onMessage(fromFriend(onGroupSlot))
+    direct.gact.onMessage(fromFriend(onGroupAct))
   }
   // Carrying copies (spec v4 D2): inventories and missing posts, member to member.
   let carry = null
@@ -361,11 +369,22 @@ export function everyoneHere() {
 // Group slots: replace our own slot (callers build + sign it first).
 export async function setOwnSlot(channelId, value) {
   const entry = rooms.get(channelId)
-  if (!entry) throw new Error('Not connected')
+  if (!entry) return // not in that room (groups over friend links): friends carry it instead
   await entry.feed.set(value)
 }
 
+// To a friend, over our 1:1 room: 'slot' (my record for a group we share) or 'act' (group
+// traffic). Resolves true if they're here and it was sent.
+export async function sendToFriend(friendId, kind, data) {
+  const entry = rooms.get(`direct:${friendId}`)
+  const target = entry?.room.getUsers()[friendId]?.peerIds
+  if (!entry?.direct || !target?.length) return false
+  await entry.direct[kind === 'slot' ? 'gslot' : 'gact'].send(data, { target })
+  return true
+}
+
 export const ownSlot = (channelId) => rooms.get(channelId)?.feed.get() ?? null
+export const inRoom = (channelId) => rooms.has(channelId)
 
 // Re-set our slot only if pruning would drop something (past retention or over the cap).
 export async function pruneOwnSlots(keepMs) {
