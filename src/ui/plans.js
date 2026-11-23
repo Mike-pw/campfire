@@ -207,7 +207,7 @@ export function renderPlan(
     body.replaceChildren(
       el('p', {
         class: 'post-meta',
-        text: personal ? 'Just me' : `Plan by ${e.author === me ? 'you' : nameOf(e.author)}`,
+        text: personal ? 'Personal' : `Plan by ${e.author === me ? 'you' : nameOf(e.author)}`,
       }),
       el('h2', { class: 'post-title big', text: e.cancelled ? `${e.title} (cancelled)` : e.title }),
       el('p', { class: 'plan-when', text: when(e) }),

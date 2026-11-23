@@ -221,9 +221,9 @@ export function renderHome(
         { class: 'list' },
         row({
           lead: avatar(me.name, me.userId),
-          title: 'Just me',
+          title: 'Personal',
           subtitle: 'Your own plans, notes and lists',
-          label: 'Just me: your own plans, notes and lists',
+          label: 'Personal: your own plans, notes and lists',
           onclick: onJustMe,
         }),
       )
@@ -245,12 +245,12 @@ export function renderHome(
       ]
       return parts.length
         ? el('div', {}, ...parts)
-        : emptyTab('No plans coming up. Make one with + in a chat, a group or Just me.')
+        : emptyTab('No plans coming up. Make one with + in a chat, a group or Personal.')
     },
     notes: () =>
       notes.length
         ? el('ul', { class: 'list' }, ...notes.map((x) => listRow(x.l, x.open, x.where)))
-        : emptyTab('No notes yet. Make one with + in a chat, a group or Just me.'),
+        : emptyTab('No notes yet. Make one with + in a chat, a group or Personal.'),
     polls: () =>
       polls.length
         ? el('ul', { class: 'list' }, ...polls.map((x) => pollRow(x.p, x.open, x.where)))

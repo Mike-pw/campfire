@@ -89,35 +89,42 @@ export function renderChat(
       onclick: () =>
         sheet([
           {
-            text: 'Come by',
-            hint: 'Happening now: anyone here is welcome',
-            onclick: () => onNewPlan('comeby'),
-          },
-          { text: "Let's meet", hint: 'A plan with a day, time and place', onclick: onNewPlan },
-          {
-            text: 'Find a day',
-            hint: 'Everyone marks which days work',
-            onclick: () => onNewPlan('find'),
-          },
-          {
-            text: 'Chip in',
-            hint: 'Put money toward something together',
-            onclick: () => onNewPlan('chip'),
-          },
-          {
-            text: 'Special day',
-            hint: 'Birthdays, anniversaries, holidays: every year',
-            onclick: () => onNewPlan('special'),
+            text: 'Plan…',
+            hint: "Let's meet, come by, find a day, special day",
+            onclick: () =>
+              sheet([
+                { text: "Let's meet", hint: 'A day, a time, a place', onclick: onNewPlan },
+                {
+                  text: 'Come by',
+                  hint: 'Happening now',
+                  onclick: () => onNewPlan('comeby'),
+                },
+                {
+                  text: 'Find a day',
+                  hint: 'You both mark which days work',
+                  onclick: () => onNewPlan('find'),
+                },
+                {
+                  text: 'Special day',
+                  hint: 'Birthdays, anniversaries: every year',
+                  onclick: () => onNewPlan('special'),
+                },
+              ]),
           },
           {
             text: 'Note',
-            hint: 'Ideas, plans, anything to write down together',
+            hint: 'Anything to write down together',
             onclick: () => onNewList(false),
           },
           {
             text: 'List',
             hint: 'Groceries, to-dos, who brings what',
             onclick: () => onNewList(true),
+          },
+          {
+            text: 'Chip in',
+            hint: 'Put money toward something together',
+            onclick: () => onNewPlan('chip'),
           },
         ]),
     }),
