@@ -1657,3 +1657,38 @@ a.btn {
   flex: none;
   text-decoration: none;
 }
+
+/* "🙏 Helpful" / "⚠️ Not sure": quiet chips about the information, never a ranking. */
+.signals {
+  display: flex;
+  gap: 0.4rem;
+}
+.signal {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  padding: 0.3rem 0.7rem;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.signal.small {
+  padding: 0.15rem 0.55rem;
+  font-size: 0.8rem;
+}
+.signal.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.post-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+.doubt-note {
+  font-size: 0.9rem;
+  color: var(--muted);
+  border-left: 3px solid var(--accent);
+  padding-left: 0.6rem;
+}

@@ -1333,8 +1333,6 @@ function closeCircleInfo(gid) {
 // ---- Groups (spec v3 D4) -------------------------------------------------------------------
 
 const gchan = (gid) => `group:${gid}`
-const SORT_KEY = 'campfire.sort.v1'
-const getSort = () => (read(SORT_KEY) === 'new' ? 'new' : 'top')
 
 function gstate(gid) {
   if (!app.groups.has(gid)) {
@@ -4096,12 +4094,10 @@ function openGroup(gid) {
       onSeal: () => sealCircle(gid).catch(() => {}),
       onRemoveEnded: () => removeLocally(gid).then(goHome),
       getMemberCount: () => getGroup(gid)?.members.length ?? 0,
-      sort: getSort(),
-      getTopics: () => groupTopics(gid, getSort()),
+      getTopics: () => groupTopics(gid, 'new'), // newest first: votes never rank anything
       myVote: (key) => gstate(gid).votes.get(app.me.userId)?.[key] ?? 0,
       onVote: (key, v) => vote(gid, key, v).catch(() => {}),
       nameOf: (id) => nameIn(getGroup(gid))(id),
-      onSort: (sort) => (write(SORT_KEY, sort), openGroup(gid)),
       onNewTopic: () => openNewTopic(gid),
       onOpenTopic: (key) => openTopic(gid, key),
       getPlans: () => upcoming(plansIn(gchan(gid)), Date.now()),

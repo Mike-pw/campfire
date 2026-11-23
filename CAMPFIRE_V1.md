@@ -281,7 +281,7 @@ carry them. Shared conventions:
 
 **Decided 2026-11-22:**
 
-- **Q1. Group 👍/👎 on topics stay "totals only"**: the app shows totals and never who voted,
+- **Q1 (reframed 2026-11-23, Mike: "not a popularity contest"):** the topic votes show as **🙏 Helpful** / **⚠️ Not sure** (about the information, never the person), posts are always newest first (votes never rank anything), a post that several people doubt shows "A few people aren't sure about this. Check the replies", and doubting invites "Say why? (optional)". Same `votes` records as before. Originally: **Group 👍/👎 on topics stay "totals only"**: the app shows totals and never who voted,
   but they're not a cryptographic secret ballot (they'd cost ~5 KB per vote in a 150-person
   group). Real decisions use **polls**, which are secret ballots (5.5).
 - **Q2. The security policy allows any secure websocket (`wss:`)**, so friends can share relay
