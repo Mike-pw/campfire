@@ -18,6 +18,7 @@ export function renderSettings(
     retentionDays,
     carry,
     onCarry,
+    recovery = null, // { met, k, needMore, holders, holding } or null (can't store here)
     flame = null, // null = not available (not the Android app 0.7.0+)
     onFlame,
     canStore,
@@ -113,6 +114,7 @@ export function renderSettings(
         class: 'section-note',
         text: 'Friends see these words for you. Compare them out loud when you pair.',
       }),
+      ...(recovery ? recoverySection(recovery) : []),
       el('p', { class: 'section-label', text: 'Messages' }),
       el(
         'div',
@@ -180,4 +182,36 @@ export function renderSettings(
       ),
     ),
   )
+}
+
+// Social recovery: friends met in person each keep a sealed piece; enough of them restore you.
+function recoverySection({ met, k, needMore, holders, holding }) {
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
+  const title = k
+    ? `Any ${k} of your ${met} friends can restore you`
+    : `Meet ${plural(needMore, 'more friend', 'more friends')} in person`
+  const sub = k
+    ? `${plural(holders, 'friend has', 'friends have')} your newest piece so far`
+    : 'Recovery starts once 3 friends you met in person keep a piece'
+  return [
+    el('p', { class: 'section-label', text: 'Recovery' }),
+    el(
+      'ul',
+      { class: 'list card' },
+      el(
+        'li',
+        { class: 'row' },
+        el(
+          'div',
+          { class: 'row-main' },
+          el('p', { class: 'row-title', text: title }),
+          el('p', { class: 'row-sub', text: sub }),
+        ),
+      ),
+    ),
+    el('p', {
+      class: 'section-note',
+      text: `Lose your phone? Meet enough of these friends in person with a new one and your friends and groups come back (not your messages: those stay on devices). Each friend keeps a sealed piece, refreshed when they're around; none can open it alone.${holding ? ` You keep pieces for ${plural(holding, 'friend', 'friends')}.` : ''}`,
+    }),
+  ]
 }

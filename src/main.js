@@ -107,6 +107,7 @@ import {
   connectivity,
   seedOwnSlot,
   sendCarry,
+  sendDirect,
   sendEnv,
   useExtraRelays,
   workingRelays,
@@ -149,6 +150,7 @@ import { renderJustMe } from './ui/justme.js'
 import { renderPoll, renderPollForm } from './ui/polls.js'
 import { newBallotKey } from './ballot.js'
 import { createPollNet } from './pollnet.js'
+import { createRecoveryNet } from './recoverynet.js'
 import * as mailbox from './mailbox.js'
 import { renderCeremonyHost, renderCeremonyJoin, renderStartGroup } from './ui/ceremony.js'
 import { renderChat } from './ui/chat.js'
@@ -368,6 +370,7 @@ async function afterName(code) {
   await loadEnvPool()
   // This device's post-signing key (kept in the vault; a fresh one each session without it).
   app.postKey = app.vault?.postKey ?? (await newPostKey())
+  startRecovery()
   await Promise.all([...listContacts().map(connect), ...listGroups().map(connectGroup)])
   await scanInvites()
   scanIntros()
@@ -485,8 +488,11 @@ const seenFor = (channelId) => {
 const channelHandlers = (channelId) => ({
   onPresence: (here) => {
     if (here) offerEnvelopes(channelId, channelId.slice(7))
+    if (here) app.recovery?.offer(channelId.slice(7)).catch(() => {})
     app.refresh()
   },
+  onRecPiece: (userId, piece) => app.recovery?.onPiece(userId, piece).catch(() => {}),
+  onRecAck: (userId, data) => app.recovery?.onAck(userId, data).catch(() => {}),
   onEnvHave: (userId, ids) => answerEnvelopes(channelId, userId, ids),
   onEnvGive: (userId, envs) => receiveEnvelopes(envs).catch(() => {}),
   onFeed: (userId, slot) => {
@@ -975,6 +981,8 @@ let flameSetting = null // "Hold the flame" (Android app 0.7.0+), read when Sett
 
 async function openSettings() {
   flameSetting = await holdFlame()
+  await app.recovery?.load().catch(() => {})
+  app.recovery?.refresh().catch(() => {})
   const blocked = await Promise.all(
     listBlocked().map(async (userId) => ({ userId, words: await fingerprint(userId) })),
   )
@@ -987,6 +995,7 @@ async function openSettings() {
       retentionDays: getRetentionDays(),
       carry: getCarry(),
       onCarry: (on) => setCarry(on),
+      recovery: app.recovery?.status() ?? null,
       flame: flameSetting,
       onFlame: (on) => {
         flameSetting = on
@@ -1494,6 +1503,33 @@ function pollsIn(gid) {
 }
 
 let pollNet = null
+// ---- Social recovery (CAMPFIRE_V1.md 8b) -------------------------------------------------------
+// Every friend met in person keeps a sealed copy of your friends and groups plus one piece of its
+// key; enough of them together restore you on a new phone. Checked every few minutes (cheap: a
+// new generation is only made when friends, groups or your name changed).
+function startRecovery() {
+  if (!app.vault) return // nothing can be kept safely on this device
+  app.recovery = createRecoveryNet({
+    load: (name) => app.vault.getShare(name),
+    save: (name, value) => app.vault.saveShare(name, value),
+    me: () => {
+      const face = getFace()
+      return { userId: app.me.userId, name: getName(), face: face?.emoji ? face : undefined }
+    },
+    contacts: listContacts,
+    friends: () => listContacts().filter(metInPerson),
+    groups: listGroups,
+    send: (userId, kind, data) => sendDirect(`direct:${userId}`, kind, data),
+    now: Date.now,
+  })
+  const check = () => {
+    app.recovery.tidy().catch(() => {})
+    app.recovery.refresh().catch(() => {})
+  }
+  setTimeout(check, 30_000) // after friends have had a moment to connect
+  setInterval(check, 5 * 60 * 1000)
+}
+
 function startPollNet() {
   let saveTimer = null
   pollNet = createPollNet({

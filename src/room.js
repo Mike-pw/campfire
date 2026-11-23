@@ -140,6 +140,8 @@ export function joinChannel(
     onBallotPub,
     onEnvHave,
     onEnvGive,
+    onRecPiece,
+    onRecAck,
   },
 ) {
   if (rooms.has(channel.id)) return
@@ -152,6 +154,18 @@ export function joinChannel(
   const env = { have: room.makeAction('env:have'), give: room.makeAction('env:give') }
   env.have.onMessage((data, { userId }) => onEnvHave?.(userId, data))
   env.give.onMessage((data, { userId }) => onEnvGive?.(userId, data))
+  // 1:1 only: recovery pieces you keep for each other (recovery.js), only from the friend.
+  let direct = null
+  if (!isGroup) {
+    direct = { piece: room.makeAction('rec:piece'), ack: room.makeAction('rec:ack') }
+    const fromFriend =
+      (fn) =>
+      (data, { userId }) => {
+        if (userId === channel.peerUserId) fn?.(userId, data)
+      }
+    direct.piece.onMessage(fromFriend(onRecPiece))
+    direct.ack.onMessage(fromFriend(onRecAck))
+  }
   // Carrying copies (spec v4 D2): inventories and missing posts, member to member.
   let carry = null
   if (isGroup) {
@@ -196,7 +210,7 @@ export function joinChannel(
     },
     { replay: true },
   )
-  rooms.set(channel.id, { room, channel, feed, carry, env })
+  rooms.set(channel.id, { room, channel, feed, carry, env, direct })
   room.onUserJoin(({ userId }) => {
     if (isGroup) {
       if (!channel.members.includes(userId)) unexpectedPeers++ // may be a brand-new member
@@ -277,6 +291,15 @@ export async function sendCarry(channelId, kind, userId, data) {
   const target = entry?.room.getUsers()[userId]?.peerIds
   if (!entry?.carry || !target?.length) return
   await entry.carry[kind].send(data, { target })
+}
+
+// Recovery ('piece' | 'ack') to the friend in a 1:1 room.
+export async function sendDirect(channelId, kind, data) {
+  const entry = rooms.get(channelId)
+  const target = entry?.room.getUsers()[entry.channel.peerUserId]?.peerIds
+  if (!entry?.direct || !target?.length) return false
+  await entry.direct[kind].send(data, { target })
+  return true
 }
 
 // Envelopes ('have' | 'give') to one person in any room.
