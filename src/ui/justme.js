@@ -1,12 +1,25 @@
 // "Just me": personal plans, notes and lists. Kept encrypted on this phone, never sent to anyone,
 // and never deleted by the "Keep messages for" setting.
 import { appBar, avatar, el, page, sheet } from './dom.js'
+import { capsuleRow } from './capsule.js'
 import { listRow } from './lists.js'
 import { planRow } from './plans.js'
 
 export function renderJustMe(
   root,
-  { name, getPlans, getLists, onOpenPlan, onOpenList, onNewPlan, onNewList, onBack },
+  {
+    name,
+    getPlans,
+    getLists,
+    getCapsules = () => [],
+    onOpenPlan,
+    onOpenList,
+    onOpenCapsule,
+    onNewPlan,
+    onNewList,
+    onNewCapsule,
+    onBack,
+  },
 ) {
   const body = el('div')
   const add = () =>
@@ -19,12 +32,15 @@ export function renderJustMe(
       },
       { text: 'Note', hint: 'Anything to write down', onclick: () => onNewList(false) },
       { text: 'List', hint: 'Groceries, to-dos', onclick: () => onNewList(true) },
+      { text: 'Time capsule', hint: 'A note to your future self', onclick: onNewCapsule },
     ])
   let shown = ''
   const refresh = () => {
     const plans = getPlans()
     const lists = getLists()
+    const caps = getCapsules()
     const sig = JSON.stringify([
+      caps.map((c) => [c.key, c.opens]),
       plans.map((p) => [p.key, p.title, p.start]),
       lists.map((l) => [l.key, l.title, l.items]),
     ])
@@ -49,7 +65,11 @@ export function renderJustMe(
       lists.length
         ? el('ul', { class: 'list card' }, ...lists.map((l) => listRow(l, onOpenList)))
         : '',
-      !plans.length && !lists.length
+      caps.length ? el('p', { class: 'section-label', text: 'Time capsules' }) : '',
+      caps.length
+        ? el('ul', { class: 'list card' }, ...caps.map((c) => capsuleRow(c, onOpenCapsule)))
+        : '',
+      !plans.length && !lists.length && !caps.length
         ? el(
             'div',
             { class: 'empty' },

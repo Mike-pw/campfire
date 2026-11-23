@@ -46,6 +46,7 @@ export const KEYED_SINGLES = {
   notme: (b) => b?.to, // my old phone: "that move to <to> wasn't me"
   present: (b) => b?.sid, // who was at one of my ceremonies (I hosted it)
   pin: (b) => b?.on, // a post or note pinned to the top of a group (or unpinned)
+  cpiece: (b) => b?.cap, // my piece of a time capsule's key, released after its date
   norder: (b) => b?.list, // a note's line order (anyone's newest counts)
 }
 export const NOTE_TYPES = ['text', 'list', 'wish', 'asks'] // wish: claims hidden from its owner; asks: asks & offers
@@ -242,6 +243,36 @@ const RULES = {
     Object.keys(b.keys).length >= 1 &&
     Object.keys(b.keys).length <= MAX_SURPRISE_KEYS &&
     Object.entries(b.keys).every(([id, x]) => USER_RE.test(id) && id !== b.for && sealedOk(x)),
+  // Time capsules (capsule.js): sealed now, opened on a date by members releasing key pieces.
+  capsule: (b) =>
+    onlyKeys(b, ['cid', 'title', 'opens', 'iv', 'ct', 'k', 'holders']) &&
+    EID_RE.test(b.cid) &&
+    textOk(b.title, 120) &&
+    Number.isSafeInteger(b.opens) &&
+    /^[A-Za-z0-9_-]{16}$/.test(b.iv) &&
+    typeof b.ct === 'string' &&
+    /^[A-Za-z0-9_-]{1,6000}$/.test(b.ct) &&
+    Number.isSafeInteger(b.k) &&
+    b.k >= 1 &&
+    b.k <= 3 &&
+    isObj(b.holders) &&
+    Object.keys(b.holders).length >= b.k &&
+    Object.keys(b.holders).length <= MAX_SURPRISE_KEYS &&
+    Object.entries(b.holders).every(([id, x]) => USER_RE.test(id) && sealedOk(x)),
+  cpiece: (b) =>
+    onlyKeys(b, ['cap', 'x', 'y']) &&
+    REF_RE.test(b.cap) &&
+    Number.isSafeInteger(b.x) &&
+    b.x >= 1 &&
+    b.x <= 255 &&
+    BKEY_RE.test(b.y),
+  // In Personal only (never sent): a note to my future self, shown after its date.
+  mycapsule: (b) =>
+    onlyKeys(b, ['cid', 'title', 'opens', 'text']) &&
+    EID_RE.test(b.cid) &&
+    textOk(b.title, 120) &&
+    Number.isSafeInteger(b.opens) &&
+    textOk(b.text, 4000),
   // Pinned to the top of a group: the newest pin or unpin from any member wins; 3 show.
   pin: (b) =>
     onlyKeys(b, ['on', 'what', 'pinned']) &&
@@ -822,6 +853,36 @@ export const makeSurpriseKeys = (fields, now) =>
 export const makeNotMe = (to, now) => post('notme', { to }, now)
 export const makeIam = (name, now) => post('iam', { name }, now)
 export const makePin = (on, what, pinned, now) => post('pin', { on, what, pinned }, now)
+export const makeCapsule = (fields, now) => post('capsule', fields, now)
+export const makeCapsulePiece = (cap, x, y, now) => post('cpiece', { cap, x, y }, now)
+export const makeMyCapsule = (fields, now) => post('mycapsule', fields, now)
+
+// Time capsules here, with the pieces released so far. Newest version per author + cid.
+export function capsules(posts, { members = null } = {}) {
+  const ok = (id) => !members || members.includes(id)
+  const latest = new Map()
+  const released = new Map() // capsule ref -> Map x -> y
+  for (const p of posts) {
+    if (!ok(p.userId)) continue
+    if ((p.kind === 'capsule' || p.kind === 'mycapsule') && validBody(p.kind, p.body)) {
+      const key = `${p.userId}:${p.body.cid}`
+      if (!latest.has(key) || p.ts > latest.get(key).ts) latest.set(key, p)
+    } else if (p.kind === 'cpiece' && validBody('cpiece', p.body)) {
+      if (!released.has(p.body.cap)) released.set(p.body.cap, new Map())
+      released.get(p.body.cap).set(p.body.x, p.body.y)
+    }
+  }
+  return [...latest.entries()]
+    .map(([key, p]) => ({
+      key,
+      kind: p.kind,
+      author: p.userId,
+      ts: p.ts,
+      ...p.body,
+      released: [...(released.get(key) ?? new Map())].map(([x, y]) => ({ x, y })),
+    }))
+    .sort((a, b) => a.opens - b.opens)
+}
 export const MAX_PINS = 3
 
 // What's pinned in a group: the newest pin/unpin per item from any member; newest pins first.

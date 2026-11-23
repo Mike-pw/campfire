@@ -140,6 +140,11 @@ export function renderHome(
             hint: 'In a group: borrow, lend, give, help',
             onclick: () => onNew('note', 'asks'),
           },
+          {
+            text: 'Time capsule',
+            hint: 'Sealed now, opened on a date',
+            onclick: () => onNew('note', 'capsule'),
+          },
         ]),
       )
     }
