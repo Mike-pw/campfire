@@ -31,10 +31,64 @@ export function richText(tag, props, text) {
       class: 'msg-link',
       text: part.text,
     })
-    a.addEventListener('click', (event) => event.stopPropagation()) // not the row's own click
+    a.addEventListener('click', (event) => {
+      event.stopPropagation() // not the row's own click
+      event.preventDefault()
+      leavingCampfire(part.href)
+    })
     node.append(a)
   }
   return node
+}
+
+// "Leaving Campfire": before any link opens, show where it really goes (the site in bold; any
+// look-alike characters already appear encoded, e.g. xn--…), then Cancel or Open.
+export function leavingCampfire(href) {
+  let url
+  try {
+    url = new URL(href)
+  } catch {
+    return
+  }
+  const close = () => overlay.remove()
+  const open = el('a', {
+    class: 'btn',
+    href: url.href,
+    target: '_blank',
+    rel: 'noopener noreferrer nofollow',
+    referrerpolicy: 'no-referrer',
+    text: 'Open',
+    onclick: () => setTimeout(close, 0),
+  })
+  const overlay = el(
+    'div',
+    { class: 'sheet-overlay', onclick: (e) => e.target === overlay && close() },
+    el(
+      'div',
+      {
+        class: 'sheet leave-card',
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-label': 'Leaving Campfire',
+      },
+      el('p', { class: 'sheet-title', text: 'Leaving Campfire' }),
+      el(
+        'p',
+        { class: 'leave-site' },
+        'You’re opening a link to ',
+        el('strong', { text: url.hostname }),
+      ),
+      el('p', { class: 'leave-url', text: url.href }),
+      el(
+        'div',
+        { class: 'leave-actions' },
+        el('button', { class: 'btn btn-quiet', type: 'button', text: 'Cancel', onclick: close }),
+        open,
+      ),
+    ),
+  )
+  document.body.append(overlay)
+  open.focus()
 }
 
 // ---- Icons: inline SVG built with DOM calls (no HTML strings; paths are constants) ---------

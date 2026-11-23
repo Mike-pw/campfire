@@ -1629,3 +1629,31 @@ a.btn {
   font-weight: 700;
   color: var(--accent);
 }
+
+/* "Leaving Campfire": where a link really goes. */
+.leave-card {
+  padding: 1.25rem 1.25rem 1rem;
+  gap: 0.6rem;
+}
+.sheet-title {
+  font-size: 1.1rem;
+  font-weight: 650;
+}
+.leave-site strong {
+  color: var(--accent);
+}
+.leave-url {
+  font-size: 0.85rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.leave-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  margin-top: 0.4rem;
+}
+.leave-actions .btn {
+  flex: none;
+  text-decoration: none;
+}
