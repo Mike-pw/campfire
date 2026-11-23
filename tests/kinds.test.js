@@ -638,3 +638,22 @@ describe('draw records', async () => {
     expect(validBody('draw', { ...d.body, phase: 'reveal', who: [SAM], skip: [SAM] })).toBe(false)
   })
 })
+
+describe('pins', async () => {
+  const { pins, makePin, validBody } = await import('../src/kinds.js')
+  const ref = (n) => `${ME}:${String(n).repeat(12)}`
+  it('anyone pins or unpins; the newest wins; 3 show, newest first; members only', () => {
+    const posts = [
+      by(ME, makePin(ref(1), 'post', true, NOW + 1)),
+      by(SAM, makePin(ref(2), 'note', true, NOW + 2)),
+      by(ME, makePin(ref(3), 'post', true, NOW + 3)),
+      by(SAM, makePin(ref(4), 'post', true, NOW + 4)),
+      by(SAM, makePin(ref(3), 'post', false, NOW + 5)), // unpinned by someone else
+      by('Z'.repeat(22), makePin(ref(5), 'post', true, NOW + 6)), // not a member
+    ]
+    const shown = pins(posts, { members: [ME, SAM] })
+    expect(shown.map((p) => p.on)).toEqual([ref(4), ref(2), ref(1)])
+    expect(shown[1]).toMatchObject({ what: 'note', by: SAM })
+    expect(validBody('pin', { on: ref(1), what: 'plan', pinned: true })).toBe(false)
+  })
+})

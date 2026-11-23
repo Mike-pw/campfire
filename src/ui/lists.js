@@ -142,6 +142,7 @@ export function renderList(
     onRename,
     onClose,
     onBack,
+    pin = null, // in a group: { isPinned(), onPin(pinned) }
     linePrefix = '', // added in front of each new line (Memories: "2026: ")
     placeholder = 'Add a line',
   },
@@ -204,6 +205,21 @@ export function renderList(
           : "Couldn't save that just now."
     }
   })
+  const pinBtn = pin
+    ? el('button', {
+        class: 'link',
+        type: 'button',
+        text: pin.isPinned() ? 'Unpin' : '📌 Pin to the top of the group',
+        onclick: () =>
+          pin
+            .onPin(!pin.isPinned())
+            .then(
+              () =>
+                (pinBtn.textContent = pin.isPinned() ? 'Unpin' : '📌 Pin to the top of the group'),
+            )
+            .catch(() => {}),
+      })
+    : ''
   const more = el('button', {
     class: 'link',
     type: 'button',
@@ -499,7 +515,7 @@ export function renderList(
   root.replaceChildren(
     bar,
     page(
-      el('div', { class: 'plan-full' }, titleEl, more),
+      el('div', { class: 'plan-full' }, titleEl, more, pinBtn),
       wishNote,
       sideChips,
       form,
