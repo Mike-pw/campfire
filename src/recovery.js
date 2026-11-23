@@ -17,13 +17,15 @@ const BID_RE = /^[A-Za-z0-9_-]{12}$/
 const KEY_B64_RE = /^[A-Za-z0-9_-]{43}$/
 const IV_RE = /^[A-Za-z0-9_-]{16}$/
 export const MAX_BACKUP_CT = 256 * 1024 // base64url chars (~190 KB sealed)
-export const MIN_FRIENDS = 3
+export const MIN_FRIENDS = 2
 
 // How many pieces it takes: grows with your circle, so a few friends acting together can't
-// restore "you" on their own phone (Mike: 3 of ≤9, 4 of ≤20, 5 beyond). null = not enough
-// friends met in person yet for recovery to work at all.
+// restore "you" on their own phone (Mike: 3 of ≤9, 4 of ≤20, 5 beyond). Exactly 2 friends: both
+// (Mike, 2026-11-22: fine for small circles). Never 1: one friend alone could restore "you".
+// null = not enough friends met in person yet for recovery to work at all.
 export function thresholdFor(n) {
   if (!Number.isSafeInteger(n) || n < MIN_FRIENDS) return null
+  if (n === 2) return 2
   if (n <= 9) return 3
   if (n <= 20) return 4
   return 5
