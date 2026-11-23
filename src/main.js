@@ -41,6 +41,10 @@ import { absorb, cleanSlot, gotUpTo, makeGot, makePost, withoutGot } from './fee
 import {
   conversation,
   latestPerAuthor,
+  makeSealed,
+  makeSurpriseKeys,
+  makeSurpriseReveal,
+  surpriseSpaces,
   draws,
   makeDraw,
   makeDrawCommit,
@@ -191,11 +195,19 @@ import { renderComeByForm, renderPlan, renderPlanForm } from './ui/plans.js'
 import { renderFind, renderFindForm } from './ui/findday.js'
 import { renderChip, renderChipForm } from './ui/chipin.js'
 import { renderDraw, renderDrawForm } from './ui/draws.js'
+import { renderSpace, renderSurpriseForm } from './ui/surprise.js'
 import { renderList, renderListForm } from './ui/lists.js'
 import { renderJustMe } from './ui/justme.js'
 import { renderPoll, renderPollForm } from './ui/polls.js'
 import { newBallotKey, openSealed, sealFor } from './ballot.js'
 import { drawOrder, matchNames, newCommit, revealMatches } from './draws.js'
+import {
+  MAX_SURPRISE_MEMBERS,
+  newSurpriseKey,
+  openInner,
+  replaceTag,
+  sealInner,
+} from './surprise.js'
 import { createPollNet } from './pollnet.js'
 import { createRecoveryNet } from './recoverynet.js'
 import {
@@ -1388,9 +1400,22 @@ function seedGroupSlot(gid) {
 // ---- Plans ("Let's meet", CAMPFIRE_V1.md 5.4 `event`) ----------------------------------------
 
 const isGroupChannel = (channelId) => channelId.startsWith('group:')
+// A surprise space inside a group: "surprise:<gid>:<for>.<kid>" (decrypted posts live here).
+const isSurpriseChannel = (channelId) => channelId.startsWith('surprise:')
+const groupOf = (channelId) =>
+  isGroupChannel(channelId)
+    ? channelId.slice(6)
+    : isSurpriseChannel(channelId)
+      ? channelId.split(':')[1]
+      : null
+// Whose posts count here: a group's (or its surprise space's) members; anyone in a 1:1.
+const membersOf = (channelId) => {
+  const gid = groupOf(channelId)
+  return gid ? (getGroup(gid)?.members ?? []) : null
+}
 
 function plansIn(channelId) {
-  const members = isGroupChannel(channelId) ? (getGroup(channelId.slice(6))?.members ?? []) : null
+  const members = membersOf(channelId)
   return plans([...seenFor(channelId).values()], { me: app.me.userId, members })
 }
 
@@ -1416,6 +1441,7 @@ async function keepForMe(post, replaces = null) {
 // Post into a 1:1 chat or a group, whichever this is.
 function postIn(channelId, post) {
   if (isSelf(channelId)) return keepForMe(post)
+  if (isSurpriseChannel(channelId)) return postInSurprise(channelId, post)
   return isGroupChannel(channelId)
     ? postToGroup(channelId.slice(6), post)
     : postToChannel(channelId, getName(), post, getRetentionMs())
@@ -1424,6 +1450,7 @@ function postIn(channelId, post) {
 // Replace my one-per-person post of this kind (answers, reactions) in a chat or a group.
 function putSingleIn(channelId, post) {
   if (isSelf(channelId)) return keepForMe(post, (p) => singleId(p) === singleId(post))
+  if (isSurpriseChannel(channelId)) return postInSurprise(channelId, post, true)
   if (!isGroupChannel(channelId)) return setSingle(channelId, getName(), post, getRetentionMs())
   return writeGroupSlot(channelId.slice(6), (slot) => ({
     ...slot,
@@ -1447,7 +1474,7 @@ const planFields = (e) => ({
 const nameInChannel = (channelId) => (userId) => {
   if (userId === app.me.userId) return getName()
   if (isSelf(channelId)) return getName()
-  if (isGroupChannel(channelId)) return nameIn(getGroup(channelId.slice(6)))(userId)
+  if (groupOf(channelId)) return nameIn(getGroup(groupOf(channelId)))(userId)
   return getContact(userId)?.name ?? 'Someone'
 }
 
@@ -1532,7 +1559,7 @@ function openPlan(channelId, key, back) {
 // ---- Find a day (CAMPFIRE_V1.md 5.4 `fday` / `favail`) ---------------------------------------
 
 function findsIn(channelId) {
-  const members = isGroupChannel(channelId) ? (getGroup(channelId.slice(6))?.members ?? []) : null
+  const members = membersOf(channelId)
   return findDays([...seenFor(channelId).values()], { me: app.me.userId, members })
 }
 
@@ -1588,7 +1615,7 @@ function openFind(channelId, key, back) {
 // ---- Chip in (CAMPFIRE_V1.md 5.4 `chip` / `pledge`) ------------------------------------------
 
 function chipsIn(channelId) {
-  const members = isGroupChannel(channelId) ? (getGroup(channelId.slice(6))?.members ?? []) : null
+  const members = membersOf(channelId)
   return chipIns([...seenFor(channelId).values()], { me: app.me.userId, members })
 }
 
@@ -1771,9 +1798,184 @@ function openDrawForm(gid, back) {
   )
 }
 
+// ---- Surprise for… (surprise.js; CAMPFIRE_V1.md 5.4 `skeys` / `sealed` / `skey`) -------------
+
+const spaceChannel = (gid, sp) => `surprise:${gid}:${sp.for}.${sp.kid}`
+const spaceKeys = new Map() // `${gid}|${for}.${kid}` -> { kid, key } once opened
+const openedSealed = new Map() // outer post key -> inner post | null
+
+function spacesIn(gid) {
+  const group = getGroup(gid)
+  if (!group) return []
+  return surpriseSpaces([...seenFor(gchan(gid)).values()], { members: group.members })
+}
+
+// The space's key, if this phone may have it: sealed for me, or published after the day.
+async function spaceKey(gid, sp) {
+  const id = `${gid}|${sp.for}.${sp.kid}`
+  if (sp.revealed) return { kid: sp.kid, key: sp.revealed }
+  if (spaceKeys.has(id)) return spaceKeys.get(id)
+  const mine = sp.keys.get(app.me.userId)
+  if (!mine) return null
+  const { secret } = await myBallotKey()
+  const opened = await openSealed(secret, mine).catch(() => null)
+  if (!opened?.key) return null
+  const k = { kid: sp.kid, key: opened.key }
+  spaceKeys.set(id, k)
+  return k
+}
+
+// Open every sealed post I can, into each space's own channel (so plans, notes and chip-ins
+// there work exactly like anywhere else).
+async function openSpaces(gid) {
+  const posts = [...seenFor(gchan(gid)).values()]
+  for (const sp of spacesIn(gid)) {
+    const k = await spaceKey(gid, sp)
+    if (!k) continue
+    const channelId = spaceChannel(gid, sp)
+    const seen = seenFor(channelId)
+    let changed = false
+    for (const p of posts) {
+      if (p.kind !== 'sealed' || p.body.for !== sp.for || p.body.kid !== sp.kid) continue
+      const outerKey = `${p.userId}:${p.id}`
+      if (!openedSealed.has(outerKey))
+        openedSealed.set(outerKey, await openInner(k, sp.for, p.body))
+      const inner = openedSealed.get(outerKey)
+      if (!inner) continue
+      const key = `${p.userId}:${inner.id}`
+      if (!seen.has(key)) {
+        seen.set(key, { userId: p.userId, ...inner })
+        changed = true
+      }
+    }
+    // Replaced one-per-person posts (same tag) go: keep only what's still in the group.
+    const live = new Set(
+      posts
+        .filter((p) => p.kind === 'sealed' && p.body.for === sp.for && p.body.kid === sp.kid)
+        .map((p) => `${p.userId}:${openedSealed.get(`${p.userId}:${p.id}`)?.id}`),
+    )
+    for (const key of seen.keys()) if (!live.has(key)) (seen.delete(key), (changed = true))
+    if (changed) app.refresh()
+  }
+}
+
+// Post into a space: seal it, wrap it, post the wrapper in the group. One-per-person posts carry
+// a tag only key holders can compute, so the newest replaces the last.
+async function postInSurprise(channelId, post, single = false) {
+  const gid = groupOf(channelId)
+  const [forId, kid] = channelId.split(':')[2].split('.')
+  const sp = spacesIn(gid).find((x) => x.for === forId && x.kid === kid)
+  const k = sp && (await spaceKey(gid, sp))
+  if (!k) throw new Error('No key')
+  const sealed = await sealInner(k, forId, post)
+  const tag = single ? await replaceTag(k, singleId(post)) : null
+  const outer = makeSealed(forId, kid, sealed, tag, Date.now())
+  // Show it here at once (the group echo confirms it a moment later).
+  seenFor(channelId).set(`${app.me.userId}:${post.id}`, { userId: app.me.userId, ...post })
+  await (single ? putSingleIn(gchan(gid), outer) : postToGroup(gid, outer))
+}
+
+// Start a space: a key sealed for everyone in the group except that person (who have a key to
+// seal for: their phone has opened this group since secret ballots came in).
+async function startSurprise(gid, forId, until) {
+  const group = getGroup(gid)
+  const keys = ballotKeys([...seenFor(gchan(gid)).values()], group.members)
+  const others = group.members.filter((id) => id !== forId && keys.has(id))
+  if (others.length > MAX_SURPRISE_MEMBERS) throw new Error('Too many')
+  const space = newSurpriseKey()
+  const sealedKeys = {}
+  for (const id of others) sealedKeys[id] = await sealFor(keys.get(id), { key: space.key })
+  await putSingleIn(
+    gchan(gid),
+    makeSurpriseKeys({ for: forId, kid: space.kid, until, keys: sealedKeys }, Date.now()),
+  )
+  spaceKeys.set(`${gid}|${forId}.${space.kid}`, space)
+  return space
+}
+
+// Keep spaces going: share the key with members who joined later, and publish it after the day.
+const surpriseBusy = new Set()
+async function tendSurprises(gid) {
+  if (surpriseBusy.has(gid)) return
+  surpriseBusy.add(gid)
+  try {
+    await openSpaces(gid)
+    const group = getGroup(gid)
+    const keys = ballotKeys([...seenFor(gchan(gid)).values()], group?.members ?? [])
+    for (const sp of spacesIn(gid)) {
+      if (sp.for === app.me.userId) continue
+      const k = await spaceKey(gid, sp)
+      if (!k || sp.revealed) continue
+      if (Date.now() > sp.until) {
+        await putSingleIn(gchan(gid), makeSurpriseReveal(sp.for, sp.kid, k.key, Date.now()))
+        continue
+      }
+      const missing = group.members.filter(
+        (id) => id !== sp.for && keys.has(id) && !sp.keys.has(id),
+      )
+      if (!missing.length) continue
+      const mine = {}
+      for (const id of missing.slice(0, MAX_SURPRISE_MEMBERS)) {
+        mine[id] = await sealFor(keys.get(id), { key: k.key })
+      }
+      await putSingleIn(
+        gchan(gid),
+        makeSurpriseKeys({ for: sp.for, kid: sp.kid, until: sp.until, keys: mine }, Date.now()),
+      )
+    }
+  } finally {
+    surpriseBusy.delete(gid)
+  }
+}
+
+function openSurpriseForm(gid, back) {
+  const group = getGroup(gid)
+  const nameOf = nameIn(group)
+  show((root) =>
+    renderSurpriseForm(root, {
+      people: group.members
+        .filter((id) => id !== app.me.userId)
+        .map((id) => ({ userId: id, name: nameOf(id) })),
+      tooBig: group.members.length - 1 > MAX_SURPRISE_MEMBERS,
+      onCreate: async ({ forId, until }) => {
+        const space = await startSurprise(gid, forId, until)
+        openSpace(gid, forId, space.kid, back)
+      },
+      onBack: back,
+    }),
+  )
+}
+
+function openSpace(gid, forId, kid, back) {
+  const channelId = `surprise:${gid}:${forId}.${kid}`
+  const here = () => openSpace(gid, forId, kid, back)
+  tendSurprises(gid).catch(() => {})
+  show((root) => {
+    app.refresh = renderSpace(root, {
+      me: app.me.userId,
+      forName: nameIn(getGroup(gid))(forId),
+      forMe: forId === app.me.userId,
+      getSpace: () => spacesIn(gid).find((x) => x.for === forId && x.kid === kid) ?? null,
+      getPlans: () => upcoming(plansIn(channelId), Date.now()),
+      getLists: () => listsIn(channelId),
+      getChips: () => chipsIn(channelId),
+      onOpenPlan: (key) => openPlan(channelId, key, here),
+      onOpenList: (key) => openList(channelId, key, here),
+      onOpenChip: (key) => openChip(channelId, key, here),
+      onNew: (kind) =>
+        kind === 'note' || kind === 'list'
+          ? openListForm(channelId, here, null, kind === 'list')
+          : newPlan(channelId, here, kind),
+      onBack: back,
+    })
+  })
+}
+
 // + → Come by / Let's meet / Find a day / Chip in / Special day.
 function newPlan(channelId, back, kind) {
   if (kind === 'draw' && isGroupChannel(channelId)) return openDrawForm(channelId.slice(6), back)
+  if (kind === 'surprise' && isGroupChannel(channelId))
+    return openSurpriseForm(channelId.slice(6), back)
   if (kind === 'chip') {
     return show((root) =>
       renderChipForm(root, {
@@ -1837,7 +2039,7 @@ function openPlanForm(channelId, back, existing = null, special = false) {
 // ---- Notes, Text or List (CAMPFIRE_V1.md 5.4 `list` / `items` / `ntype` / `norder`) -------------------------------------
 
 function listsIn(channelId) {
-  const members = isGroupChannel(channelId) ? (getGroup(channelId.slice(6))?.members ?? []) : null
+  const members = membersOf(channelId)
   return lists([...seenFor(channelId).values()], { members })
 }
 
@@ -2848,6 +3050,7 @@ function groupFeed(gid, userId, slot) {
   }
   learnCommits(gid)
   tendDraws(gid).catch(() => {})
+  tendSurprises(gid).catch(() => {})
   checkEnded(gid)
   // Close circle: someone new appeared that I've met → say so in my slot (auto-confirm).
   if (group.type === 'close') {
@@ -3437,6 +3640,20 @@ function openGroup(gid) {
       onNewPlan: (kind) => newPlan(gchan(gid), () => openGroup(gid), kind),
       getPolls: () => pollsIn(gid),
       getDraws: () => drawsIn(gid),
+      // Spaces I can open (not mine to see until revealed).
+      getSurprises: () =>
+        spacesIn(gid)
+          .filter((sp) =>
+            sp.for === app.me.userId
+              ? Boolean(sp.revealed)
+              : sp.keys.has(app.me.userId) || sp.revealed,
+          )
+          .map((sp) => ({
+            ...sp,
+            forName: nameIn(getGroup(gid))(sp.for),
+            forMe: sp.for === app.me.userId,
+          })),
+      onOpenSurprise: (sp) => openSpace(gid, sp.for, sp.kid, () => openGroup(gid)),
       onOpenDraw: (key) => openDraw(gid, key, () => openGroup(gid)),
       onOpenPoll: (key) => openPoll(gid, key),
       onNewPoll: () => openPollForm(gid),

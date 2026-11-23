@@ -19,6 +19,7 @@ import { REACTIONS } from '../kinds.js'
 import { planRow } from './plans.js'
 import { chipRow } from './chipin.js'
 import { drawRow } from './draws.js'
+import { surpriseRow } from './surprise.js'
 import { findRow } from './findday.js'
 import { listRow } from './lists.js'
 import { pollRow } from './polls.js'
@@ -89,6 +90,8 @@ export function renderGroup(
     getPolls = () => [],
     getDraws = () => [],
     onOpenDraw,
+    getSurprises = () => [],
+    onOpenSurprise,
     onOpenPoll,
     onNewPoll,
     onInfo,
@@ -122,6 +125,11 @@ export function renderGroup(
         text: 'Draw',
         hint: 'Who makes supper, raffles, Secret Santa',
         onclick: () => onNewPlan('draw'),
+      },
+      {
+        text: 'Surprise for…',
+        hint: 'A party or a gift, hidden from them until the day',
+        onclick: () => onNewPlan('surprise'),
       },
       {
         text: 'Special day',
@@ -192,7 +200,18 @@ export function renderGroup(
     const drawList = getDraws().filter(
       (d) => d.kind === 'names' || !d.result || Date.now() - d.ts < 7 * 86_400_000,
     )
+    const surprises = getSurprises()
     upcoming.replaceChildren(
+      ...(surprises.length
+        ? [
+            el('p', { class: 'section-label', text: 'Surprises' }),
+            el(
+              'ul',
+              { class: 'list card' },
+              ...surprises.map((x) => surpriseRow(x, onOpenSurprise)),
+            ),
+          ]
+        : []),
       ...(drawList.length
         ? [
             el('p', { class: 'section-label', text: 'Draws' }),
