@@ -2122,11 +2122,7 @@ function homeTabs() {
   const tab = ['chats', 'plans', 'notes', 'polls'].includes(read(HOME_TAB_KEY))
     ? read(HOME_TAB_KEY)
     : 'chats'
-  const places = [
-    { channelId: SELF, where: 'Just me' },
-    ...listContacts().map((c) => ({ channelId: `direct:${c.userId}`, where: `With ${c.name}` })),
-    ...listGroups().map((g) => ({ channelId: gchan(g.id), where: `In ${g.name}`, gid: g.id })),
-  ]
+  const places = allPlaces()
   const back = goHome
   const plansAll = places
     .flatMap((pl) =>
@@ -2181,6 +2177,100 @@ function openJustMe() {
 
 // ---- Search (only what this phone keeps) ----------------------------------------------------
 
+// Everywhere things live: "Just me", every chat, every group.
+function allPlaces() {
+  return [
+    { channelId: SELF, where: 'Just me' },
+    ...listContacts().map((c) => ({ channelId: `direct:${c.userId}`, where: `With ${c.name}` })),
+    ...listGroups().map((g) => ({ channelId: gchan(g.id), where: `In ${g.name}`, gid: g.id })),
+  ]
+}
+
+// Search everything this phone keeps, in sections: people and groups, plans, notes, polls,
+// messages. A filter over what's already here; nothing leaves the device.
+function searchAll(query) {
+  const back = openSearch
+  const hit = (...texts) => texts.some((t) => typeof t === 'string' && matches(t, query))
+  const clip = (t) => (t.length > 80 ? `${t.slice(0, 80)}…` : t)
+  const people = [
+    ...listContacts()
+      .filter((c) => hit(c.name))
+      .map((c) => ({
+        avatar: { name: c.name, key: c.userId },
+        title: c.name,
+        subtitle: metInPerson(c) ? 'Friend' : 'Friend (introduced)',
+        open: () => openChat(c),
+      })),
+    ...listGroups()
+      .filter((g) => hit(g.name))
+      .map((g) => ({
+        avatar: { name: g.name, key: g.id, group: true },
+        title: g.name,
+        subtitle: `Group · ${g.members.length} members`,
+        open: () => openGroup(g.id),
+      })),
+  ]
+  const places = allPlaces()
+  const plans = places
+    .flatMap((pl) =>
+      plansIn(pl.channelId)
+        .filter((e) => hit(e.title, e.place, e.note))
+        .map((e) => ({
+          icon: '📅',
+          title: e.title,
+          subtitle: [pl.where, e.place].filter(Boolean).join(' · '),
+          ts: e.start,
+          open: () => openPlan(pl.channelId, e.key, back),
+        })),
+    )
+    .sort((a, b) => b.ts - a.ts)
+  const notes = places
+    .flatMap((pl) =>
+      listsIn(pl.channelId).flatMap((l) => {
+        const line = l.items.find((i) => hit(i.body))
+        if (!hit(l.title) && !line) return []
+        return [
+          {
+            icon: l.items.length && l.items.every((i) => i.todo) ? '☑️' : '📝',
+            title: l.title,
+            subtitle: [pl.where, line ? clip(line.body) : ''].filter(Boolean).join(' · '),
+            ts: l.ts,
+            open: () => openList(pl.channelId, l.key, back),
+          },
+        ]
+      }),
+    )
+    .sort((a, b) => b.ts - a.ts)
+  const polls = places
+    .filter((pl) => pl.gid)
+    .flatMap((pl) =>
+      pollsIn(pl.gid)
+        .filter((p) => hit(p.q, ...p.options.map((o) => o.text)))
+        .map((p) => ({
+          icon: '🗳️',
+          title: p.q,
+          subtitle: `${pl.where}${p.closed ? ' · closed' : ''}`,
+          ts: p.ts,
+          open: () => openPoll(pl.gid, p.key),
+        })),
+    )
+    .sort((a, b) => b.ts - a.ts)
+  const messages = searchMessages(query).map((r) => ({
+    avatar: { name: r.where, key: r.whereKey, group: r.group },
+    title: r.where,
+    subtitle: `${r.who}: ${r.text}`,
+    ts: r.ts,
+    open: r.open,
+  }))
+  return [
+    { title: 'People and groups', items: people },
+    { title: 'Plans', items: plans, dated: true },
+    { title: 'Notes', items: notes },
+    { title: 'Polls', items: polls },
+    { title: 'Messages', items: messages },
+  ].filter((section) => section.items.length)
+}
+
 function searchMessages(query) {
   const found = []
   const clip = (t) => (t.length > 80 ? `${t.slice(0, 80)}…` : t)
@@ -2233,8 +2323,7 @@ function searchMessages(query) {
 function openSearch() {
   show((root) =>
     renderSearch(root, {
-      search: searchMessages,
-      onOpen: (r) => r.open(),
+      search: searchAll,
       onBack: goHome,
     }),
   )

@@ -1,39 +1,58 @@
-// Search the messages kept on this phone. Nothing leaves the device: it's a filter over what
-// you already have. Results open the conversation (or the group topic) they're from.
+// Search everything this phone keeps: people, groups, plans, notes, polls and messages. Nothing
+// leaves the device: it's a filter over what you already have. Results come in sections and open
+// where they live; "back" returns here with the same search.
 import { appBar, avatar, el, page, row, shortTime } from './dom.js'
 
-export function renderSearch(root, { search, onOpen, onBack }) {
+let lastQuery = '' // kept while the app is open, so "back" from a result returns to it
+
+// search(q) → [{ title, items: [{ avatar?: { name, key, group }, icon?, title, subtitle, ts?,
+// open }] }]
+export function renderSearch(root, { search, onBack }) {
   const input = el('input', {
     id: 'search',
     type: 'search',
-    placeholder: 'Search your messages',
-    'aria-label': 'Search your messages',
+    placeholder: 'Search people, groups, plans, notes…',
+    'aria-label': 'Search everything on this phone',
     autocomplete: 'off',
     spellcheck: 'false',
   })
-  const results = el('ul', { class: 'list' })
-  const note = el('p', { class: 'section-note', text: 'Searches only what this phone keeps.' })
+  input.value = lastQuery
+  const results = el('div', { class: 'search-results' })
+  const idle = 'Finds people, groups, plans, notes, polls and messages. Only what this phone keeps.'
+  const note = el('p', { class: 'section-note', text: idle })
   let timer = null
+  const lead = (r) =>
+    r.avatar
+      ? avatar(r.avatar.name, r.avatar.key, { group: r.avatar.group })
+      : el('span', { class: 'plan-icon', 'aria-hidden': 'true', text: r.icon ?? '•' })
   const run = () => {
     const q = input.value.trim()
+    lastQuery = q
     if (!q) {
       results.replaceChildren()
-      note.textContent = 'Searches only what this phone keeps.'
+      note.textContent = idle
       return
     }
-    const found = search(q)
-    note.textContent = found.length ? '' : 'Nothing found.'
+    const sections = search(q)
+    note.textContent = sections.length ? '' : 'Nothing found.'
     results.replaceChildren(
-      ...found.map((r) =>
-        row({
-          lead: avatar(r.where, r.whereKey, { group: r.group }),
-          title: r.where,
-          subtitle: `${r.who}: ${r.text}`,
-          meta: shortTime(r.ts),
-          label: `${r.where}, ${r.who}: ${r.text}`,
-          onclick: () => onOpen(r),
-        }),
-      ),
+      ...sections.flatMap((s) => [
+        el('p', { class: 'section-label', text: `${s.title} (${s.items.length})` }),
+        el(
+          'ul',
+          { class: 'list' },
+          ...s.items.slice(0, 50).map((r) =>
+            row({
+              lead: lead(r),
+              title: r.title,
+              subtitle: r.subtitle,
+              meta: r.ts ? shortTime(r.ts) : '',
+              label: `${s.title}: ${r.title}${r.subtitle ? `, ${r.subtitle}` : ''}`,
+              onclick: () => r.open(),
+            }),
+          ),
+        ),
+      ]),
     )
   }
   input.addEventListener('input', () => {
@@ -41,8 +60,15 @@ export function renderSearch(root, { search, onOpen, onBack }) {
     timer = setTimeout(run, 150)
   })
   root.replaceChildren(
-    appBar({ title: 'Search', onBack }),
+    appBar({
+      title: 'Search',
+      onBack: () => {
+        lastQuery = ''
+        onBack()
+      },
+    }),
     page(el('div', { class: 'stack search-box' }, input), note, results),
   )
+  run()
   input.focus()
 }
