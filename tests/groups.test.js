@@ -136,3 +136,23 @@ describe('a member moved to a new phone', () => {
     expect(g.moved).toEqual({ [OTHER]: ME }) // only onto current members
   })
 })
+
+describe('stored groups this version can’t read', () => {
+  it('are kept, not dropped, when another group is saved or removed', () => {
+    saveGroup(group())
+    const stored = JSON.parse(localStorage.getItem('campfire.groups.v1'))
+    const odd = { id: 'qqqqqqqqqqqqqqqq', name: 'From a newer version', weird: true }
+    localStorage.setItem('campfire.groups.v1', JSON.stringify([...stored, odd]))
+    saveGroup(group({ id: 'bcdefghijklmnopq', name: 'Another' }))
+    removeGroup('abcdefghijklmnop')
+    const after = JSON.parse(localStorage.getItem('campfire.groups.v1'))
+    expect(after.some((g) => g.id === 'qqqqqqqqqqqqqqqq')).toBe(true)
+    expect(listGroups().map((g) => g.name)).toEqual(['Another'])
+  })
+
+  it('unreadable storage is never overwritten', () => {
+    localStorage.setItem('campfire.groups.v1', '{not json')
+    expect(() => saveGroup(group())).toThrow()
+    expect(localStorage.getItem('campfire.groups.v1')).toBe('{not json')
+  })
+})
