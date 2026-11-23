@@ -45,6 +45,7 @@ export const KEYED_SINGLES = {
   sealed: (b) => b?.tag, // a post inside a surprise space (one-per-person ones carry a tag)
   notme: (b) => b?.to, // my old phone: "that move to <to> wasn't me"
   present: (b) => b?.sid, // who was at one of my ceremonies (I hosted it)
+  pin: (b) => b?.on, // a post or note pinned to the top of a group (or unpinned)
   norder: (b) => b?.list, // a note's line order (anyone's newest counts)
 }
 export const NOTE_TYPES = ['text', 'list', 'wish', 'asks'] // wish: claims hidden from its owner; asks: asks & offers
@@ -241,6 +242,12 @@ const RULES = {
     Object.keys(b.keys).length >= 1 &&
     Object.keys(b.keys).length <= MAX_SURPRISE_KEYS &&
     Object.entries(b.keys).every(([id, x]) => USER_RE.test(id) && id !== b.for && sealedOk(x)),
+  // Pinned to the top of a group: the newest pin or unpin from any member wins; 3 show.
+  pin: (b) =>
+    onlyKeys(b, ['on', 'what', 'pinned']) &&
+    REF_RE.test(b.on) &&
+    ['post', 'note'].includes(b.what) &&
+    typeof b.pinned === 'boolean',
   // A ceremony host's list of who was there together (so members who met in person can link).
   present: (b) =>
     onlyKeys(b, ['sid', 'ids']) &&
@@ -814,6 +821,25 @@ export const makeSurpriseKeys = (fields, now) =>
   post('skeys', { for: fields.for, kid: fields.kid, until: fields.until, keys: fields.keys }, now)
 export const makeNotMe = (to, now) => post('notme', { to }, now)
 export const makeIam = (name, now) => post('iam', { name }, now)
+export const makePin = (on, what, pinned, now) => post('pin', { on, what, pinned }, now)
+export const MAX_PINS = 3
+
+// What's pinned in a group: the newest pin/unpin per item from any member; newest pins first.
+export function pins(posts, { members = null } = {}) {
+  const latest = new Map()
+  for (const p of posts) {
+    if (p.kind !== 'pin' || (members && !members.includes(p.userId))) continue
+    if (!validBody('pin', p.body)) continue
+    const prev = latest.get(p.body.on)
+    if (!prev || p.ts > prev.ts || (p.ts === prev.ts && p.id > prev.id)) latest.set(p.body.on, p)
+  }
+  return [...latest.values()]
+    .filter((p) => p.body.pinned)
+    .sort((a, b) => b.ts - a.ts)
+    .slice(0, MAX_PINS)
+    .map((p) => ({ on: p.body.on, what: p.body.what, by: p.userId, ts: p.ts }))
+}
+
 export const makePresent = (sid, ids, now) => post('present', { sid, ids: [...new Set(ids)] }, now)
 export const makeSurpriseReveal = (forId, kid, key, now) =>
   post('skey', { for: forId, kid, key }, now)

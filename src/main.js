@@ -44,6 +44,8 @@ import { absorb, cleanSlot, gotUpTo, makeGot, makePost, withoutGot } from './fee
 import {
   conversation,
   latestPerAuthor,
+  makePin,
+  pins,
   makePresent,
   makeIam,
   makeNotMe,
@@ -1860,6 +1862,11 @@ function openChip(channelId, key, back) {
   })
 }
 
+// What's pinned to the top of a group (3 at most).
+function pinsIn(gid) {
+  return pins([...seenFor(gchan(gid)).values()], { members: getGroup(gid)?.members ?? [] })
+}
+
 // ---- Draws (CAMPFIRE_V1.md 5.4 `draw` / `dcommit` / `dreveal` / `dnames`; draws.js) ----------
 
 // Worked-out results (async: hashing, opening sealed matches), cached until the draw changes.
@@ -2429,6 +2436,12 @@ function openList(channelId, key, back, { linePrefix = '', placeholder } = {}) {
       nameOf: nameInChannel(channelId),
       linePrefix,
       placeholder,
+      pin: isGroupChannel(channelId)
+        ? {
+            isPinned: () => pinsIn(groupOf(channelId)).some((p) => p.on === key),
+            onPin: (pinned) => putSingleIn(channelId, makePin(key, 'note', pinned, Date.now())),
+          }
+        : null,
       onAdd: (text) => change({ add: text }),
       onMark: (itemKey, state) => change({ mark: [itemKey, state] }),
       onEdit: (iid, text) => change({ edit: [iid, text] }),
@@ -4105,6 +4118,23 @@ function openGroup(gid) {
       onNewPlan: (kind) => newPlan(gchan(gid), () => openGroup(gid), kind),
       getPolls: () => pollsIn(gid),
       getDraws: () => drawsIn(gid),
+      getPins: () =>
+        pinsIn(gid)
+          .map((p) => {
+            if (p.what === 'note') {
+              const l = listsIn(gchan(gid)).find((x) => x.key === p.on)
+              return (
+                l && {
+                  title: l.title,
+                  what: 'note',
+                  open: () => openList(gchan(gid), p.on, () => openGroup(gid)),
+                }
+              )
+            }
+            const t = groupTopics(gid).find((x) => x.key === p.on)
+            return t && { title: t.body.title, what: 'post', open: () => openTopic(gid, p.on) }
+          })
+          .filter(Boolean),
       // Spaces I can open (not mine to see until revealed).
       getSurprises: () =>
         spacesIn(gid)
@@ -4185,6 +4215,8 @@ function openTopic(gid, key) {
     app.refresh = renderTopic(root, {
       me: app.me.userId,
       groupName: getGroup(gid)?.name ?? '',
+      isPinned: () => pinsIn(gid).some((p) => p.on === key),
+      onPin: (pinned) => putSingleIn(channelId, makePin(key, 'post', pinned, Date.now())),
       getTopic: () => groupTopics(gid).find((t) => t.key === key),
       getComments: () => {
         const posts = groupPosts(gid)

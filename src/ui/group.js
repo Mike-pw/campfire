@@ -91,6 +91,7 @@ export function renderGroup(
     onOpenDraw,
     getSurprises = () => [],
     onOpenSurprise,
+    getPins = () => [], // [{ title, what, open }]
     onOpenPoll,
     onNewPoll,
     onInfo,
@@ -219,7 +220,29 @@ export function renderGroup(
       (d) => d.kind === 'names' || !d.result || Date.now() - d.ts < 7 * 86_400_000,
     )
     const surprises = getSurprises()
+    const pinned = getPins()
     upcoming.replaceChildren(
+      ...(pinned.length
+        ? [
+            el('p', { class: 'section-label', text: '📌 Pinned' }),
+            el(
+              'ul',
+              { class: 'list card' },
+              ...pinned.map((p) =>
+                row({
+                  lead: el('span', {
+                    class: 'plan-icon',
+                    'aria-hidden': 'true',
+                    text: p.what === 'note' ? '📝' : '📌',
+                  }),
+                  title: p.title,
+                  subtitle: p.what === 'note' ? 'Note' : 'Post',
+                  onclick: p.open,
+                }),
+              ),
+            ),
+          ]
+        : []),
       ...(surprises.length
         ? [
             el('p', { class: 'section-label', text: 'Surprises' }),
@@ -467,6 +490,8 @@ export function renderTopic(
     onEditTopic,
     onUnsend,
     onReact,
+    isPinned = () => false,
+    onPin,
     onBack,
   },
 ) {
@@ -574,6 +599,17 @@ export function renderTopic(
         text: 'Copy text',
         onclick: () => navigator.clipboard?.writeText(item.text).catch(() => {}),
       },
+      ...(isTopic && onPin
+        ? [
+            isPinned()
+              ? { text: 'Unpin', onclick: () => onPin(false).catch(() => {}) }
+              : {
+                  text: 'Pin to the top',
+                  hint: 'For everyone in the group (3 pins at most)',
+                  onclick: () => onPin(true).catch(() => {}),
+                },
+          ]
+        : []),
       ...(mine
         ? [
             {
