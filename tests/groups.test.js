@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { randomBase64url } from '../src/crypto.js'
 import {
+  applyMove,
   getGroup,
   listGroups,
   parseWelcome,
@@ -99,5 +100,39 @@ describe('group types', () => {
       parseWelcome({ ...welcomeFor(sealed), type: 'weird' }, { hostUserId: HOST, myUserId: ME })
         .type,
     ).toBe('open')
+  })
+})
+
+describe('a member moved to a new phone', () => {
+  const NEW = 'N'.repeat(22)
+  const C = 'c'.repeat(43)
+
+  it('the new id takes the old one’s place, and the old id is remembered', () => {
+    const g = saveGroup(
+      group({
+        createdBy: HOST,
+        members: [HOST, ME, OTHER],
+        keys: { [HOST]: 'k'.repeat(87) },
+        commits: { [HOST]: 'h'.repeat(43) },
+      }),
+    )
+    const moved = saveGroup(applyMove(g, HOST, NEW, C))
+    expect(moved.members.sort()).toEqual([ME, NEW, OTHER].sort())
+    expect(moved.createdBy).toBe(NEW)
+    expect(moved.names[NEW]).toBe('Hana')
+    expect(moved.keys[HOST]).toBeUndefined()
+    expect(moved.commits).toEqual({ [NEW]: C })
+    expect(moved.moved).toEqual({ [HOST]: NEW })
+  })
+
+  it('keeps only sane commitments and moves', () => {
+    const g = saveGroup(
+      group({
+        commits: { [HOST]: 'h'.repeat(43), [OTHER]: 'o'.repeat(43), [ME]: 'bad' },
+        moved: { [OTHER]: ME, junk: ME, [HOST]: OTHER },
+      }),
+    )
+    expect(g.commits).toEqual({ [HOST]: 'h'.repeat(43) }) // members only, well-formed only
+    expect(g.moved).toEqual({ [OTHER]: ME }) // only onto current members
   })
 })

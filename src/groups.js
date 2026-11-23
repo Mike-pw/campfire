@@ -7,6 +7,7 @@ import { normalizeName, read, write } from './store.js'
 
 const GROUPS_KEY = 'campfire.groups.v1'
 const GROUP_ID_RE = /^[A-Za-z0-9_-]{16}$/
+const COMMIT_RE = /^[A-Za-z0-9_-]{43}$/
 
 const isUserIdList = (list, max) =>
   Array.isArray(list) &&
@@ -56,10 +57,24 @@ export function saveGroup(group) {
     const pub = group.keys?.[id]
     if (typeof pub === 'string' && POST_KEY_RE.test(pub)) keys[id] = pub
   }
+  // Members' move commitments (recovery.js): remembered so a member who lost their phone can
+  // still prove a move long after their last post expired.
+  const commits = {}
+  for (const id of group.members) {
+    const c = group.commits?.[id]
+    if (typeof c === 'string' && COMMIT_RE.test(c)) commits[id] = c
+  }
+  // Members who moved to a new phone: old id -> new id (only new ids that are members).
+  const moved = {}
+  for (const [from, to] of Object.entries(group.moved ?? {}).slice(0, MAX_MEMBERS)) {
+    if (USER_ID_RE.test(from) && USER_ID_RE.test(to) && group.members.includes(to)) moved[from] = to
+  }
   const next = {
     ...group,
     names,
     keys,
+    commits,
+    moved,
     type: GROUP_TYPES.includes(group.type) ? group.type : 'open',
   }
   if (!isValidGroup(next)) throw new Error('Invalid group')
@@ -71,6 +86,27 @@ export function saveGroup(group) {
 
 export function removeGroup(id) {
   save(load().filter((g) => g.id !== id))
+}
+
+// A member moved to a new phone (CAMPFIRE_V1.md 5.4, checked by the caller): the new id takes
+// the old one's place everywhere; the old id is remembered so it never comes back in.
+export function applyMove(group, from, to, commit) {
+  const swap = (id) => (id === from ? to : id)
+  const names = { ...group.names }
+  if (names[from] && !names[to]) names[to] = names[from]
+  const keys = { ...group.keys }
+  delete keys[from]
+  const commits = { ...group.commits, [to]: commit }
+  delete commits[from]
+  return {
+    ...group,
+    members: [...new Set(group.members.map(swap))],
+    createdBy: swap(group.createdBy),
+    names,
+    keys,
+    commits,
+    moved: { ...group.moved, [from]: to },
+  }
 }
 
 // What a new member receives from the host at the ceremony. Everything is re-checked: the
