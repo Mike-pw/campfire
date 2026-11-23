@@ -5,7 +5,25 @@ const plugin = () =>
     ? (globalThis.Capacitor.Plugins?.Campfire ?? null)
     : null
 
-export const isAndroidApp = () => plugin() !== null
+// Hold the flame: the background copy the Android app's service runs after Campfire is swiped
+// away (the screen is gone). It relays like the app; it has no native helpers.
+export const isFlame = () => Boolean(globalThis.CampfireFlame)
+export const isAndroidApp = () => plugin() !== null || isFlame()
+
+// Is "Hold the flame" on? null = not available here (not the Android app, or older than 0.7.0).
+export async function holdFlame() {
+  const p = plugin()
+  if (!p || typeof p.holdFlame !== 'function') return null
+  try {
+    return Boolean((await p.holdFlame()).on)
+  } catch {
+    return null
+  }
+}
+
+export async function setHoldFlame(on) {
+  await plugin()?.setHoldFlame({ on: Boolean(on) })
+}
 
 // { available, enabled } — is tap-to-pair possible on this phone right now?
 export async function nfcStatus() {

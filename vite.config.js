@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import { RELAYS } from './src/config.js'
@@ -30,7 +31,15 @@ function securityHeaders() {
 }
 
 // Shown in Settings. Workers Builds sets WORKERS_CI_COMMIT_SHA; local builds say 'dev'.
-const VERSION = process.env.WORKERS_CI_COMMIT_SHA?.slice(0, 7) ?? 'dev'
+// The website's build server names the commit; local builds (the Android app) ask git.
+const gitCommit = () => {
+  try {
+    return execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { encoding: 'utf8' }).trim()
+  } catch {
+    return null
+  }
+}
+const VERSION = process.env.WORKERS_CI_COMMIT_SHA?.slice(0, 7) ?? gitCommit() ?? 'dev'
 
 export default defineConfig({
   base: '/',

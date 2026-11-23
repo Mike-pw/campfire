@@ -18,6 +18,8 @@ export function renderSettings(
     retentionDays,
     carry,
     onCarry,
+    flame = null, // null = not available (not the Android app 0.7.0+)
+    onFlame,
     canStore,
     onChangeName,
     onRetention,
@@ -38,6 +40,10 @@ export function renderSettings(
   const carryBox = el('input', { id: 'carry', type: 'checkbox', class: 'switch', role: 'switch' })
   carryBox.checked = carry
   carryBox.addEventListener('change', () => onCarry(carryBox.checked))
+
+  const flameBox = el('input', { id: 'flame', type: 'checkbox', class: 'switch', role: 'switch' })
+  flameBox.checked = Boolean(flame)
+  flameBox.addEventListener('change', () => onFlame(flameBox.checked))
 
   // Two taps, like Remove: no browser confirm() dialogs.
   let armed = false
@@ -141,6 +147,24 @@ export function renderSettings(
         class: 'section-note',
         text: 'While Campfire is open, pass group posts on to members who were away. You can’t read anything you aren’t already a member of, and nothing can be altered on the way.',
       }),
+      ...(flame === null
+        ? []
+        : [
+            el(
+              'div',
+              { class: 'card' },
+              el(
+                'label',
+                { class: 'row', for: 'flame' },
+                el('span', { class: 'row-main row-title', text: 'Hold the flame' }),
+                flameBox,
+              ),
+            ),
+            el('p', {
+              class: 'section-note',
+              text: 'Keep passing messages on for friends after you swipe Campfire away. Uses some battery. To stop it, turn this off, or stop Campfire in Android’s active apps.',
+            }),
+          ]),
       el('p', { class: 'section-label', text: 'Blocked' }),
       blockedList,
       el('p', { class: 'section-label', text: 'About' }),
