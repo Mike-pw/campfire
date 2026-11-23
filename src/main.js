@@ -2826,7 +2826,7 @@ function openJustMe() {
 // Everywhere things live: "Just me", every chat, every group.
 function allPlaces() {
   return [
-    { channelId: SELF, where: 'Just me' },
+    { channelId: SELF, where: 'Personal' },
     ...listContacts().map((c) => ({ channelId: `direct:${c.userId}`, where: `With ${c.name}` })),
     ...listGroups().map((g) => ({ channelId: gchan(g.id), where: `In ${g.name}`, gid: g.id })),
   ]

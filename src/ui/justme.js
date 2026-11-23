@@ -35,7 +35,7 @@ export function renderJustMe(
         'div',
         { class: 'hero' },
         avatar(name, name),
-        el('p', { class: 'hero-title', text: 'Just me' }),
+        el('p', { class: 'hero-title', text: 'Personal' }),
       ),
       el('p', {
         class: 'section-note',
@@ -63,7 +63,7 @@ export function renderJustMe(
       ),
     )
   }
-  root.replaceChildren(appBar({ title: 'Just me', onBack }), page(body))
+  root.replaceChildren(appBar({ title: 'Personal', onBack }), page(body))
   refresh()
   return refresh
 }
