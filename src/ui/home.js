@@ -40,6 +40,8 @@ export function renderHome(
     onSettings,
     onOpen,
     onStartGroup,
+    onNew, // (what, kind): + on Plans / Notes / Polls
+    canPoll = false, // in at least one group
     onOpenGroup,
     onJoinInvite,
     onDismissInvite,
@@ -94,6 +96,56 @@ export function renderHome(
       { text: 'Scan a code', hint: "Join a friend or a group you're with", onclick: onScan },
       { text: 'Start a group', hint: 'Everyone scans one code, together', onclick: onStartGroup },
     ])
+
+  // + does what the tab is about.
+  const plusFor = (t) => {
+    if (t === 'plans') {
+      return fab('New plan', () =>
+        sheet([
+          {
+            text: "Let's meet",
+            hint: 'A day, a time, a place',
+            onclick: () => onNew('plan', 'meet'),
+          },
+          { text: 'Come by', hint: 'Happening now', onclick: () => onNew('plan', 'comeby') },
+          {
+            text: 'Find a day',
+            hint: 'Everyone marks which days work',
+            onclick: () => onNew('plan', 'find'),
+          },
+          {
+            text: 'Special day',
+            hint: 'Birthdays, anniversaries: every year',
+            onclick: () => onNew('plan', 'special'),
+          },
+        ]),
+      )
+    }
+    if (t === 'notes') {
+      return fab('New note', () =>
+        sheet([
+          { text: 'Note', hint: 'Anything to write down', onclick: () => onNew('note', 'note') },
+          {
+            text: 'List',
+            hint: 'Groceries, to-dos, who brings what',
+            onclick: () => onNew('note', 'list'),
+          },
+          {
+            text: 'Wish list',
+            hint: 'In a group: others mark what they’re getting',
+            onclick: () => onNew('note', 'wish'),
+          },
+          {
+            text: 'Asks & offers',
+            hint: 'In a group: borrow, lend, give, help',
+            onclick: () => onNew('note', 'asks'),
+          },
+        ]),
+      )
+    }
+    if (t === 'polls') return canPoll ? fab('New poll', () => onNew('poll')) : ''
+    return fab('Add a friend, scan a code or start a group', connect)
+  }
 
   const empty = el(
     'div',
@@ -341,6 +393,6 @@ export function renderHome(
       ],
     }),
     page(updateCard, tabs, ...(tab === 'chats' || !hasAnything ? chats : [byKind[tab]()])),
-    hasAnything ? fab('Add a friend, scan a code or start a group', connect) : '',
+    hasAnything ? plusFor(tab) : '',
   )
 }
