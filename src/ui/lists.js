@@ -76,7 +76,20 @@ export function renderListForm(root, { initial = '', asList = false, onCreate, o
 
 export function renderList(
   root,
-  { me, getList, nameOf, onAdd, onMark, onEdit, onReorder, onType, onRename, onClose, onBack },
+  {
+    me,
+    getList,
+    nameOf,
+    onAdd,
+    onMark,
+    onEdit,
+    onClaim,
+    onReorder,
+    onType,
+    onRename,
+    onClose,
+    onBack,
+  },
 ) {
   const lines = el('ul', { class: 'list card list-items' })
   const titleEl = el('h2', { class: 'post-title big' })
@@ -165,6 +178,19 @@ export function renderList(
 
   const lineMenu = (it) =>
     sheet([
+      it.claimedBy.includes(me)
+        ? {
+            text: 'Let it go',
+            hint: 'Someone else can take it',
+            onclick: () => onClaim(it.key, false),
+          }
+        : {
+            text: 'I’ll take this one',
+            hint: it.claimedBy.length
+              ? `With ${who(it.claimedBy)}`
+              : 'Everyone here sees it’s yours',
+            onclick: () => onClaim(it.key, true),
+          },
       ...(it.by === me
         ? [
             {
@@ -258,6 +284,7 @@ export function renderList(
     })
   }
 
+  const who = (ids) => ids.map((id) => (id === me ? 'you' : nameOf(id))).join(', ')
   let shown = ''
   const refresh = () => {
     if (dragging) return
@@ -275,7 +302,14 @@ export function renderList(
     lines.replaceChildren(
       ...(l.items.length
         ? l.items.map((it) => {
-            const by = it.by !== me ? el('p', { class: 'row-sub', text: nameOf(it.by) }) : ''
+            // Who added it (if not me), and who's taken it on ("🙋 Ben, you").
+            const subText = [
+              it.by !== me ? nameOf(it.by) : '',
+              it.claimedBy.length ? `🙋 ${who(it.claimedBy)}` : '',
+            ]
+              .filter(Boolean)
+              .join(' · ')
+            const by = subText ? el('p', { class: 'row-sub', text: subText }) : ''
             const body = el(
               'div',
               { class: 'row-main swipe' },

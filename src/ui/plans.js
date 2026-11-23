@@ -56,9 +56,48 @@ export function planRow(e, onOpen, where = '') {
 // One plan: details, answers, Map, Add to calendar; the person who made it can edit or cancel.
 export function renderPlan(
   root,
-  { me, personal = false, getPlan, nameOf, onAnswer, onMap, onCalendar, onEdit, onCancel, onBack },
+  {
+    me,
+    personal = false,
+    getPlan,
+    nameOf,
+    onAnswer,
+    onMap,
+    onCalendar,
+    onEdit,
+    onCancel,
+    getBringList = () => null,
+    onBringList,
+    onBack,
+  },
 ) {
   const body = el('div', { class: 'plan-full' })
+  // "Who's bringing what": a List tied to this plan (anyone adds and takes lines; its maker starts it).
+  const bringSection = (e) => {
+    const l = getBringList()
+    if (l) {
+      const taken = l.items.filter((i) => i.claimedBy.length).length
+      return el(
+        'ul',
+        { class: 'list card' },
+        row({
+          lead: el('span', { class: 'plan-icon', 'aria-hidden': 'true', text: '🧺' }),
+          title: personal ? 'What to bring' : 'Who’s bringing what',
+          subtitle: l.items.length
+            ? `${l.items.length} ${l.items.length === 1 ? 'thing' : 'things'} · ${taken} taken`
+            : 'Nothing on it yet',
+          onclick: onBringList,
+        }),
+      )
+    }
+    if (e.author !== me || e.cancelled) return ''
+    return el('button', {
+      class: 'btn btn-quiet',
+      type: 'button',
+      text: personal ? 'Add a “what to bring” list' : 'Add a “who’s bringing what” list',
+      onclick: onBringList,
+    })
+  }
   const refresh = () => {
     const e = getPlan()
     if (!e) {
@@ -94,6 +133,7 @@ export function renderPlan(
               }),
             ),
           ),
+      bringSection(e),
       el(
         'div',
         { class: 'plan-who' },

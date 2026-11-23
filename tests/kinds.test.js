@@ -504,3 +504,29 @@ describe('repeating plans and plan sections', async () => {
     expect(ics(plan({ start: at(2026, 1, 6) }), NOW)).not.toContain('RRULE')
   })
 })
+
+describe('claiming lines ("I’ll bring it")', async () => {
+  const { lists, makeList, makeItems, makeClaims, validBody } = await import('../src/kinds.js')
+  const header = by(ME, makeList('Bring: Potluck', NOW - 9000))
+  const ref = `${ME}:${header.body.lid}`
+  const items = by(ME, makeItems(ref, null, { add: '[ ] Salad' }, NOW - 8000))
+  const more = by(ME, makeItems(ref, items.body, { add: '[ ] Chips' }, NOW - 7000))
+  const [salad, chips] = lists([header, more])[0].items.map((i) => i.key)
+
+  it('shows who took each line, in the order they took it; letting go removes you', () => {
+    const sam1 = by(SAM, makeClaims(ref, null, chips, true, NOW - 5000))
+    const me1 = by(ME, makeClaims(ref, null, chips, true, NOW - 4000))
+    const l = lists([header, more, sam1, me1])[0]
+    expect(l.items.find((i) => i.key === chips).claimedBy).toEqual([SAM, ME])
+    expect(l.items.find((i) => i.key === salad).claimedBy).toEqual([])
+    const me2 = by(ME, makeClaims(ref, me1.body.on, chips, false, NOW - 3000))
+    expect(lists([header, more, sam1, me1, me2])[0].items[1].claimedBy).toEqual([SAM])
+  })
+
+  it('in groups, only members’ claims count; malformed ones are ignored', () => {
+    const stranger = by('Z'.repeat(22), makeClaims(ref, null, salad, true, NOW - 5000))
+    const l = lists([header, more, stranger], { members: [ME, SAM] })[0]
+    expect(l.items[0].claimedBy).toEqual([])
+    expect(validBody('claims', { list: ref, on: { nope: 1 } })).toBe(false)
+  })
+})
