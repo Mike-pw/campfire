@@ -92,11 +92,23 @@ export function saveGroup(group) {
   const refusedMoves = (Array.isArray(group.refusedMoves) ? group.refusedMoves : [])
     .filter((x) => typeof x === 'string' && /^[0-9A-Za-z]{22}>[0-9A-Za-z]{22}$/.test(x))
     .slice(-MAX_MEMBERS)
+  // Members I met in person in this group (ceremony), and the host whose ceremony I joined.
+  const inPerson = (Array.isArray(group.inPerson) ? group.inPerson : [])
+    .filter((id) => typeof id === 'string' && USER_ID_RE.test(id))
+    .slice(0, MAX_MEMBERS)
+  const joinedVia =
+    group.joinedVia &&
+    USER_ID_RE.test(group.joinedVia.host) &&
+    Number.isSafeInteger(group.joinedVia.at)
+      ? { host: group.joinedVia.host, at: group.joinedVia.at }
+      : undefined
   const next = {
     ...group,
     names,
     keys,
     commits,
+    inPerson: [...new Set(inPerson)],
+    ...(joinedVia ? { joinedVia } : {}),
     moved,
     movedAt,
     refusedMoves,

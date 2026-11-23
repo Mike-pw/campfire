@@ -375,12 +375,16 @@ export async function setOwnSlot(channelId, value) {
 
 // To a friend, over our 1:1 room: 'slot' (my record for a group we share) or 'act' (group
 // traffic). Resolves true if they're here and it was sent.
-export async function sendToFriend(friendId, kind, data) {
-  const entry = rooms.get(`direct:${friendId}`)
-  const target = entry?.room.getUsers()[friendId]?.peerIds
-  if (!entry?.direct || !target?.length) return false
-  await entry.direct[kind === 'slot' ? 'gslot' : 'gact'].send(data, { target })
-  return true
+export async function sendToFriend(friendId, kind, data, via = [], direct = true) {
+  // Our 1:1 room first (unless told not to), then any private group link with them.
+  for (const channelId of [...(direct ? [`direct:${friendId}`] : []), ...via]) {
+    const entry = rooms.get(channelId)
+    const target = entry?.room.getUsers()[friendId]?.peerIds
+    if (!entry?.direct || !target?.length) continue
+    await entry.direct[kind === 'slot' ? 'gslot' : 'gact'].send(data, { target })
+    return true
+  }
+  return false
 }
 
 export const ownSlot = (channelId) => rooms.get(channelId)?.feed.get() ?? null

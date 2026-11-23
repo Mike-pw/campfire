@@ -20,6 +20,25 @@ export async function directChannel(myUserId, contact) {
   }
 }
 
+// A private link between two members of a group who met in person (groups over friend links):
+// its room comes from a secret only those two can work out (ballot.js linkSecret).
+export async function linkChannel(gid, myUserId, peerUserId, secret) {
+  const [a, b] = [myUserId, peerUserId].sort()
+  const [roomId, password] = await Promise.all([
+    derive('campfire/link-room/v1', secret, gid, a, b),
+    derive('campfire/link-pw/v1', secret, gid, a, b),
+  ])
+  return {
+    id: `link:${gid}:${peerUserId}`,
+    type: 'direct',
+    roomId,
+    password,
+    members: [a, b],
+    peerUserId,
+    label: '',
+  }
+}
+
 // Short-lived room where two phones meet to pair. Only holders of pairSecret can find it.
 export async function pairingChannel(pairSecret) {
   const [roomId, password] = await Promise.all([

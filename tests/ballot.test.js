@@ -92,3 +92,16 @@ describe('sealed delivery', async () => {
     await expect(openSealed(keys[2].secret, sealed)).rejects.toThrow()
   })
 })
+
+describe('pairwise link secrets', async () => {
+  const { linkSecret, newBallotKey } = await import('../src/ballot.js')
+  it('both members work out the same secret; nobody else does', () => {
+    const a = newBallotKey()
+    const b = newBallotKey()
+    const c = newBallotKey()
+    expect(linkSecret(a.secret, b.pub)).toBe(linkSecret(b.secret, a.pub))
+    expect(linkSecret(a.secret, c.pub)).not.toBe(linkSecret(a.secret, b.pub))
+    expect(linkSecret(c.secret, b.pub)).not.toBe(linkSecret(a.secret, b.pub))
+    expect(linkSecret(a.secret, b.pub)).toMatch(/^[A-Za-z0-9_-]{43}$/)
+  })
+})

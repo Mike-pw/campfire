@@ -224,6 +224,7 @@ carry them. Shared conventions:
 | `skey` ① per space | group | `{ for, kid, key }` | The space's key, published by any holder once `until` has passed: then that person sees everything too. Nothing stays hidden. |
 | `notme` ① per claim | group | `{ to }` | **That's not me**: a member's old phone disputes a move to `to` claimed in its name, within 7 days. Members swap the old id back and never accept that move again (`refusedMoves`). In 1:1, the same happens with actions `mv:seen` (a friend tells the old phone) / `mv:no` (the old phone answers) in the old room. |
 | `iam` ① | group | `{ name }` | My name in a group, signed, for members who only hear from me through friends (groups over friend links). Their own group record's name wins. |
+| `present` ① per ceremony | group | `{ sid, ids }` | A ceremony host's signed list of who was there together, so members who met in person can open private links to each other. |
 | `poll` | group | `{ pid, q, opts: [text], multi, open, closes, ring: [bkey], when? }` | ≤ 10 options; `multi` = several choices; `open` = members may add options; `closes` epoch ms (creator closes early with a newer version); `when: true` = "Find a time" (options are epoch-ms times; the winner can become a plan); `ring` = the members' ballot keys when the poll was made (only they can vote). Groups only: in a 1:1 chat the other person could always tell your vote. |
 | `popts` ① per poll | group | `{ poll: pollRef, opts: [[oid, text]] }` | Options added by members when `open` (≤ 20 in all). |
 | `bkey` ① | group | `{ pub }` | My ballot key's public half (ristretto255). The secret half never leaves my phone. |
@@ -445,6 +446,14 @@ Not a popularity contest: Campfire is for the people you actually know.
   browsers exchanged posts, carried a post to a member who was away through a friend, and ran
   a secret-ballot poll (all three votes counted). Making it the default waits for a real-phone
   test.
+  **Private links (2026-11-23):** members who met in person but aren't 1:1 friends (a group
+  ceremony) get a private link whose room comes from a secret only those two can work out
+  (Diffie-Hellman on their ballot keys, `ballot.js` `linkSecret`). Who met: the host records who
+  it admitted and posts a signed `present` list per ceremony; a joiner records who was already
+  there and trusts later `present` lists only from the host it scanned, within 12 hours of
+  joining. Members neither met nor befriended are reached through these links. Tested with a
+  second switch (`campfire.links-only.v1`) that keeps group traffic off 1:1 rooms: a post went
+  Ana → Ben and Cal through private links only.
 - **Moves:** moving with your old phone needs only that phone and its screen lock. Friends see
   "moved to a new phone: compare words", and the old phone can answer **"That's not me"** for 7
   days, which undoes the move everywhere. (Stricter option, not chosen: friends must confirm.)
