@@ -9,7 +9,7 @@ export const SECRET_RE = /^[A-Za-z0-9_-]{43}$/
 // pair = add a friend; join = a group ceremony. Same shape: who is showing it + a one-time secret.
 // Optional living-QR frame (spec v4 D4): `.counter.tag`.
 const CODE_RE =
-  /^(pair|join|vault)=([0-9A-Za-z]{22})\.([A-Za-z0-9_-]{43})(?:\.(\d{1,12})\.([A-Za-z0-9_-]{16}))?$/
+  /^(pair|join|vault|recover)=([0-9A-Za-z]{22})\.([A-Za-z0-9_-]{43})(?:\.(\d{1,12})\.([A-Za-z0-9_-]{16}))?$/
 
 const invalid = () => new Error('Invalid pairing code') // never includes the input
 
@@ -31,6 +31,12 @@ export function pairLink(origin, userId, pairSecret, frame = null) {
 
 export function joinLink(origin, userId, code, frame = null) {
   return `${origin}/#join=${userId}.${code}${withFrame(frame)}`
+}
+
+// Recovery (CAMPFIRE_V1.md 5.4): a new phone's living code. Friends scan it to hand over their
+// piece; your old phone scans it to hand over everything.
+export function recoverLink(origin, userId, sessionSecret, frame = null) {
+  return `${origin}/#recover=${userId}.${sessionSecret}${withFrame(frame)}`
 }
 
 // Opening a vault together: the opener's living code (session secret + frame).
@@ -75,7 +81,7 @@ export function parsePairCode(input) {
 // Reads a pairing code from the URL fragment and strips it from the address bar and history
 // immediately, so it can't be shared, bookmarked or synced by accident.
 export function takePairFragment(loc = location, hist = history) {
-  if (!/^#(pair|join|vault)=/.test(loc.hash)) return null
+  if (!/^#(pair|join|vault|recover)=/.test(loc.hash)) return null
   const code = loc.hash
   hist.replaceState(null, '', loc.pathname)
   return code

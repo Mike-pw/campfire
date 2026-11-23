@@ -11,6 +11,7 @@ import {
   joinLink,
   pairLink,
   parsePairCode,
+  recoverLink,
   takePairFragment,
 } from '../src/pairing.js'
 
@@ -146,5 +147,17 @@ describe('living QR frames (spec v4 D4)', () => {
     const b = await makeFrame(SECRET, NOW + FRAME_MS)
     expect(a.c).not.toBe(b.c)
     expect(a.t).not.toBe(b.t)
+  })
+})
+
+describe('restore codes', () => {
+  it('round-trips a recovery code with its living frame', () => {
+    const link = recoverLink('https://x.test', USER, SECRET, { c: 42, t: 'A'.repeat(16) })
+    expect(parsePairCode(link)).toEqual({
+      type: 'recover',
+      inviterId: USER,
+      pairSecret: SECRET,
+      frame: { c: 42, t: 'A'.repeat(16) },
+    })
   })
 })

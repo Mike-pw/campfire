@@ -4,7 +4,7 @@ import { appBar, el, page } from './dom.js'
 import { howItWorks } from './how.js'
 
 // First run (and "Change name"): ask for a display name.
-export function renderWelcome(root, { initialName = '', onDone }) {
+export function renderWelcome(root, { initialName = '', onDone, onRestore }) {
   const input = el('input', {
     id: 'name',
     type: 'text',
@@ -22,6 +22,15 @@ export function renderWelcome(root, { initialName = '', onDone }) {
     input,
     error,
     el('button', { class: 'btn', type: 'submit', text: 'Continue' }),
+    // A new phone for someone who used Campfire before (lost phone, or moving).
+    onRestore && !initialName
+      ? el('button', {
+          class: 'link',
+          type: 'button',
+          text: 'I used Campfire before: restore',
+          onclick: onRestore,
+        })
+      : '',
   )
   form.addEventListener('submit', (event) => {
     event.preventDefault()

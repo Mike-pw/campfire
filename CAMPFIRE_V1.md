@@ -321,7 +321,11 @@ Not a popularity contest: Campfire is for the people you actually know.
 7. ~~1:1 carried by friends (sealed envelopes)~~ done.
 8. ~~Introductions (one level)~~ done.
 9. **One you, many devices.**
-10. **Social recovery.**
+10. **Social recovery** (8b): mostly built. Done: pieces held by every friend met in person
+    (Settings → Recovery shows how protected you are); restoring on a new phone from friends'
+    pieces or from your old phone ("I used Campfire before: restore"); friends' phones switching
+    to your new id after a proof from the pair secret ("moved to a new phone" notice). Still to
+    do: groups learning the new id (`mvc` / `moved`); an end-to-end test on real phones.
 11. **Secret ballots** (5.5).
 12. ~~Embers~~ done (quiet ~90 days → folded section; 5-min check-ins every 6 h; relight on
     open; a message either way brings them back). Still to do: measure how many friends a phone

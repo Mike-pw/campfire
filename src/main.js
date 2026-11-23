@@ -1,6 +1,6 @@
 import './styles.css'
 import { registerSW } from 'virtual:pwa-register'
-import { directChannel, groupChannel, groupKeys } from './channels.js'
+import { directChannel, groupChannel, groupKeys, recoveryChannel } from './channels.js'
 import {
   CANONICAL_ORIGIN,
   isRealApp,
@@ -11,11 +11,13 @@ import {
 } from './config.js'
 import {
   addContact,
+  clearMoved,
   getContact,
   isBlocked,
   metInPerson,
   listBlocked,
   listContacts,
+  moveContact,
   removeContact,
   renameContact,
   unblock,
@@ -91,7 +93,14 @@ import {
 } from './forum.js'
 import { getGroup, inviteFor, listGroups, parseWelcome, removeGroup, saveGroup } from './groups.js'
 import { fingerprint } from './fingerprint.js'
-import { isFreshFrame, makeFrame, parsePairCode, takePairFragment, vaultLink } from './pairing.js'
+import {
+  isFreshFrame,
+  makeFrame,
+  parsePairCode,
+  recoverLink,
+  takePairFragment,
+  vaultLink,
+} from './pairing.js'
 import {
   ensureTurn,
   isOnline,
@@ -117,6 +126,9 @@ import {
   setSingle,
   unsendFromChannel,
   ownSlot,
+  joinMoveRoom,
+  sendMoveOk,
+  startRecoveryRoom,
 } from './room.js'
 import {
   forgetCutoff,
@@ -138,6 +150,7 @@ import {
   setCarry,
   setFace,
   setForgetCutoff,
+  setName,
   setRetentionDays,
   write,
 } from './store.js'
@@ -151,6 +164,17 @@ import { renderPoll, renderPollForm } from './ui/polls.js'
 import { newBallotKey } from './ballot.js'
 import { createPollNet } from './pollnet.js'
 import { createRecoveryNet } from './recoverynet.js'
+import {
+  checkMoveProof,
+  makeBackup,
+  moveProof,
+  openHandover,
+  openPiece,
+  openPieces,
+  sealHandover,
+  sealPiece,
+} from './recovery.js'
+import { renderHelpRecover, renderRestore } from './ui/restore.js'
 import * as mailbox from './mailbox.js'
 import { renderCeremonyHost, renderCeremonyJoin, renderStartGroup } from './ui/ceremony.js'
 import { renderChat } from './ui/chat.js'
@@ -350,7 +374,11 @@ function start(code) {
     if (!app.channels.has(channelId)) return
     setTimeout(() => !anyoneHere(channelId) && showBanner(errCode), 4000)
   })
-  if (!getName()) return show((root) => renderWelcome(root, { onDone: () => afterName(code) }))
+  if (!getName()) {
+    return show((root) =>
+      renderWelcome(root, { onDone: () => afterName(code), onRestore: () => openRestore(code) }),
+    )
+  }
   afterName(code)
 }
 
@@ -372,6 +400,7 @@ async function afterName(code) {
   app.postKey = app.vault?.postKey ?? (await newPostKey())
   startRecovery()
   await Promise.all([...listContacts().map(connect), ...listGroups().map(connectGroup)])
+  announceMove()
   await scanInvites()
   scanIntros()
   sweepEnded()
@@ -427,6 +456,7 @@ function openCode(raw) {
 // A parsed code: friend pairing, group ceremony, or helping open a vault.
 function routeCode(code) {
   if (code.type === 'join') openCeremonyJoin(code)
+  else if (code.type === 'recover') openHelpRecover(code)
   else if (code.type === 'vault') {
     const group = listGroups().find((g) => vaultOf(g.id)?.holders.includes(code.inviterId))
     if (group) helpOpenScreen(code, group.id)
@@ -438,7 +468,7 @@ function routeCode(code) {
 // Decrypt what this device kept, dropping anything past retention, forgotten, or belonging to
 // a conversation that no longer exists.
 async function loadStoredMessages() {
-  app.vault = await openVault()
+  app.vault ??= await openVault()
   if (!app.vault) return
   const keepFrom = Date.now() - getRetentionMs()
   await app.vault.pruneBefore(keepFrom).catch(() => {})
@@ -493,6 +523,7 @@ const channelHandlers = (channelId) => ({
   },
   onRecPiece: (userId, piece) => app.recovery?.onPiece(userId, piece).catch(() => {}),
   onRecAck: (userId, data) => app.recovery?.onAck(userId, data).catch(() => {}),
+  onMoveHello: (userId, data) => acceptMove(channelId, userId, data).catch(() => {}),
   onEnvHave: (userId, ids) => answerEnvelopes(channelId, userId, ids),
   onEnvGive: (userId, envs) => receiveEnvelopes(envs).catch(() => {}),
   onFeed: (userId, slot) => {
@@ -1092,6 +1123,11 @@ function openChat(contact) {
         return items
       },
       getDelivered: () => getDelivered(channelId),
+      moved: Boolean(contact.movedAt),
+      onMovedSeen: () => {
+        clearMoved(contact.userId)
+        openChat(getContact(contact.userId) ?? contact)
+      },
       ...chatActions(channelId),
       getPlans: () => upcoming(plansIn(channelId), Date.now()),
       onOpenPlan: (key) => openPlan(channelId, key, () => openChat(contact)),
@@ -1528,6 +1564,269 @@ function startRecovery() {
   }
   setTimeout(check, 30_000) // after friends have had a moment to connect
   setInterval(check, 5 * 60 * 1000)
+}
+
+// ---- Restoring on a new phone (CAMPFIRE_V1.md 8b) -------------------------------------------
+
+const MOVING_KEY = 'campfire.moving.v1' // { from, contacts: [ids still to tell] }
+
+function readMoving() {
+  try {
+    const m = JSON.parse(read(MOVING_KEY) ?? 'null')
+    return m && USER_ID_RE.test(m.from) && Array.isArray(m.contacts) ? m : null
+  } catch {
+    return null
+  }
+}
+
+// The new phone: show a living code and collect pieces (or the whole backup) until it opens.
+async function openRestore(code) {
+  showMessage('Getting ready…')
+  try {
+    ;[app.me] = await Promise.all([loadIdentity(), ensureTurn()])
+  } catch {
+    return showMessage("Couldn't load your identity. Try reopening Campfire.")
+  }
+  app.vault ??= await openVault()
+  const session = randomBase64url(32)
+  const channel = await recoveryChannel(session)
+  const pieces = new Map() // giver -> piece
+  const state = { got: 0, need: 3, done: false }
+  const img = el('img', { class: 'qr', alt: 'Restore code (changes every few seconds)' })
+  let shownFrame = -1
+  const draw = async () => {
+    const frame = await makeFrame(session)
+    if (frame.c === shownFrame) return
+    shownFrame = frame.c
+    const qr = qrcode(0, 'M')
+    qr.addData(recoverLink(location.origin, app.me.userId, session, frame))
+    qr.make()
+    img.src = qr.createDataURL(6, 2)
+  }
+  await draw()
+  const timer = setInterval(draw, 1000)
+  const fresh = (d) => isFreshFrame(session, { c: d?.c, t: d?.t })
+  const finish = async (backup) => {
+    if (state.done) return
+    state.done = true
+    app.refresh()
+    clearInterval(timer)
+    room.leave()
+    await restoreFrom(backup)
+    afterName(code)
+  }
+  const room = startRecoveryRoom(channel, {
+    onGive: async (giver, data) => {
+      if (state.done || !(await fresh(data))) return
+      const piece = await openPiece(session, { to: app.me.userId, giver }, data)
+      if (!piece) return
+      pieces.set(giver, piece)
+      state.got = pieces.size
+      state.need = piece.k
+      app.refresh()
+      const backup = await openPieces([...pieces.values()])
+      if (backup) finish(backup)
+    },
+    onMove: async (_giver, data) => {
+      if (state.done || !(await fresh(data))) return
+      const backup = await openHandover(session, data)
+      if (backup) finish(backup)
+    },
+  })
+  show((root) => {
+    app.refresh = renderRestore(root, {
+      img,
+      getState: () => state,
+      onBack: () => {
+        clearInterval(timer)
+        room.leave()
+        start(code)
+      },
+    })
+  })
+}
+
+// Put the backup in place. The phone keeps its own new identity; friends are told it moved.
+async function restoreFrom(backup) {
+  const from = backup.me.userId
+  const to = app.me.userId
+  setName(backup.me.name)
+  if (backup.me.face) setFace(backup.me.face)
+  for (const c of backup.contacts) {
+    try {
+      addContact({ userId: c.userId, name: c.name, pairSecret: c.pairSecret, via: c.via })
+    } catch {
+      // blocked or invalid: skip
+    }
+  }
+  const swap = (id) => (id === from ? to : id)
+  for (const g of backup.groups) {
+    try {
+      const names = { ...g.names }
+      if (from in names) ((names[to] = names[from]), delete names[from])
+      saveGroup({
+        ...g,
+        members: [...new Set(g.members.map(swap))],
+        createdBy: swap(g.createdBy),
+        names,
+        addedAt: Date.now(),
+      })
+    } catch {
+      // invalid or too many: skip
+    }
+  }
+  await app.vault?.saveShare('move-secret-v1', backup.moveSecret).catch(() => {})
+  if (from !== to) {
+    write(MOVING_KEY, JSON.stringify({ from, contacts: backup.contacts.map((c) => c.userId) }))
+  }
+}
+
+// After a restore: tell each friend in our old 1:1 room "I moved" until they say "got it".
+async function announceMove() {
+  const moving = readMoving()
+  if (!moving) return
+  for (const friendId of moving.contacts) {
+    const contact = getContact(friendId)
+    if (!contact) continue
+    const old = await directChannel(moving.from, contact)
+    const proof = await moveProof(contact.pairSecret, moving.from, app.me.userId)
+    const hello = () => room.sendHello({ from: moving.from, to: app.me.userId, proof })
+    let retry = null
+    const room = joinMoveRoom(old, {
+      onArrive: () => {
+        hello()
+        clearInterval(retry)
+        retry = setInterval(hello, 30_000)
+      },
+      onOk: () => {
+        clearInterval(retry)
+        room.leave()
+        const now = readMoving()
+        if (!now) return
+        const left = now.contacts.filter((id) => id !== friendId)
+        if (left.length) write(MOVING_KEY, JSON.stringify({ ...now, contacts: left }))
+        else write(MOVING_KEY, 'null')
+      },
+    })
+  }
+}
+
+// A friend's new phone says "I moved". Only someone with our pair secret can say so.
+async function acceptMove(channelId, newId, data) {
+  const contact = getContact(channelId.slice(7))
+  if (!contact || !USER_ID_RE.test(newId) || newId === app.me.userId) return
+  if (data?.from !== contact.userId || data?.to !== newId) return
+  if (!(await checkMoveProof(contact.pairSecret, contact.userId, newId, data.proof))) return
+  const moved = moveContact(contact.userId, newId)
+  await sendMoveOk(channelId, newId).catch(() => {})
+  // Same conversation, new id: keep what we have, under the new room.
+  const newChannelId = `direct:${newId}`
+  const posts = [...seenFor(channelId).values()]
+  app.seen.set(newChannelId, new Map(seenFor(channelId)))
+  app.seen.delete(channelId)
+  const mark = getReadMarks()[channelId]
+  if (mark) markRead(newChannelId, mark)
+  touchActivity(newId, Date.now())
+  await app.vault
+    ?.save(newChannelId, posts)
+    .then(() => app.vault.forgetChannel(channelId))
+    .catch(() => {})
+  setTimeout(() => leaveChannel(channelId).catch(() => {}), 2000) // let "got it" leave first
+  app.channels.delete(channelId)
+  await connect(moved)
+  if (app.openChannel === channelId) openChat(moved)
+  else app.refresh()
+}
+
+// The phone that scanned a restore code: my own new phone, or a friend who lost theirs.
+async function openHelpRecover(code) {
+  if (!code.frame) return goHome()
+  const channel = await recoveryChannel(code.pairSecret)
+  let state = { kind: 'choose' }
+  const set = (next) => ((state = next), app.refresh())
+  const room = startRecoveryRoom(channel, { target: code.inviterId })
+  await app.recovery?.load().catch(() => {})
+  const friends = listContacts()
+    .filter((c) => app.recovery?.heldFor(c.userId))
+    .map((c) => ({ userId: c.userId, name: c.name, face: faceFor(c.userId) }))
+  // Wait (briefly) for the new phone to show up in the room, then send.
+  const deliver = async (send) => {
+    for (let i = 0; i < 30; i++) {
+      if (await send()) return true
+      await new Promise((r) => setTimeout(r, 1000))
+    }
+    return false
+  }
+  const frame = { c: code.frame.c, t: code.frame.t }
+  const leave = () => {
+    room.leave()
+    goHome()
+  }
+  show((root) => {
+    app.refresh = renderHelpRecover(root, {
+      friends,
+      canMove: Boolean(app.recovery),
+      getState: () => state,
+      onMoveHere: async () => {
+        set({ kind: 'sending', text: 'Sending everything to your new phone…' })
+        const face = getFace()
+        const backup = makeBackup(
+          {
+            me: { userId: app.me.userId, name: getName(), face: face?.emoji ? face : undefined },
+            contacts: listContacts(),
+            groups: listGroups(),
+            moveSecret: app.recovery.moveSecret(),
+          },
+          Date.now(),
+        )
+        const sealed = await sealHandover(code.pairSecret, backup)
+        const ok = await deliver(() => room.sendMove({ ...sealed, ...frame }))
+        set(
+          ok
+            ? { kind: 'moved' }
+            : { kind: 'error', text: 'Couldn’t reach the new phone. Scan its code again.' },
+        )
+      },
+      onHelp: async (userId) => {
+        const piece = app.recovery?.heldFor(userId)
+        if (!piece) return
+        set({ kind: 'sending', text: 'Handing over your piece…' })
+        const sealed = await sealPiece(
+          code.pairSecret,
+          { to: code.inviterId, giver: app.me.userId },
+          piece,
+        )
+        const ok = await deliver(() => room.sendGive({ ...sealed, ...frame }))
+        set({
+          kind: ok ? 'sent' : 'error',
+          text: ok
+            ? 'Done. Their phone opens once enough friends have scanned.'
+            : 'Couldn’t reach their phone. Scan its code again.',
+        })
+      },
+      onForgetHere: async () => {
+        room.leave()
+        await forgetThisPhone()
+      },
+      onBack: leave,
+    })
+  })
+}
+
+// After moving to a new phone: wipe Campfire here (friends, groups, messages, settings).
+async function forgetThisPhone() {
+  leaveAll()
+  await app.vault?.forgetAll?.().catch(() => {})
+  try {
+    localStorage.clear()
+  } catch {
+    // nothing to clear
+  }
+  await new Promise((resolve) => {
+    const req = indexedDB.deleteDatabase('campfire')
+    req.onsuccess = req.onerror = req.onblocked = resolve
+  })
+  location.reload()
 }
 
 function startPollNet() {
