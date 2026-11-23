@@ -1,5 +1,5 @@
-// Group screens, forum-style (think a small private subreddit): posts with ▲ score ▼, a
-// Top / New switch, a post page with comments, a new-post page and group info.
+// Group screens, like a noticeboard: posts newest first, each with "🙏 Helpful" / "⚠️ Not sure"
+// (about the information, never a ranking), a post page with comments, a new post page.
 // All user text goes through textContent (el()).
 import { MAX_COMMENT, MAX_TITLE, MAX_TOPIC_TEXT, SEND_INTERVAL_MS } from '../config.js'
 import {
@@ -34,31 +34,32 @@ const ago = (ts, now = Date.now()) => {
 }
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 
-// ▲ score ▼, tap an arrow again to take your vote back.
-function voteColumn({ score, mine, onVote, horizontal = false }) {
-  const arrow = (v, name, label) =>
-    el(
-      'button',
-      {
-        class: mine === v ? `vote-btn on ${name}` : `vote-btn ${name}`,
-        type: 'button',
-        'aria-label': label,
-        'aria-pressed': String(mine === v),
-        onclick: (e) => (e.stopPropagation(), onVote(mine === v ? 0 : v)),
+// Two plain signals about a post's information, not its author: "🙏 Helpful" and "⚠️ Not sure".
+// Tap again to take yours back. Totals only (never who); they never reorder anything.
+function signals({ up, down, mine, onVote, onDoubt = null, small = false }) {
+  const chip = (v, mark, label, count) =>
+    el('button', {
+      class: `signal${mine === v ? ' on' : ''}${small ? ' small' : ''}`,
+      type: 'button',
+      'aria-pressed': String(mine === v),
+      'aria-label': `${label}${count ? `, ${count}` : ''}`,
+      text: `${mark} ${small ? '' : `${label} `}${count || ''}`.trim(),
+      onclick: (e) => {
+        e.stopPropagation()
+        onVote(mine === v ? 0 : v)
+        if (v === -1 && mine !== -1) onDoubt?.()
       },
-      icon(name),
-    )
+    })
   return el(
     'div',
-    { class: horizontal ? 'votes row-votes' : 'votes' },
-    arrow(1, 'up', 'Upvote'),
-    el('span', {
-      class: mine ? `score voted-${mine > 0 ? 'up' : 'down'}` : 'score',
-      text: String(score),
-    }),
-    arrow(-1, 'down', 'Downvote'),
+    { class: 'signals' },
+    chip(1, '🙏', 'Helpful', up),
+    chip(-1, '⚠️', 'Not sure', down),
   )
 }
+
+// Several people doubt it, and more doubt it than find it helpful: say so, gently.
+const doubted = (t) => t.down >= 2 && t.down > t.up
 
 // Post list. Returns refresh().
 export function renderGroup(
@@ -72,8 +73,6 @@ export function renderGroup(
     getTopics,
     myVote,
     nameOf,
-    sort,
-    onSort,
     onVote,
     onNewTopic,
     onOpenTopic,
@@ -181,19 +180,6 @@ export function renderGroup(
       },
     ]),
   )
-  const tabs = el(
-    'div',
-    { class: 'segmented', role: 'group', 'aria-label': 'Sort posts' },
-    ...['top', 'new'].map((key) =>
-      el('button', {
-        class: key === sort ? 'seg on' : 'seg',
-        type: 'button',
-        'aria-pressed': String(key === sort),
-        text: key === 'top' ? 'Top' : 'New',
-        onclick: () => onSort(key),
-      }),
-    ),
-  )
 
   // Sealed circle: before sealing, the creator sees "Seal the circle"; after a member left,
   // the circle has ended and its contents are gone from this device.
@@ -281,7 +267,7 @@ export function renderGroup(
           ]
         : []),
     )
-    content.replaceChildren(upcoming, tabs, list)
+    content.replaceChildren(upcoming, list)
     fabBtn.hidden = Boolean(circle.close?.meWaiting)
     if (circle.close) {
       const { meWaiting, waiting } = circle.close
@@ -348,22 +334,32 @@ export function renderGroup(
                 class: 'post',
                 role: 'button',
                 tabindex: '0',
-                'aria-label': `${t.body.title}, score ${t.score}, ${plural(t.comments, 'comment')}`,
+                'aria-label': `${t.body.title}, ${plural(t.comments, 'comment')}`,
                 onclick: () => onOpenTopic(t.key),
                 onkeydown: (e) => (e.key === 'Enter' || e.key === ' ') && onOpenTopic(t.key),
               },
-              voteColumn({ score: t.score, mine: myVote(t.key), onVote: (v) => onVote(t.key, v) }),
               el(
                 'div',
                 { class: 'post-main' },
                 el('p', { class: 'post-meta', text: `${nameOf(t.userId)} · ${ago(t.ts)}` }),
-                el('p', { class: 'post-title', text: t.body.title }),
+                el('p', { class: 'post-title', text: `${doubted(t) ? '⚠️ ' : ''}${t.body.title}` }),
                 t.body.text ? el('p', { class: 'post-snippet', text: t.body.text }) : '',
                 el(
-                  'p',
-                  { class: 'post-meta' },
-                  icon('comment'),
-                  ` ${plural(t.comments, 'comment')}`,
+                  'div',
+                  { class: 'post-foot' },
+                  el(
+                    'p',
+                    { class: 'post-meta' },
+                    icon('comment'),
+                    ` ${plural(t.comments, 'comment')}`,
+                  ),
+                  signals({
+                    up: t.up,
+                    down: t.down,
+                    mine: myVote(t.key),
+                    onVote: (v) => onVote(t.key, v),
+                    small: true,
+                  }),
                 ),
               ),
             ),
@@ -639,7 +635,8 @@ export function renderTopic(
     const sig = JSON.stringify([
       topic.body,
       topic.edited,
-      topic.score,
+      topic.up,
+      topic.down,
       myVote(),
       topicItem.reactions,
       comments.map((c) => [c.key, c.text, c.edited, c.reactions]),
@@ -656,6 +653,12 @@ export function renderTopic(
             text: `${nameOf(topic.userId)} · ${ago(topic.ts)}${topic.edited ? ' · edited' : ''}`,
           }),
           el('h2', { class: 'post-title big', text: topic.body.title }),
+          doubted(topic)
+            ? el('p', {
+                class: 'doubt-note',
+                text: 'A few people aren’t sure about this. Check the replies.',
+              })
+            : '',
           topic.body.text ? richText('p', { class: 'post-body' }, topic.body.text) : '',
           reactRow(topicItem.reactions),
         ),
@@ -664,7 +667,17 @@ export function renderTopic(
       el(
         'div',
         { class: 'post-actions' },
-        voteColumn({ score: topic.score, mine: myVote(), onVote, horizontal: true }),
+        signals({
+          up: topic.up,
+          down: topic.down,
+          mine: myVote(),
+          onVote,
+          // Not sure? Invite a reason (optional): disagreeing becomes a conversation.
+          onDoubt: () => {
+            box.input.placeholder = 'Say why? (optional)'
+            box.input.focus()
+          },
+        }),
         el(
           'span',
           { class: 'post-meta' },
