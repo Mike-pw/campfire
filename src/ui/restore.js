@@ -2,7 +2,7 @@
 // - renderRestore: the new phone. Shows a living code; friends scan it to hand over their piece,
 //   or your old phone scans it to hand over everything.
 // - renderHelpRecover: the phone that scanned. "This is my new phone" or "Help a friend".
-import { appBar, avatar, el, page, row } from './dom.js'
+import { appBar, avatar, el, page, row, sheet } from './dom.js'
 
 // getState() → { got, need, done, failed }
 export function renderRestore(root, { img, getState, onBack }) {
@@ -86,7 +86,14 @@ export function renderHelpRecover(
                   lead: avatar(f.name, f.userId, { face: f.face }),
                   title: f.name,
                   subtitle: 'Hand over the piece you keep for them',
-                  onclick: () => onHelp(f.userId),
+                  onclick: () =>
+                    sheet([
+                      {
+                        text: `Yes, ${f.name} is here with me`,
+                        hint: 'In person, not on a call or a photo',
+                        onclick: () => onHelp(f.userId),
+                      },
+                    ]),
                 }),
               ),
             )

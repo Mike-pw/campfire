@@ -208,6 +208,7 @@ import { newPostKey, postBytes, sign, verify, votesBytes } from './signing.js'
 import {
   appVersionCode,
   clearNotifications,
+  confirmOwner,
   holdFlame,
   isAndroidApp,
   setHoldFlame,
@@ -1912,6 +1913,7 @@ async function openHelpRecover(code) {
       canMove: Boolean(app.recovery),
       getState: () => state,
       onMoveHere: async () => {
+        if (!(await confirmOwner('Move your Campfire to a new phone'))) return
         set({ kind: 'sending', text: 'Sending everything to your new phone…' })
         const face = getFace()
         const backup = makeBackup(
@@ -1934,6 +1936,7 @@ async function openHelpRecover(code) {
       onHelp: async (userId) => {
         const piece = app.recovery?.heldFor(userId)
         if (!piece) return
+        if (!(await confirmOwner('Hand over the recovery piece you keep for a friend'))) return
         set({ kind: 'sending', text: 'Handing over your piece…' })
         const sealed = await sealPiece(
           code.pairSecret,

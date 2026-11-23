@@ -12,8 +12,8 @@ export function renderJustMe(
   const add = () =>
     sheet([
       { text: 'Plan', hint: 'A day, a time, a place: for your calendar', onclick: onNewPlan },
-      { text: 'List', hint: 'Groceries, to-dos', onclick: () => onNewList(true) },
       { text: 'Note', hint: 'Anything to write down', onclick: () => onNewList(false) },
+      { text: 'List', hint: 'Groceries, to-dos', onclick: () => onNewList(true) },
     ])
   let shown = ''
   const refresh = () => {
@@ -48,12 +48,12 @@ export function renderJustMe(
         ? el(
             'div',
             { class: 'empty' },
-            el('p', { class: 'muted', text: 'Nothing here yet. Add a plan, a list or a note.' }),
+            el('p', { class: 'muted', text: 'Nothing here yet. Add a plan, a note or a list.' }),
           )
         : '',
       el(
         'div',
-        { class: 'stack' },
+        { class: 'stack padded' },
         el('button', { class: 'btn', type: 'button', text: 'Add', onclick: add }),
       ),
     )

@@ -188,7 +188,9 @@ export function renderSettings(
 function recoverySection({ met, k, needMore, holders, holding }) {
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
   const title = k
-    ? `Any ${k} of your ${met} friends can restore you`
+    ? k === met
+      ? `Your ${met} friends together can restore you`
+      : `Any ${k} of your ${met} friends can restore you`
     : `Meet ${plural(needMore, 'more friend', 'more friends')} in person`
   const sub = k
     ? `${plural(holders, 'friend has', 'friends have')} your newest piece so far`

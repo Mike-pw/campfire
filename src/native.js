@@ -21,6 +21,19 @@ export async function holdFlame() {
   }
 }
 
+// Ask the phone's own screen lock "is this really you?" before something only the owner should
+// do (handing over this Campfire or a friend's recovery piece). Elsewhere there's nothing to ask
+// (browsers can't), so it's allowed.
+export async function confirmOwner(reason) {
+  const p = plugin()
+  if (!p || typeof p.confirmOwner !== 'function') return true
+  try {
+    return Boolean((await p.confirmOwner({ reason })).ok)
+  } catch {
+    return false
+  }
+}
+
 export async function setHoldFlame(on) {
   await plugin()?.setHoldFlame({ on: Boolean(on) })
 }
