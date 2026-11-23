@@ -1,6 +1,7 @@
 // Polls with secret ballots (CAMPFIRE_V1.md 5.5): nobody, not even whoever made the poll, can see
 // who voted what; each member votes once (and can change it until the poll closes). Results show
-// when it closes. "Find a time" is a poll whose options are times; the winner can become a plan.
+// when it closes. (Older "Find a time" polls, whose options are times, still show; new ones are
+// made with Find a day, which shows answers by name.)
 import { appBar, el, page, row } from './dom.js'
 
 const when = (ms) =>
@@ -329,7 +330,6 @@ export function renderPollForm(root, { onCreate, onBack }) {
         'div',
         { class: 'compose-post plan-form' },
         el('label', { class: 'field' }, el('span', { text: 'Question' }), q),
-        toggle('poll-when', 'Find a time (options are times)', findTime),
         el('div', { class: 'field' }, el('span', { text: 'Options' }), optionsBox),
         el('button', {
           class: 'link',
