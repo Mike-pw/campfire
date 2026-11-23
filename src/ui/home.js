@@ -1,4 +1,5 @@
 import { appBar, avatar, el, fab, iconButton, page, row, sheet, shortTime } from './dom.js'
+import { findRow } from './findday.js'
 import { listRow } from './lists.js'
 import { planRow } from './plans.js'
 import { pollRow } from './polls.js'
@@ -48,6 +49,7 @@ export function renderHome(
     me = null, // { name, userId } for the "Just me" row
     onJustMe,
     plans = { now: [], today: [], week: [], later: [] }, // each [{ e, where, open }]
+    finds = [], // open "Find a day"s: [{ f, where, open }]
     notes = [], // [{ l, where, open }]
     polls = [], // [{ p, where, open }]
   },
@@ -229,10 +231,18 @@ export function renderHome(
   const emptyTab = (text) => el('div', { class: 'empty' }, el('p', { class: 'muted', text }))
   const byKind = {
     plans: () => {
-      const parts = PLAN_SECTIONS.filter(([k]) => plans[k].length).flatMap(([k, label]) => [
-        el('p', { class: 'section-label', text: label }),
-        el('ul', { class: 'list' }, ...plans[k].map((x) => planRow(x.e, x.open, x.where))),
-      ])
+      const parts = [
+        ...(finds.length
+          ? [
+              el('p', { class: 'section-label', text: 'Finding a day' }),
+              el('ul', { class: 'list' }, ...finds.map((x) => findRow(x.f, x.open, x.where))),
+            ]
+          : []),
+        ...PLAN_SECTIONS.filter(([k]) => plans[k].length).flatMap(([k, label]) => [
+          el('p', { class: 'section-label', text: label }),
+          el('ul', { class: 'list' }, ...plans[k].map((x) => planRow(x.e, x.open, x.where))),
+        ]),
+      ]
       return parts.length
         ? el('div', {}, ...parts)
         : emptyTab('No plans coming up. Make one with + in a chat, a group or Just me.')

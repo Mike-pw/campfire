@@ -1558,3 +1558,30 @@ a.btn {
   border-color: var(--accent);
   color: var(--accent-text);
 }
+
+/* Find a day: ✓ / ? / ✗ per option; the best one stands out. */
+.find-answers {
+  display: flex;
+  gap: 0.35rem;
+  flex: none;
+}
+.find-answers .answer {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  font-size: 1rem;
+  cursor: pointer;
+}
+.find-answers .answer.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+.find-option.best .row-title,
+.find-option.chosen .row-title {
+  color: var(--accent);
+  font-weight: 650;
+}
