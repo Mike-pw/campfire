@@ -34,6 +34,12 @@ company in the middle, and the people using Campfire are its network.
    "Up for grabs / Looking for". Everything should **bring out the best in people**: helpful and
    generous, never score-keeping (no favour ledgers, no points), never a way to shut someone out.
    Small groups who know each other make this work.
+9. **Built for people as they are** (Mike, 2026-11-22). Not for beings with infinite memory,
+   attention and friends. Conversations fade like real ones (messages are kept days, not
+   forever; what matters is kept on purpose: plans, notes, special days and their memories).
+   Circles stay human-sized (~150, Dunbar's number; quiet friends become Embers, never dropped).
+   No endless feeds, nothing that demands attention. The app reinforces the good moments
+   instead of recording everything.
 
 ---
 
