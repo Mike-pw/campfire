@@ -40,7 +40,7 @@ export function renderJustMe(
       plans.length
         ? el('ul', { class: 'list card' }, ...plans.map((p) => planRow(p, onOpenPlan)))
         : '',
-      lists.length ? el('p', { class: 'section-label', text: 'Notes & lists' }) : '',
+      lists.length ? el('p', { class: 'section-label', text: 'Notes' }) : '',
       lists.length
         ? el('ul', { class: 'list card' }, ...lists.map((l) => listRow(l, onOpenList)))
         : '',

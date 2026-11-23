@@ -381,3 +381,48 @@ describe('moves in groups (mvc / moved)', async () => {
     expect(moveCommits([b, a]).get(SAM)).toBe('d'.repeat(43))
   })
 })
+
+describe('notes: Text or List, and line order', async () => {
+  const { lists, makeList, makeItems, makeNoteType, makeNoteOrder, TODO_PREFIX, validBody } =
+    await import('../src/kinds.js')
+  const header = by(ME, makeList('Trip', NOW - 9000))
+  const ref = `${ME}:${header.body.lid}`
+  const a = by(ME, makeItems(ref, null, { add: 'Tent' }, NOW - 8000))
+  const b = by(ME, makeItems(ref, a.body, { add: 'Stove' }, NOW - 7000))
+  const c = by(SAM, makeItems(ref, null, { add: 'Map' }, NOW - 6000))
+  const keys = (l) => l.items.map((i) => i.body)
+
+  it('a note is Text unless every line is a to-do or its maker says List', () => {
+    expect(lists([header, b, c])[0].type).toBe('text')
+    const todo = by(ME, makeItems(ref, null, { add: `${TODO_PREFIX}Tent` }, NOW - 8000))
+    expect(lists([header, todo])[0].type).toBe('list')
+    const typed = by(ME, makeNoteType(ref, 'list', NOW - 5000))
+    expect(lists([header, b, c, typed])[0].type).toBe('list')
+    // Only the maker decides.
+    const other = by(SAM, makeNoteType(ref, 'text', NOW - 4000))
+    expect(lists([header, b, c, typed, other])[0].type).toBe('list')
+  })
+
+  it('anyone can arrange lines; the newest order wins; new lines go after', () => {
+    const [tent, stove, map] = lists([header, b, c])[0].items.map((i) => i.key)
+    expect(keys(lists([header, b, c])[0])).toEqual(['Tent', 'Stove', 'Map'])
+    const o1 = by(SAM, makeNoteOrder(ref, [map, tent], NOW - 5000))
+    expect(keys(lists([header, b, c, o1])[0])).toEqual(['Map', 'Tent', 'Stove'])
+    const o2 = by(ME, makeNoteOrder(ref, [stove, map, tent], NOW - 4000))
+    expect(keys(lists([header, b, c, o1, o2])[0])).toEqual(['Stove', 'Map', 'Tent'])
+  })
+
+  it('in a List, done lines sink to the bottom', () => {
+    const [tent] = lists([header, b, c])[0].items.map((i) => i.key)
+    const done = by(SAM, makeItems(ref, c.body, { mark: [tent, 'done'] }, NOW - 3000))
+    const typed = by(ME, makeNoteType(ref, 'list', NOW - 5000))
+    expect(keys(lists([header, b, done, typed])[0])).toEqual(['Stove', 'Map', 'Tent'])
+    expect(keys(lists([header, b, done])[0])).toEqual(['Tent', 'Stove', 'Map']) // Text: no sinking
+  })
+
+  it('rejects malformed type and order records', () => {
+    expect(validBody('ntype', { list: ref, type: 'drawing' })).toBe(false)
+    expect(validBody('norder', { list: ref, order: ['nope'] })).toBe(false)
+    expect(validBody('norder', makeNoteOrder(ref, [], NOW).body)).toBe(true)
+  })
+})

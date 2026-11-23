@@ -1,18 +1,20 @@
-// Shared notes (CAMPFIRE_V1.md 5.4 `list` / `items`): a mini doc anyone in the chat or group can
-// add to. Lines written as "[ ] …" are to-dos with a checkbox anyone can tick (the newest tick
-// wins); other lines are plain text. You can edit your own lines; anyone can remove a line.
+// Notes (CAMPFIRE_V1.md 5.4 `list` / `items` / `ntype` / `norder`), like Google Keep: a note is
+// Text (plain lines) or List (every line a checkbox anyone can tick; done lines sink). Anyone in
+// the chat or group adds lines, drags them into order (grip on the left) or swipes one left to
+// remove it (with Undo). You can edit your own lines; the note's maker picks Text or List.
 import { TODO_PREFIX } from '../kinds.js'
 import { appBar, el, page, row, sheet } from './dom.js'
 
 export function listRow(l, onOpen, where = '') {
-  const todos = l.items.filter((i) => i.todo)
-  const open = todos.filter((i) => i.state === 'open').length
-  const summary = todos.length
-    ? `${open} to do · ${todos.length - open} done`
-    : l.items.length
-      ? `${l.items.length} ${l.items.length === 1 ? 'line' : 'lines'}`
+  const isList = l.type === 'list'
+  const open = l.items.filter((i) => i.state === 'open').length
+  const summary = !l.items.length
+    ? isList
+      ? 'Empty list'
       : 'Empty note'
-  const isList = l.items.length > 0 && todos.length === l.items.length
+    : isList
+      ? `${open} to do · ${l.items.length - open} done`
+      : `${l.items.length} ${l.items.length === 1 ? 'line' : 'lines'}`
   return row({
     lead: el('span', { class: 'plan-icon', 'aria-hidden': 'true', text: isList ? '☑️' : '📝' }),
     title: l.title,
@@ -22,7 +24,7 @@ export function listRow(l, onOpen, where = '') {
   })
 }
 
-// `asList`: a shared list (lines start as to-dos) rather than a note (plain lines).
+// `asList`: a List note (checkbox lines) rather than a Text note (plain lines).
 export function renderListForm(root, { initial = '', asList = false, onCreate, onBack }) {
   const title = el('input', {
     id: 'list-title',
@@ -50,7 +52,7 @@ export function renderListForm(root, { initial = '', asList = false, onCreate, o
   })
   root.replaceChildren(
     appBar({
-      title: initial ? 'Rename' : asList ? 'Shared list' : 'Shared note',
+      title: initial ? 'Rename' : asList ? 'New list' : 'New note',
       onBack,
       actions: [create],
     }),
@@ -61,7 +63,9 @@ export function renderListForm(root, { initial = '', asList = false, onCreate, o
         el('label', { class: 'field' }, el('span', { text: 'Name' }), title),
         el('p', {
           class: 'section-note',
-          text: 'Everyone here can add lines. Make a line a to-do and anyone can tick it off.',
+          text: asList
+            ? 'Everyone here can add lines and tick them off. Drag to reorder; swipe left to remove.'
+            : 'Everyone here can add lines. Drag to reorder; swipe left to remove.',
         }),
         error,
       ),
@@ -72,7 +76,7 @@ export function renderListForm(root, { initial = '', asList = false, onCreate, o
 
 export function renderList(
   root,
-  { me, getList, nameOf, onAdd, onMark, onEdit, onRename, onClose, onBack, asList = null },
+  { me, getList, nameOf, onAdd, onMark, onEdit, onReorder, onType, onRename, onClose, onBack },
 ) {
   const lines = el('ul', { class: 'list card list-items' })
   const titleEl = el('h2', { class: 'post-title big' })
@@ -83,35 +87,25 @@ export function renderList(
     placeholder: 'Add a line',
     'aria-label': 'Add a line',
   })
-  // Add as a to-do (checkbox) or a plain line.
-  const todo = el('input', { id: 'list-todo', type: 'checkbox', 'aria-label': 'As a to-do' })
-  // New lines start as to-dos in a list, plain in a note (whichever this mostly is).
-  const first = getList()
-  todo.checked =
-    asList ??
-    (first?.items.length
-      ? first.items.filter((i) => i.todo).length * 2 >= first.items.length
-      : false)
+  const isList = () => getList()?.type === 'list'
   const error = el('p', { class: 'error', role: 'alert' })
+  const undo = el('div', { class: 'undo-bar', role: 'status', hidden: '' })
+  let undoTimer = null
   let editing = null // iid of my line being edited
-  const form = el(
-    'form',
-    { class: 'list-add' },
-    el('label', { class: 'todo-toggle', for: 'list-todo' }, todo, el('span', { text: 'To-do' })),
-    input,
-    el('button', { class: 'btn btn-small', type: 'submit', text: 'Add' }),
-  )
+  const submit = el('button', { class: 'btn btn-small', type: 'submit', text: 'Add' })
+  const form = el('form', { class: 'list-add' }, input, submit)
   form.addEventListener('submit', async (e) => {
     e.preventDefault()
     error.textContent = ''
     const text = input.value.trim()
     if (!text) return
-    const full = todo.checked ? `${TODO_PREFIX}${text}` : text
+    // List lines keep the to-do mark too, so older phones show them as checkboxes.
+    const full = isList() ? `${TODO_PREFIX}${text}` : text
     try {
       if (editing) await onEdit(editing, full)
       else await onAdd(full)
       editing = null
-      form.querySelector('button[type=submit]').textContent = 'Add'
+      submit.textContent = 'Add'
       input.value = ''
       input.focus()
     } catch (err) {
@@ -129,6 +123,13 @@ export function renderList(
       const l = getList()
       if (!l || l.author !== me) return
       sheet([
+        l.type === 'list'
+          ? { text: 'Make it a text note', hint: 'No checkboxes', onclick: () => onType('text') }
+          : {
+              text: 'Make it a list',
+              hint: 'Every line gets a checkbox',
+              onclick: () => onType('list'),
+            },
         { text: 'Rename', onclick: () => onRename(l) },
         {
           text: 'Remove this note',
@@ -141,6 +142,27 @@ export function renderList(
       ])
     },
   })
+
+  // Remove a line, with a few seconds to undo.
+  const remove = (it) => {
+    onMark(it.key, 'gone').catch(() => {})
+    clearTimeout(undoTimer)
+    undo.replaceChildren(
+      el('span', { text: 'Line removed.' }),
+      el('button', {
+        class: 'link',
+        type: 'button',
+        text: 'Undo',
+        onclick: () => {
+          onMark(it.key, it.state === 'done' ? 'done' : 'open').catch(() => {})
+          undo.hidden = true
+        },
+      }),
+    )
+    undo.hidden = false
+    undoTimer = setTimeout(() => (undo.hidden = true), 6000)
+  }
+
   const lineMenu = (it) =>
     sheet([
       ...(it.by === me
@@ -149,60 +171,152 @@ export function renderList(
               text: 'Edit',
               onclick: () => {
                 editing = it.key.slice(23)
-                todo.checked = it.todo
                 input.value = it.body
-                form.querySelector('button[type=submit]').textContent = 'Save'
+                submit.textContent = 'Save'
                 input.focus()
               },
             },
           ]
         : []),
-      { text: 'Remove', onclick: () => onMark(it.key, 'gone').catch(() => {}) },
+      { text: 'Remove', onclick: () => remove(it) },
     ])
+
+  // Drag by the grip: the line follows the finger; letting go saves the new order for everyone.
+  let dragging = null
+  const startDrag = (li, grip, e) => {
+    e.preventDefault()
+    dragging = li
+    li.classList.add('dragging')
+    try {
+      grip.setPointerCapture(e.pointerId)
+    } catch {
+      // not capturable (e.g. a synthetic event): moves still arrive while over the grip
+    }
+    const before = [...lines.children].map((x) => x.dataset.key)
+    const move = (ev) => {
+      const y = ev.clientY
+      const prev = li.previousElementSibling
+      const next = li.nextElementSibling
+      if (prev && y < prev.getBoundingClientRect().top + prev.offsetHeight / 2) {
+        lines.insertBefore(li, prev)
+      } else if (next && y > next.getBoundingClientRect().top + next.offsetHeight / 2) {
+        lines.insertBefore(next, li)
+      }
+    }
+    const end = () => {
+      grip.removeEventListener('pointermove', move)
+      grip.removeEventListener('pointerup', end)
+      grip.removeEventListener('pointercancel', end)
+      li.classList.remove('dragging')
+      dragging = null
+      const after = [...lines.children].map((x) => x.dataset.key).filter(Boolean)
+      if (after.join() !== before.join()) onReorder(after).catch(() => {})
+      shown = '' // redraw from the saved order
+      refresh()
+    }
+    grip.addEventListener('pointermove', move)
+    grip.addEventListener('pointerup', end)
+    grip.addEventListener('pointercancel', end)
+  }
+
+  // Swipe a line left to remove it. Vertical moves still scroll (touch-action: pan-y).
+  const swipeable = (li, body, it) => {
+    let start = null
+    let swiped = false
+    body.addEventListener('pointerdown', (e) => {
+      start = { x: e.clientX, y: e.clientY, id: e.pointerId }
+      swiped = false
+    })
+    body.addEventListener('pointermove', (e) => {
+      if (!start || e.pointerId !== start.id) return
+      const dx = e.clientX - start.x
+      if (!swiped && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(e.clientY - start.y)) {
+        swiped = true
+        try {
+          body.setPointerCapture(e.pointerId)
+        } catch {
+          // not capturable: fine
+        }
+      }
+      if (swiped) li.style.transform = `translateX(${Math.min(0, dx)}px)`
+    })
+    const finish = (e) => {
+      if (!start) return
+      const dx = e.clientX - start.x
+      start = null
+      li.style.transform = ''
+      if (swiped && dx < -li.offsetWidth * 0.35) remove(it)
+    }
+    body.addEventListener('pointerup', finish)
+    body.addEventListener('pointercancel', () => {
+      start = null
+      li.style.transform = ''
+    })
+    body.addEventListener('click', () => {
+      if (swiped) return (swiped = false)
+      lineMenu(it)
+    })
+  }
+
   let shown = ''
   const refresh = () => {
+    if (dragging) return
     const l = getList()
     if (!l) {
       lines.replaceChildren(el('li', { class: 'row-empty', text: 'This note is no longer here.' }))
       return
     }
-    const sig = JSON.stringify([l.title, l.items])
+    const sig = JSON.stringify([l.title, l.type, l.items])
     if (sig === shown) return
     shown = sig
     titleEl.textContent = l.title
     more.hidden = l.author !== me
+    bar.querySelector('h1').textContent = l.type === 'list' ? 'List' : 'Note'
     lines.replaceChildren(
       ...(l.items.length
         ? l.items.map((it) => {
             const by = it.by !== me ? el('p', { class: 'row-sub', text: nameOf(it.by) }) : ''
-            const text = el(
+            const body = el(
               'div',
-              { class: 'row-main' },
+              { class: 'row-main swipe' },
               el('p', { class: 'row-title', text: it.body }),
               by,
             )
-            text.addEventListener('click', () => lineMenu(it))
-            if (!it.todo) {
-              return el('li', { class: 'row list-item note-line' }, text)
+            const grip = el('button', {
+              class: 'grip',
+              type: 'button',
+              'aria-label': `Move "${it.body}"`,
+              text: '⠿',
+            })
+            const parts = [grip]
+            if (l.type === 'list') {
+              const box = el('input', { type: 'checkbox', 'aria-label': it.body })
+              box.checked = it.state === 'done'
+              box.addEventListener('change', () =>
+                onMark(it.key, box.checked ? 'done' : 'open').catch(() => {}),
+              )
+              parts.push(box)
             }
-            const box = el('input', { type: 'checkbox', 'aria-label': it.body })
-            box.checked = it.state === 'done'
-            box.addEventListener('change', () =>
-              onMark(it.key, box.checked ? 'done' : 'open').catch(() => {}),
-            )
-            return el(
+            parts.push(body)
+            const li = el(
               'li',
-              { class: `row list-item${it.state === 'done' ? ' done' : ''}` },
-              box,
-              text,
+              {
+                class: `row list-item${l.type === 'list' && it.state === 'done' ? ' done' : ''}`,
+                'data-key': it.key,
+              },
+              ...parts,
             )
+            grip.addEventListener('pointerdown', (e) => startDrag(li, grip, e))
+            swipeable(li, body, it)
+            return li
           })
         : [el('li', { class: 'row-empty', text: 'Nothing here yet. Add the first line.' })]),
     )
   }
+  const bar = appBar({ title: 'Note', onBack })
   root.replaceChildren(
-    appBar({ title: todo.checked ? 'List' : 'Note', onBack }),
-    page(el('div', { class: 'plan-full' }, titleEl, more), form, error, lines),
+    bar,
+    page(el('div', { class: 'plan-full' }, titleEl, more), form, error, undo, lines),
   )
   refresh()
   input.focus()

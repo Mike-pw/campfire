@@ -7,12 +7,12 @@ import { pollRow } from './polls.js'
 const TABS = [
   ['chats', 'Chats'],
   ['plans', 'Plans'],
-  ['notes', 'Notes & lists'],
+  ['notes', 'Notes'],
   ['polls', 'Polls'],
 ]
 
 // Home: tabs. Chats = "Just me" + conversations (friends and groups), most recent first, like any
-// chat app. Plans / Notes & lists / Polls = everything of that kind, across every conversation,
+// chat app. Plans / Notes / Polls = everything of that kind, across every conversation,
 // labelled with where it lives. Unread = bold + accent dot. No notifications anywhere.
 export function renderHome(
   root,
@@ -227,7 +227,7 @@ export function renderHome(
     notes: () =>
       notes.length
         ? el('ul', { class: 'list' }, ...notes.map((x) => listRow(x.l, x.open, x.where)))
-        : emptyTab('No notes or lists yet. Make one with + in a chat, a group or Just me.'),
+        : emptyTab('No notes yet. Make one with + in a chat, a group or Just me.'),
     polls: () =>
       polls.length
         ? el('ul', { class: 'list' }, ...polls.map((x) => pollRow(x.p, x.open, x.where)))
