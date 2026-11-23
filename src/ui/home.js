@@ -269,7 +269,7 @@ export function renderHome(
       title: 'Campfire',
       lead: el('img', { class: 'brand', src: '/logo.svg', alt: '', width: '28', height: '28' }),
       actions: [
-        ...(hasAnything ? [iconButton('search', 'Search your messages', onSearch)] : []),
+        ...(hasAnything ? [iconButton('search', 'Search everything', onSearch)] : []),
         iconButton('settings', 'Settings', onSettings),
       ],
     }),
