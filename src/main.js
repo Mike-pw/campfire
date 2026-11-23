@@ -1590,8 +1590,11 @@ async function openRestore(code) {
   app.vault ??= await openVault()
   const session = randomBase64url(32)
   const channel = await recoveryChannel(session)
-  const pieces = new Map() // giver -> piece
-  const state = { got: 0, need: 3, done: false }
+  // Pieces collected so far survive closing the screen: friends can be met over several days.
+  const SAVED = 'restore-pieces-v1'
+  const saved = await app.vault?.getShare(SAVED).catch(() => null)
+  const pieces = new Map(Array.isArray(saved) ? saved : []) // giver -> piece
+  const state = { got: pieces.size, need: [...pieces.values()].at(-1)?.k ?? 3, done: false }
   const img = el('img', { class: 'qr', alt: 'Restore code (changes every few seconds)' })
   let shownFrame = -1
   const draw = async () => {
@@ -1613,6 +1616,7 @@ async function openRestore(code) {
     clearInterval(timer)
     room.leave()
     await restoreFrom(backup)
+    await app.vault?.forgetShare(SAVED).catch(() => {})
     afterName(code)
   }
   const room = startRecoveryRoom(channel, {
@@ -1621,6 +1625,7 @@ async function openRestore(code) {
       const piece = await openPiece(session, { to: app.me.userId, giver }, data)
       if (!piece) return
       pieces.set(giver, piece)
+      app.vault?.saveShare(SAVED, [...pieces]).catch(() => {})
       state.got = pieces.size
       state.need = piece.k
       app.refresh()
