@@ -41,6 +41,11 @@ import { absorb, cleanSlot, gotUpTo, makeGot, makePost, withoutGot } from './fee
 import {
   conversation,
   latestPerAuthor,
+  draws,
+  makeDraw,
+  makeDrawCommit,
+  makeDrawReveal,
+  makeNamesDraw,
   chipIns,
   makeChipIn,
   makePledge,
@@ -185,10 +190,12 @@ import { renderSearch } from './ui/search.js'
 import { renderComeByForm, renderPlan, renderPlanForm } from './ui/plans.js'
 import { renderFind, renderFindForm } from './ui/findday.js'
 import { renderChip, renderChipForm } from './ui/chipin.js'
+import { renderDraw, renderDrawForm } from './ui/draws.js'
 import { renderList, renderListForm } from './ui/lists.js'
 import { renderJustMe } from './ui/justme.js'
 import { renderPoll, renderPollForm } from './ui/polls.js'
-import { newBallotKey } from './ballot.js'
+import { newBallotKey, openSealed, sealFor } from './ballot.js'
+import { drawOrder, matchNames, newCommit, revealMatches } from './draws.js'
 import { createPollNet } from './pollnet.js'
 import { createRecoveryNet } from './recoverynet.js'
 import {
@@ -1606,8 +1613,167 @@ function openChip(channelId, key, back) {
   })
 }
 
+// ---- Draws (CAMPFIRE_V1.md 5.4 `draw` / `dcommit` / `dreveal` / `dnames`; draws.js) ----------
+
+// Worked-out results (async: hashing, opening sealed matches), cached until the draw changes.
+const drawResults = new Map() // key -> { sig, result?, waiting?, match? }
+
+function drawsIn(gid) {
+  const group = getGroup(gid)
+  if (!group) return []
+  return draws([...seenFor(gchan(gid)).values()], { members: group.members }).map((d) => {
+    const sig = JSON.stringify(d, (k, v) => (v instanceof Map ? [...v] : v))
+    const known = drawResults.get(d.key)
+    if (!known || known.sig !== sig) {
+      drawResults.set(d.key, { sig, ...(known ?? {}) })
+      workOutDraw(gid, d, sig).catch(() => {})
+    }
+    // Until worked out: no result yet, and nobody known to be missing.
+    return {
+      result: null,
+      waiting: [],
+      match: null,
+      ...d,
+      ...drawResults.get(d.key),
+      sig: undefined,
+    }
+  })
+}
+
+async function workOutDraw(gid, d, sig) {
+  let out = {}
+  if (d.kind === 'names') {
+    const mine = d.sealed[app.me.userId]
+    if (mine) {
+      const { secret } = await myBallotKey()
+      const match = await openSealed(secret, mine).catch(() => null)
+      out = { match: match?.gives ? nameIn(getGroup(gid))(match.gives) : null }
+    }
+  } else if (d.phase !== 'open') {
+    const taking = d.who.filter((id) => !d.skip.includes(id))
+    const good = []
+    const waiting = []
+    for (const id of taking) {
+      const r = d.reveals.get(id)
+      if (r && (await revealMatches(r, d.commits.get(id)))) good.push([id, r])
+      else waiting.push(id)
+    }
+    out = { waiting, result: waiting.length || !good.length ? null : await drawOrder(d.opts, good) }
+  }
+  if (drawResults.get(d.key)?.sig !== sig) return
+  drawResults.set(d.key, { sig, ...out })
+  app.refresh()
+}
+
+// My secret numbers for draws, kept encrypted on this phone until revealed.
+let drawSecrets = null
+const drawBusy = new Set()
+async function tendDraws(gid) {
+  drawSecrets ??= (await app.vault?.getShare('draw-secrets-v1').catch(() => null)) ?? {}
+  const me = app.me.userId
+  for (const d of drawsIn(gid)) {
+    if (d.kind !== 'winner' || drawBusy.has(d.key)) continue
+    drawBusy.add(d.key)
+    try {
+      // Taking part: a fingerprint as soon as this phone sees the draw.
+      if (d.phase === 'open' && !d.commits.has(me)) {
+        const { r, c } = await newCommit()
+        drawSecrets = { ...drawSecrets, [d.key]: r }
+        await app.vault?.saveShare('draw-secrets-v1', drawSecrets)
+        await putSingleIn(gchan(gid), makeDrawCommit(d.key, c, Date.now()))
+      }
+      // Drawing: reveal my number, if I'm one of those taking part.
+      if (d.phase !== 'open' && d.who.includes(me) && !d.reveals.has(me) && drawSecrets[d.key]) {
+        await putSingleIn(gchan(gid), makeDrawReveal(d.key, drawSecrets[d.key], Date.now()))
+      }
+    } finally {
+      drawBusy.delete(d.key)
+    }
+  }
+}
+
+function openDraw(gid, key, back) {
+  tendDraws(gid).catch(() => {})
+  show((root) => {
+    app.refresh = renderDraw(root, {
+      me: app.me.userId,
+      getDraw: () => drawsIn(gid).find((d) => d.key === key) ?? null,
+      nameOf: nameIn(getGroup(gid)),
+      // Freeze who's taking part: everyone whose phone is ready now.
+      onStart: (d) =>
+        postIn(
+          gchan(gid),
+          makeDraw(
+            {
+              title: d.title,
+              opts: d.opts,
+              pick: d.pick,
+              phase: 'reveal',
+              who: [...d.commits.keys()],
+            },
+            Date.now(),
+            key.slice(23),
+          ),
+        ).catch(() => {}),
+      onFinish: (d) =>
+        postIn(
+          gchan(gid),
+          makeDraw(
+            {
+              title: d.title,
+              opts: d.opts,
+              pick: d.pick,
+              phase: 'done',
+              who: d.who,
+              skip: d.waiting,
+            },
+            Date.now(),
+            key.slice(23),
+          ),
+        ).catch(() => {}),
+      onBack: back,
+    })
+  })
+}
+
+function openDrawForm(gid, back) {
+  const group = getGroup(gid)
+  const keys = ballotKeys([...seenFor(gchan(gid)).values()], group.members)
+  const nameOf = nameIn(group)
+  const members = group.members.map((id) => ({
+    userId: id,
+    name: id === app.me.userId ? getName() : nameOf(id),
+    canSeal: keys.has(id),
+  }))
+  show((root) =>
+    renderDrawForm(root, {
+      members,
+      onWinner: async (fields) => {
+        const post = makeDraw(fields, Date.now())
+        await postIn(gchan(gid), post)
+        openDraw(gid, `${app.me.userId}:${post.body.did}`, back)
+      },
+      // My phone makes the matches, seals each for its person, and keeps nothing.
+      onNames: async ({ title, people, apart, note }) => {
+        if (!title.trim()) throw new Error('Title needed')
+        const matches = matchNames(people, apart)
+        if (!matches) throw new Error('No match')
+        const sealed = {}
+        for (const [giver, receiver] of matches) {
+          sealed[giver] = await sealFor(keys.get(giver), { gives: receiver })
+        }
+        const post = makeNamesDraw({ title, people, sealed, note }, Date.now())
+        await postIn(gchan(gid), post)
+        openDraw(gid, `${app.me.userId}:${post.body.did}`, back)
+      },
+      onBack: back,
+    }),
+  )
+}
+
 // + → Come by / Let's meet / Find a day / Chip in / Special day.
 function newPlan(channelId, back, kind) {
+  if (kind === 'draw' && isGroupChannel(channelId)) return openDrawForm(channelId.slice(6), back)
   if (kind === 'chip') {
     return show((root) =>
       renderChipForm(root, {
@@ -2681,6 +2847,7 @@ function groupFeed(gid, userId, slot) {
     setVotes(gid, id, s.votes, s.v === 2 ? { vt: s.vt, vsig: s.vsig } : null)
   }
   learnCommits(gid)
+  tendDraws(gid).catch(() => {})
   checkEnded(gid)
   // Close circle: someone new appeared that I've met → say so in my slot (auto-confirm).
   if (group.type === 'close') {
@@ -3269,6 +3436,8 @@ function openGroup(gid) {
       onOpenPlan: (key) => openPlan(gchan(gid), key, () => openGroup(gid)),
       onNewPlan: (kind) => newPlan(gchan(gid), () => openGroup(gid), kind),
       getPolls: () => pollsIn(gid),
+      getDraws: () => drawsIn(gid),
+      onOpenDraw: (key) => openDraw(gid, key, () => openGroup(gid)),
       onOpenPoll: (key) => openPoll(gid, key),
       onNewPoll: () => openPollForm(gid),
       getLists: () => listsIn(gchan(gid)),

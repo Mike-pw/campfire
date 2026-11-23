@@ -4,7 +4,7 @@
 //
 // Envelope checks (id, kind, ts, size) happen in feed.js / forum.js. Here, a post that doesn't
 // fit its kind's rules is simply ignored: never shown, never applied (rule C1).
-import { MAX_COMMENT, MAX_TEXT, MAX_TITLE, MAX_TOPIC_TEXT } from './config.js'
+import { MAX_COMMENT, MAX_MEMBERS, MAX_TEXT, MAX_TITLE, MAX_TOPIC_TEXT } from './config.js'
 import { randomBase64url } from './crypto.js'
 
 export const REF_RE = /^[0-9A-Za-z]{22}:[A-Za-z0-9_-]{12}$/ // "<authorUserId>:<postId>"
@@ -28,6 +28,8 @@ export const KEYED_SINGLES = {
   claims: (b) => b?.list, // the lines I've taken on in one note ("I'll bring it")
   favail: (b) => b?.find, // my answers to one "Find a day"
   pledge: (b) => b?.chip, // what I'm putting in to one chip-in
+  dcommit: (b) => b?.draw, // my fingerprint for one draw
+  dreveal: (b) => b?.draw, // my revealed number for one draw
   norder: (b) => b?.list, // a note's line order (anyone's newest counts)
 }
 export const NOTE_TYPES = ['text', 'list']
@@ -35,6 +37,21 @@ export const MAX_ORDER = 500
 export const MAX_POLL_OPTS = 10
 export const MAX_FIND_OPTS = 21
 export const MAX_MONEY = 100_000_000 // in cents: a million
+export const MAX_DRAW_OPTS = 50
+export const MAX_NAMES_DRAW = 40 // people in one name draw (keeps the sealed matches small)
+export const DRAW_PHASES = ['open', 'reveal', 'done']
+const userIds = (list, max) =>
+  Array.isArray(list) &&
+  list.length <= max &&
+  new Set(list).size === list.length &&
+  list.every((id) => typeof id === 'string' && /^[0-9A-Za-z]{22}$/.test(id))
+const sealedOk = (x) =>
+  isObj(x) &&
+  onlyKeys(x, ['e', 'iv', 'ct']) &&
+  BKEY_RE.test(x.e) &&
+  /^[A-Za-z0-9_-]{16}$/.test(x.iv) &&
+  typeof x.ct === 'string' &&
+  /^[A-Za-z0-9_-]{20,200}$/.test(x.ct)
 export const MAX_ADDED_OPTS = 20 // options members add to an open poll, all together
 const BKEY_RE = /^[A-Za-z0-9_-]{43}$/
 const MARK_KEY_RE = /^[0-9A-Za-z]{22}\.[A-Za-z0-9_-]{12}$/ // "<adderUserId>.<iid>"
@@ -166,6 +183,36 @@ const RULES = {
     b.amount >= 0 &&
     b.amount <= MAX_MONEY &&
     typeof b.paid === 'boolean',
+  // Draws (2026-11-22, draws.js). A winner draw moves open → reveal (who's taking part is frozen
+  // in `who`) → done (the organiser may `skip` people who never revealed).
+  draw: (b) =>
+    onlyKeys(b, ['did', 'title', 'opts', 'pick', 'phase'], ['who', 'skip']) &&
+    EID_RE.test(b.did) &&
+    textOk(b.title, 120) &&
+    Array.isArray(b.opts) &&
+    b.opts.length >= 2 &&
+    b.opts.length <= MAX_DRAW_OPTS &&
+    b.opts.every((o) => textOk(o, 60)) &&
+    Number.isSafeInteger(b.pick) &&
+    b.pick >= 1 &&
+    b.pick < b.opts.length &&
+    DRAW_PHASES.includes(b.phase) &&
+    (b.phase === 'open') === (b.who === undefined) &&
+    (b.who === undefined || userIds(b.who, MAX_MEMBERS)) &&
+    (b.skip === undefined || (userIds(b.skip, MAX_MEMBERS) && b.phase === 'done')),
+  dcommit: (b) => onlyKeys(b, ['draw', 'c']) && REF_RE.test(b.draw) && BKEY_RE.test(b.c),
+  dreveal: (b) => onlyKeys(b, ['draw', 'r']) && REF_RE.test(b.draw) && BKEY_RE.test(b.r),
+  // Draw names: each person's match sealed for their ballot key ({ e, iv, ct }).
+  dnames: (b) =>
+    onlyKeys(b, ['did', 'title', 'people', 'sealed'], ['note']) &&
+    EID_RE.test(b.did) &&
+    textOk(b.title, 120) &&
+    optText(b.note, 300) &&
+    userIds(b.people, MAX_NAMES_DRAW) &&
+    b.people.length >= 2 &&
+    isObj(b.sealed) &&
+    Object.keys(b.sealed).length === b.people.length &&
+    b.people.every((id) => sealedOk(b.sealed[id])),
   // Lines someone has taken on ("I'll bring it"): { "<adder>.<iid>": when }.
   claims: (b) =>
     onlyKeys(b, ['list', 'on']) &&
@@ -589,6 +636,91 @@ export function chipIns(posts, { me, members = null } = {}) {
         mine: pledges.find((x) => x.userId === me) ?? null,
       }
     })
+    .sort((a, b) => b.ts - a.ts)
+}
+
+// A winner draw (pass `did` to move it on: { phase, who?, skip? }).
+export function makeDraw(fields, now, did = randomBase64url(9)) {
+  const opts = (fields.opts ?? []).map((o) => String(o).trim()).filter(Boolean)
+  const body = {
+    did,
+    title: typeof fields.title === 'string' ? fields.title.trim() : '',
+    opts: [...new Set(opts)],
+    pick: fields.pick ?? 1,
+    phase: fields.phase ?? 'open',
+  }
+  if (fields.who) body.who = [...new Set(fields.who)]
+  if (fields.skip?.length) body.skip = [...new Set(fields.skip)]
+  if (!body.title) throw new Error('Title needed')
+  if (body.opts.length < 2) throw new Error('Two options needed')
+  if (!validBody('draw', body)) throw new Error('Check the details')
+  return post('draw', body, now)
+}
+export const makeDrawCommit = (draw, c, now) => post('dcommit', { draw, c }, now)
+export const makeDrawReveal = (draw, r, now) => post('dreveal', { draw, r }, now)
+export function makeNamesDraw(fields, now, did = randomBase64url(9)) {
+  const body = {
+    did,
+    title: typeof fields.title === 'string' ? fields.title.trim() : '',
+    people: fields.people,
+    sealed: fields.sealed,
+  }
+  const note = typeof fields.note === 'string' ? fields.note.trim() : ''
+  if (note) body.note = note
+  if (!body.title) throw new Error('Title needed')
+  if (!validBody('dnames', body)) throw new Error('Check the details')
+  return post('dnames', body, now)
+}
+
+// Every draw here: winner draws with everyone's fingerprints and reveals (only reveals that match
+// a fingerprint count), and name draws. Results are worked out by the caller (draws.js, async).
+export function draws(posts, { members = null } = {}) {
+  const ok = (id) => !members || members.includes(id)
+  const latest = new Map()
+  for (const p of posts) {
+    if ((p.kind !== 'draw' && p.kind !== 'dnames') || !ok(p.userId)) continue
+    if (!validBody(p.kind, p.body)) continue
+    const key = `${p.userId}:${p.body.did}`
+    if (!latest.has(key) || p.ts > latest.get(key).ts) latest.set(key, p)
+  }
+  const commits = new Map() // draw key -> Map userId -> c
+  for (const p of latestKeyed(posts, 'dcommit', ok).values()) {
+    if (!commits.has(p.body.draw)) commits.set(p.body.draw, new Map())
+    commits.get(p.body.draw).set(p.userId, p.body.c)
+  }
+  const reveals = new Map() // draw key -> Map userId -> r
+  for (const p of latestKeyed(posts, 'dreveal', ok).values()) {
+    if (!reveals.has(p.body.draw)) reveals.set(p.body.draw, new Map())
+    reveals.get(p.body.draw).set(p.userId, p.body.r)
+  }
+  return [...latest.entries()]
+    .map(([key, p]) =>
+      p.kind === 'dnames'
+        ? {
+            key,
+            kind: 'names',
+            author: p.userId,
+            ts: p.ts,
+            title: p.body.title,
+            note: p.body.note ?? '',
+            people: p.body.people,
+            sealed: p.body.sealed,
+          }
+        : {
+            key,
+            kind: 'winner',
+            author: p.userId,
+            ts: p.ts,
+            title: p.body.title,
+            opts: p.body.opts,
+            pick: p.body.pick,
+            phase: p.body.phase,
+            who: p.body.who ?? [],
+            skip: p.body.skip ?? [],
+            commits: commits.get(key) ?? new Map(),
+            reveals: reveals.get(key) ?? new Map(),
+          },
+    )
     .sort((a, b) => b.ts - a.ts)
 }
 

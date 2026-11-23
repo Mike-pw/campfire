@@ -607,3 +607,34 @@ describe('chip in', async () => {
     )
   })
 })
+
+describe('draw records', async () => {
+  const { draws, makeDraw, makeDrawCommit, makeDrawReveal, validBody } =
+    await import('../src/kinds.js')
+  const C = 'c'.repeat(43)
+  const d = by(ME, makeDraw({ title: 'Who makes supper?', opts: ['Ana', 'Ben', 'Cal'] }, NOW))
+  const ref = `${ME}:${d.body.did}`
+
+  it('collects fingerprints and reveals per person (members only)', () => {
+    const list = draws(
+      [
+        d,
+        by(SAM, makeDrawCommit(ref, C, NOW + 1)),
+        by('Z'.repeat(22), makeDrawCommit(ref, C, NOW + 1)),
+        by(SAM, makeDrawReveal(ref, 'r'.repeat(43), NOW + 2)),
+      ],
+      { members: [ME, SAM] },
+    )
+    expect(list[0]).toMatchObject({ kind: 'winner', phase: 'open', pick: 1 })
+    expect([...list[0].commits.keys()]).toEqual([SAM])
+    expect(list[0].reveals.get(SAM)).toBe('r'.repeat(43))
+  })
+
+  it('who is taking part is frozen exactly when drawing starts; pick < options', () => {
+    expect(validBody('draw', { ...d.body, phase: 'reveal' })).toBe(false) // needs who
+    expect(validBody('draw', { ...d.body, phase: 'reveal', who: [SAM] })).toBe(true)
+    expect(validBody('draw', { ...d.body, who: [SAM] })).toBe(false) // open: no who yet
+    expect(validBody('draw', { ...d.body, pick: 3 })).toBe(false)
+    expect(validBody('draw', { ...d.body, phase: 'reveal', who: [SAM], skip: [SAM] })).toBe(false)
+  })
+})
