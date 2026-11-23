@@ -6,6 +6,17 @@ import { TODO_PREFIX } from '../kinds.js'
 import { appBar, el, page, row, sheet } from './dom.js'
 
 export function listRow(l, onOpen, where = '') {
+  if (l.type === 'wish') {
+    return row({
+      lead: el('span', { class: 'plan-icon', 'aria-hidden': 'true', text: '🎁' }),
+      title: l.title,
+      subtitle: [where, `${l.items.length} ${l.items.length === 1 ? 'wish' : 'wishes'}`]
+        .filter(Boolean)
+        .join(' · '),
+      label: `Wish list: ${l.title}`,
+      onclick: () => onOpen(l.key),
+    })
+  }
   const isList = l.type === 'list'
   const open = l.items.filter((i) => i.state === 'open').length
   const summary = !l.items.length
@@ -25,7 +36,10 @@ export function listRow(l, onOpen, where = '') {
 }
 
 // `asList`: a List note (checkbox lines) rather than a Text note (plain lines).
-export function renderListForm(root, { initial = '', asList = false, onCreate, onBack }) {
+export function renderListForm(
+  root,
+  { initial = '', asList = false, wish = false, onCreate, onBack },
+) {
   const title = el('input', {
     id: 'list-title',
     maxlength: '120',
@@ -52,7 +66,7 @@ export function renderListForm(root, { initial = '', asList = false, onCreate, o
   })
   root.replaceChildren(
     appBar({
-      title: initial ? 'Rename' : asList ? 'New list' : 'New note',
+      title: initial ? 'Rename' : wish ? 'New wish list' : asList ? 'New list' : 'New note',
       onBack,
       actions: [create],
     }),
@@ -63,9 +77,11 @@ export function renderListForm(root, { initial = '', asList = false, onCreate, o
         el('label', { class: 'field' }, el('span', { text: 'Name' }), title),
         el('p', {
           class: 'section-note',
-          text: asList
-            ? 'Everyone here can add lines and tick them off. Drag to reorder; swipe left to remove.'
-            : 'Everyone here can add lines. Drag to reorder; swipe left to remove.',
+          text: wish
+            ? 'Add things you’d love (links are fine). Others can mark what they’re getting; you won’t see who until after the day, so it stays a surprise.'
+            : asList
+              ? 'Everyone here can add lines and tick them off. Drag to reorder; swipe left to remove.'
+              : 'Everyone here can add lines. Drag to reorder; swipe left to remove.',
         }),
         error,
       ),
@@ -140,13 +156,21 @@ export function renderList(
       const l = getList()
       if (!l || l.author !== me) return
       sheet([
-        l.type === 'list'
-          ? { text: 'Make it a text note', hint: 'No checkboxes', onclick: () => onType('text') }
-          : {
-              text: 'Make it a list',
-              hint: 'Every line gets a checkbox',
-              onclick: () => onType('list'),
-            },
+        ...(l.type === 'wish'
+          ? []
+          : [
+              l.type === 'list'
+                ? {
+                    text: 'Make it a text note',
+                    hint: 'No checkboxes',
+                    onclick: () => onType('text'),
+                  }
+                : {
+                    text: 'Make it a list',
+                    hint: 'Every line gets a checkbox',
+                    onclick: () => onType('list'),
+                  },
+            ]),
         { text: 'Rename', onclick: () => onRename(l) },
         {
           text: 'Remove this note',
@@ -180,21 +204,40 @@ export function renderList(
     undoTimer = setTimeout(() => (undo.hidden = true), 6000)
   }
 
-  const lineMenu = (it) =>
-    sheet([
-      it.claimedBy.includes(me)
-        ? {
-            text: 'Let it go',
-            hint: 'Someone else can take it',
-            onclick: () => onClaim(it.key, false),
-          }
-        : {
-            text: 'I’ll take this one',
-            hint: it.claimedBy.length
-              ? `With ${who(it.claimedBy)}`
-              : 'Everyone here sees it’s yours',
-            onclick: () => onClaim(it.key, true),
-          },
+  const lineMenu = (it) => {
+    const l = getList()
+    const wish = l?.type === 'wish'
+    const ownWish = wish && l.author === me
+    return sheet([
+      ...(ownWish
+        ? []
+        : wish
+          ? [
+              it.claimedBy.includes(me)
+                ? { text: 'I’m not getting it after all', onclick: () => onClaim(it.key, false) }
+                : {
+                    text: 'I’m getting this',
+                    hint: it.claimedBy.length
+                      ? `${who(it.claimedBy)} too`
+                      : `Others see it; ${nameOf(l.author)} won’t`,
+                    onclick: () => onClaim(it.key, true),
+                  },
+            ]
+          : [
+              it.claimedBy.includes(me)
+                ? {
+                    text: 'Let it go',
+                    hint: 'Someone else can take it',
+                    onclick: () => onClaim(it.key, false),
+                  }
+                : {
+                    text: 'I’ll take this one',
+                    hint: it.claimedBy.length
+                      ? `With ${who(it.claimedBy)}`
+                      : 'Everyone here sees it’s yours',
+                    onclick: () => onClaim(it.key, true),
+                  },
+            ]),
       ...(it.by === me
         ? [
             {
@@ -210,6 +253,7 @@ export function renderList(
         : []),
       { text: 'Remove', onclick: () => remove(it) },
     ])
+  }
 
   // Drag by the grip: the line follows the finger; letting go saves the new order for everyone.
   let dragging = null
@@ -302,14 +346,16 @@ export function renderList(
     shown = sig
     titleEl.textContent = l.title
     more.hidden = l.author !== me
-    bar.querySelector('h1').textContent = l.type === 'list' ? 'List' : 'Note'
+    bar.querySelector('h1').textContent =
+      l.type === 'wish' ? 'Wish list' : l.type === 'list' ? 'List' : 'Note'
+    wishNote.hidden = !(l.type === 'wish' && l.author === me)
     lines.replaceChildren(
       ...(l.items.length
         ? l.items.map((it) => {
             // Who added it (if not me), and who's taken it on ("🙋 Ben, you").
             const subText = [
               it.by !== me ? nameOf(it.by) : '',
-              it.claimedBy.length ? `🙋 ${who(it.claimedBy)}` : '',
+              it.claimedBy.length ? `${l.type === 'wish' ? '🎁' : '🙋'} ${who(it.claimedBy)}` : '',
             ]
               .filter(Boolean)
               .join(' · ')
@@ -351,10 +397,15 @@ export function renderList(
         : [el('li', { class: 'row-empty', text: 'Nothing here yet. Add the first line.' })]),
     )
   }
+  const wishNote = el('p', {
+    class: 'section-note',
+    hidden: '',
+    text: 'Others can mark what they’re getting. You won’t see who until after the day.',
+  })
   const bar = appBar({ title: 'Note', onBack })
   root.replaceChildren(
     bar,
-    page(el('div', { class: 'plan-full' }, titleEl, more), form, error, undo, lines),
+    page(el('div', { class: 'plan-full' }, titleEl, more), wishNote, form, error, undo, lines),
   )
   refresh()
   input.focus()

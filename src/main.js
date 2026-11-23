@@ -2063,6 +2063,51 @@ function myClaims(channelId, listRef) {
   return best
 }
 
+// Wish lists (`ntype` wish): claims on someone's wish list live in a surprise space for them, so
+// everyone else sees what's taken and they don't (until it's revealed).
+function wishAware(channelId, key) {
+  const base = listsIn(channelId).find((l) => l.key === key)
+  const gid = isGroupChannel(channelId) ? groupOf(channelId) : null
+  if (!base || base.type !== 'wish' || !gid) return base
+  if (base.author === app.me.userId) {
+    return { ...base, items: base.items.map((it) => ({ ...it, claimedBy: [] })) }
+  }
+  const hidden = spacesIn(gid)
+    .filter((sp) => sp.for === base.author)
+    .flatMap((sp) => [...seenFor(spaceChannel(gid, sp)).values()])
+    .filter((p) => p.kind === 'claims' && p.body?.list === key)
+  const posts = [...seenFor(channelId).values(), ...hidden]
+  return lists(posts, { members: membersOf(channelId) }).find((l) => l.key === key) ?? base
+}
+
+async function claimLine(channelId, key, itemKey, take) {
+  const l = listsIn(channelId).find((x) => x.key === key)
+  const gid = isGroupChannel(channelId) ? groupOf(channelId) : null
+  let where = channelId
+  if (l?.type === 'wish' && gid && l.author !== app.me.userId) {
+    // The owner's newest open space I can use; or start one, revealed in 60 days.
+    let sp = null
+    for (const x of spacesIn(gid)
+      .filter((s) => s.for === l.author && !s.revealed)
+      .reverse()) {
+      if (await spaceKey(gid, x)) {
+        sp = x
+        break
+      }
+    }
+    if (!sp) {
+      const made = await startSurprise(gid, l.author, Date.now() + 60 * 86_400_000)
+      sp = { for: l.author, kid: made.kid }
+    }
+    where = spaceChannel(gid, sp)
+  }
+  await putSingleIn(
+    where,
+    makeClaims(key, myClaims(where, key)?.body.on, itemKey, take, Date.now()),
+  )
+  app.refresh()
+}
+
 // A plan's "who's bringing what" list: the List its maker made with the plan's own id.
 async function openBringList(channelId, planKey, back) {
   const existing = listsIn(channelId).find((l) => l.key === planKey)
@@ -2076,17 +2121,20 @@ async function openBringList(channelId, planKey, back) {
   openList(channelId, planKey, back)
 }
 
-function openListForm(channelId, back, existing = null, asList = false) {
+function openListForm(channelId, back, existing = null, asList = false, wish = false) {
   show((root) =>
     renderListForm(root, {
       initial: existing?.title ?? '',
       asList,
+      wish,
       onCreate: async (title) => {
         const lid = existing ? existing.key.slice(23) : undefined
         const post = makeList(title, Date.now(), lid)
         await postIn(channelId, post)
         const key = `${app.me.userId}:${post.body.lid}`
-        if (!existing && asList) await putSingleIn(channelId, makeNoteType(key, 'list', Date.now()))
+        if (!existing && (asList || wish)) {
+          await putSingleIn(channelId, makeNoteType(key, wish ? 'wish' : 'list', Date.now()))
+        }
         openList(channelId, key, back)
       },
       onBack: existing ? () => openList(channelId, existing.key, back) : back,
@@ -2100,18 +2148,14 @@ function openList(channelId, key, back, { linePrefix = '', placeholder } = {}) {
   show((root) => {
     app.refresh = renderList(root, {
       me: app.me.userId,
-      getList: () => listsIn(channelId).find((l) => l.key === key),
+      getList: () => wishAware(channelId, key),
       nameOf: nameInChannel(channelId),
       linePrefix,
       placeholder,
       onAdd: (text) => change({ add: text }),
       onMark: (itemKey, state) => change({ mark: [itemKey, state] }),
       onEdit: (iid, text) => change({ edit: [iid, text] }),
-      onClaim: (itemKey, take) =>
-        putSingleIn(
-          channelId,
-          makeClaims(key, myClaims(channelId, key)?.body.on, itemKey, take, Date.now()),
-        ).catch(() => {}),
+      onClaim: (itemKey, take) => claimLine(channelId, key, itemKey, take).catch(() => {}),
       onReorder: (order) => putSingleIn(channelId, makeNoteOrder(key, order, Date.now())),
       onType: (type) =>
         putSingleIn(channelId, makeNoteType(key, type, Date.now())).then(() => app.refresh()),
@@ -3663,7 +3707,8 @@ function openGroup(gid) {
       getChips: () => chipsIn(gchan(gid)),
       onOpenChip: (key) => openChip(gchan(gid), key, () => openGroup(gid)),
       onOpenList: (key) => openList(gchan(gid), key, () => openGroup(gid)),
-      onNewList: (asList) => openListForm(gchan(gid), () => openGroup(gid), null, asList),
+      onNewList: (asList) =>
+        openListForm(gchan(gid), () => openGroup(gid), null, asList === true, asList === 'wish'),
       onInfo: () => openGroupInfo(gid),
       onBack: goHome,
     })

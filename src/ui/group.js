@@ -147,6 +147,11 @@ export function renderGroup(
         onclick: () => onNewList(false),
       },
       { text: 'List', hint: 'Groceries, to-dos, who brings what', onclick: () => onNewList(true) },
+      {
+        text: 'Wish list',
+        hint: 'Things you’d love; others mark what they’re getting',
+        onclick: () => onNewList('wish'),
+      },
     ]),
   )
   const tabs = el(
