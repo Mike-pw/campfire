@@ -35,7 +35,7 @@ export const KEYED_SINGLES = {
   sealed: (b) => b?.tag, // a post inside a surprise space (one-per-person ones carry a tag)
   norder: (b) => b?.list, // a note's line order (anyone's newest counts)
 }
-export const NOTE_TYPES = ['text', 'list', 'wish'] // wish: claims are hidden from its owner
+export const NOTE_TYPES = ['text', 'list', 'wish', 'asks'] // wish: claims hidden from its owner; asks: asks & offers
 export const MAX_ORDER = 500
 export const MAX_POLL_OPTS = 10
 export const MAX_FIND_OPTS = 21
@@ -522,6 +522,7 @@ export function lists(posts, { members = null } = {}) {
         ...it,
         ...lineOf(it.text),
         claimedBy: (takers.get(it.key) ?? []).sort((a, b) => a[0] - b[0]).map(([, id]) => id),
+        claimedAt: Math.min(...(takers.get(it.key) ?? []).map(([at]) => at)), // Infinity: nobody
       }))
       // Older notes have no type: a List if every line is a to-do.
       const type =

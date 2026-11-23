@@ -2121,19 +2121,29 @@ async function openBringList(channelId, planKey, back) {
   openList(channelId, planKey, back)
 }
 
-function openListForm(channelId, back, existing = null, asList = false, wish = false) {
+function openListForm(
+  channelId,
+  back,
+  existing = null,
+  asList = false,
+  wish = false,
+  asks = false,
+) {
   show((root) =>
     renderListForm(root, {
-      initial: existing?.title ?? '',
+      initial: existing?.title ?? (asks ? 'Asks & offers' : ''),
+      editing: Boolean(existing),
       asList,
       wish,
+      asks,
       onCreate: async (title) => {
         const lid = existing ? existing.key.slice(23) : undefined
         const post = makeList(title, Date.now(), lid)
         await postIn(channelId, post)
         const key = `${app.me.userId}:${post.body.lid}`
-        if (!existing && (asList || wish)) {
-          await putSingleIn(channelId, makeNoteType(key, wish ? 'wish' : 'list', Date.now()))
+        if (!existing && (asList || wish || asks)) {
+          const type = asks ? 'asks' : wish ? 'wish' : 'list'
+          await putSingleIn(channelId, makeNoteType(key, type, Date.now()))
         }
         openList(channelId, key, back)
       },
@@ -3708,7 +3718,14 @@ function openGroup(gid) {
       onOpenChip: (key) => openChip(gchan(gid), key, () => openGroup(gid)),
       onOpenList: (key) => openList(gchan(gid), key, () => openGroup(gid)),
       onNewList: (asList) =>
-        openListForm(gchan(gid), () => openGroup(gid), null, asList === true, asList === 'wish'),
+        openListForm(
+          gchan(gid),
+          () => openGroup(gid),
+          null,
+          asList === true,
+          asList === 'wish',
+          asList === 'asks',
+        ),
       onInfo: () => openGroupInfo(gid),
       onBack: goHome,
     })
