@@ -206,6 +206,7 @@ import { renderFace } from './ui/face.js'
 import { renderSearch } from './ui/search.js'
 import { renderComeByForm, renderPlan, renderPlanForm } from './ui/plans.js'
 import { renderFind, renderFindForm } from './ui/findday.js'
+import { renderWhere } from './ui/where.js'
 import { renderChip, renderChipForm } from './ui/chipin.js'
 import { renderDraw, renderDrawForm } from './ui/draws.js'
 import { renderSpace, renderSurpriseForm } from './ui/surprise.js'
@@ -1094,6 +1095,8 @@ function goHome() {
         ),
       onOpenGroup: openGroup,
       onSearch: openSearch,
+      onNew: newFromHome,
+      canPoll: listGroups().some((g) => !g.endedAt),
       ...homeTabs(groups),
       onAdd: () =>
         show((r) =>
@@ -2190,6 +2193,53 @@ function openSpace(gid, forId, kid, back) {
   })
 }
 
+// + on home's Plans / Notes / Polls: what first, then where (only places that fit).
+const NEW_TITLES = {
+  meet: "Let's meet",
+  comeby: 'Come by',
+  find: 'Find a day',
+  special: 'Special day',
+  note: 'Note',
+  list: 'List',
+  wish: 'Wish list',
+  asks: 'Asks & offers',
+  poll: 'Poll',
+}
+function newFromHome(what, kind = what) {
+  const groupsOnly = ['wish', 'asks', 'poll'].includes(kind)
+  const noPersonal = groupsOnly || ['comeby', 'find'].includes(kind)
+  const places = [
+    ...(noPersonal ? [] : [{ kind: 'personal', id: SELF, name: 'Personal' }]),
+    ...listGroups()
+      .filter((g) => !g.endedAt)
+      .map((g) => ({ kind: 'group', id: gchan(g.id), name: g.name })),
+    ...(groupsOnly
+      ? []
+      : listContacts().map((c) => ({
+          kind: 'friend',
+          id: `direct:${c.userId}`,
+          name: c.name,
+          userId: c.userId,
+        }))),
+  ]
+  const back = goHome
+  show((root) =>
+    renderWhere(root, {
+      title: NEW_TITLES[kind],
+      me: { name: getName(), userId: app.me.userId },
+      places,
+      onBack: back,
+      onPick: (p) => {
+        if (kind === 'poll') return openPollForm(p.id.slice(6), back)
+        if (what === 'note') {
+          return openListForm(p.id, back, null, kind === 'list', kind === 'wish', kind === 'asks')
+        }
+        return newPlan(p.id, back, kind === 'meet' ? undefined : kind)
+      },
+    }),
+  )
+}
+
 // + → Come by / Let's meet / Find a day / Chip in / Special day.
 function newPlan(channelId, back, kind) {
   if (kind === 'draw' && isGroupChannel(channelId)) return openDrawForm(channelId.slice(6), back)
@@ -2944,7 +2994,7 @@ function startPollNet() {
   setInterval(() => pollNet.tick().catch(() => {}), 60_000)
 }
 
-function openPollForm(gid) {
+function openPollForm(gid, back = () => openGroup(gid)) {
   show((root) =>
     renderPollForm(root, {
       onCreate: async (fields) => {
@@ -2956,7 +3006,7 @@ function openPollForm(gid) {
         await postToGroup(gid, post)
         openPoll(gid, `${app.me.userId}:${post.body.pid}`)
       },
-      onBack: () => openGroup(gid),
+      onBack: back,
     }),
   )
 }
