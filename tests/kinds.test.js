@@ -581,3 +581,29 @@ describe('Find a day (open availability)', async () => {
     expect(validBody('favail', { find: ref, on: { [NOW]: 'sure' } })).toBe(false)
   })
 })
+
+describe('chip in', async () => {
+  const { chipIns, makeChipIn, makePledge, validBody } = await import('../src/kinds.js')
+  const c = by(ME, makeChipIn({ title: 'Gift for Linda', goal: 20000, cur: 'CAD' }, NOW))
+  const ref = `${ME}:${c.body.cid}`
+
+  it('adds up pledges and what has been sent; newest pledge per person counts', () => {
+    const sam1 = by(SAM, makePledge(ref, 5000, false, NOW + 1))
+    const sam2 = by(SAM, makePledge(ref, 6000, true, NOW + 2))
+    const me = by(ME, makePledge(ref, 4000, false, NOW + 3))
+    const [x] = chipIns([c, sam1, sam2, me], { me: ME })
+    expect(x).toMatchObject({ goal: 20000, cur: 'CAD', total: 10000, paid: 6000 })
+    expect(x.pledges.map((p) => p.userId)).toEqual([SAM, ME])
+    expect(x.mine).toMatchObject({ amount: 4000, paid: false })
+  })
+
+  it('a zero pledge is taking it back; amounts must be sane', () => {
+    const back = by(SAM, makePledge(ref, 0, false, NOW + 5))
+    expect(chipIns([c, back], { me: ME })[0].pledges).toEqual([])
+    expect(validBody('pledge', { chip: ref, amount: -5, paid: false })).toBe(false)
+    expect(() => makeChipIn({ title: 'x', goal: 0 }, NOW)).toThrow()
+    expect(validBody('chip', { cid: c.body.cid, title: 'x', goal: 100, cur: 'dollars' })).toBe(
+      false,
+    )
+  })
+})

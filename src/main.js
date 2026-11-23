@@ -41,6 +41,9 @@ import { absorb, cleanSlot, gotUpTo, makeGot, makePost, withoutGot } from './fee
 import {
   conversation,
   latestPerAuthor,
+  chipIns,
+  makeChipIn,
+  makePledge,
   findDays,
   makeAvailability,
   makeFindDay,
@@ -181,6 +184,7 @@ import { renderFace } from './ui/face.js'
 import { renderSearch } from './ui/search.js'
 import { renderComeByForm, renderPlan, renderPlanForm } from './ui/plans.js'
 import { renderFind, renderFindForm } from './ui/findday.js'
+import { renderChip, renderChipForm } from './ui/chipin.js'
 import { renderList, renderListForm } from './ui/lists.js'
 import { renderJustMe } from './ui/justme.js'
 import { renderPoll, renderPollForm } from './ui/polls.js'
@@ -1177,6 +1181,8 @@ function openChat(contact) {
       getLists: () => listsIn(channelId),
       getFinds: () => findsIn(channelId),
       onOpenFind: (key) => openFind(channelId, key, () => openChat(contact)),
+      getChips: () => chipsIn(channelId),
+      onOpenChip: (key) => openChip(channelId, key, () => openChat(contact)),
       onOpenList: (key) => openList(channelId, key, () => openChat(contact)),
       onNewList: (asList) => openListForm(channelId, () => openChat(contact), null, asList),
       onInfo: () => openFriend(contact),
@@ -1572,8 +1578,48 @@ function openFind(channelId, key, back) {
   })
 }
 
-// + → Come by / Let's meet / Find a day / Special day.
+// ---- Chip in (CAMPFIRE_V1.md 5.4 `chip` / `pledge`) ------------------------------------------
+
+function chipsIn(channelId) {
+  const members = isGroupChannel(channelId) ? (getGroup(channelId.slice(6))?.members ?? []) : null
+  return chipIns([...seenFor(channelId).values()], { me: app.me.userId, members })
+}
+
+function openChip(channelId, key, back) {
+  show((root) => {
+    app.refresh = renderChip(root, {
+      me: app.me.userId,
+      getChip: () => chipsIn(channelId).find((c) => c.key === key) ?? null,
+      nameOf: nameInChannel(channelId),
+      onPledge: (amount, paid) => putSingleIn(channelId, makePledge(key, amount, paid, Date.now())),
+      onClose: (c) =>
+        postIn(
+          channelId,
+          makeChipIn(
+            { title: c.title, goal: c.goal, cur: c.cur, closed: true },
+            Date.now(),
+            key.slice(23),
+          ),
+        ),
+      onBack: back,
+    })
+  })
+}
+
+// + → Come by / Let's meet / Find a day / Chip in / Special day.
 function newPlan(channelId, back, kind) {
+  if (kind === 'chip') {
+    return show((root) =>
+      renderChipForm(root, {
+        onSave: async (fields) => {
+          const post = makeChipIn(fields, Date.now())
+          await postIn(channelId, post)
+          openChip(channelId, `${app.me.userId}:${post.body.cid}`, back)
+        },
+        onBack: back,
+      }),
+    )
+  }
   if (kind === 'find') {
     return show((root) =>
       renderFindForm(root, {
@@ -3228,6 +3274,8 @@ function openGroup(gid) {
       getLists: () => listsIn(gchan(gid)),
       getFinds: () => findsIn(gchan(gid)),
       onOpenFind: (key) => openFind(gchan(gid), key, () => openGroup(gid)),
+      getChips: () => chipsIn(gchan(gid)),
+      onOpenChip: (key) => openChip(gchan(gid), key, () => openGroup(gid)),
       onOpenList: (key) => openList(gchan(gid), key, () => openGroup(gid)),
       onNewList: (asList) => openListForm(gchan(gid), () => openGroup(gid), null, asList),
       onInfo: () => openGroupInfo(gid),
