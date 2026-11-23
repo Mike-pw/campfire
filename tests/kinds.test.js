@@ -542,3 +542,42 @@ describe('special days', async () => {
     expect(validBody('list', makeList('Memories: x', NOW, memoriesId(eid)).body)).toBe(true)
   })
 })
+
+describe('Find a day (open availability)', async () => {
+  const { findDays, makeFindDay, makeAvailability, validBody } = await import('../src/kinds.js')
+  const D = 24 * 60 * 60 * 1000
+  const opts = [NOW + 3 * D, NOW + D, NOW + 2 * D]
+  const fd = by(ME, makeFindDay({ title: 'Cabin weekend', opts, allDay: true, tz: 'UTC' }, NOW))
+  const ref = `${ME}:${fd.body.fid}`
+
+  it('lists options in date order with who can make each, best first by yes then maybe', () => {
+    const sam = by(SAM, makeAvailability(ref, null, NOW + D, 'maybe', NOW + 1))
+    const sam2 = by(SAM, makeAvailability(ref, sam.body.on, NOW + 2 * D, 'yes', NOW + 2))
+    const me = by(ME, makeAvailability(ref, null, NOW + 2 * D, 'yes', NOW + 3))
+    const [f] = findDays([fd, sam, sam2, me], { me: ME })
+    expect(f.opts.map((o) => o.at)).toEqual([NOW + D, NOW + 2 * D, NOW + 3 * D])
+    expect(f.opts[1]).toMatchObject({ yes: [SAM, ME], maybe: [], mine: 'yes' })
+    expect(f.opts[0].maybe).toEqual([SAM])
+    expect(f.best).toBe(NOW + 2 * D)
+    expect(f.answered).toBe(2)
+  })
+
+  it('no answers yet: no best; the organiser can record the day chosen', () => {
+    expect(findDays([fd], { me: ME })[0].best).toBeNull()
+    const done = by(
+      ME,
+      makeFindDay(
+        { title: 'Cabin weekend', opts, allDay: true, tz: 'UTC', closed: true, chosen: NOW + D },
+        NOW + 9,
+        fd.body.fid,
+      ),
+    )
+    expect(findDays([fd, done], { me: ME })[0]).toMatchObject({ closed: true, chosen: NOW + D })
+  })
+
+  it('needs a name and two options; rejects malformed answers', () => {
+    expect(() => makeFindDay({ title: '', opts, allDay: true, tz: 'UTC' }, NOW)).toThrow()
+    expect(() => makeFindDay({ title: 'x', opts: [NOW], allDay: true, tz: 'UTC' }, NOW)).toThrow()
+    expect(validBody('favail', { find: ref, on: { [NOW]: 'sure' } })).toBe(false)
+  })
+})

@@ -26,11 +26,13 @@ export const KEYED_SINGLES = {
   popts: (b) => b?.poll,
   ntype: (b) => b?.list, // a note's type (its maker's newest counts)
   claims: (b) => b?.list, // the lines I've taken on in one note ("I'll bring it")
+  favail: (b) => b?.find, // my answers to one "Find a day"
   norder: (b) => b?.list, // a note's line order (anyone's newest counts)
 }
 export const NOTE_TYPES = ['text', 'list']
 export const MAX_ORDER = 500
 export const MAX_POLL_OPTS = 10
+export const MAX_FIND_OPTS = 21
 export const MAX_ADDED_OPTS = 20 // options members add to an open poll, all together
 const BKEY_RE = /^[A-Za-z0-9_-]{43}$/
 const MARK_KEY_RE = /^[0-9A-Za-z]{22}\.[A-Za-z0-9_-]{12}$/ // "<adderUserId>.<iid>"
@@ -123,6 +125,27 @@ const RULES = {
     EID_RE.test(b.lid) &&
     textOk(b.title, 120) &&
     (b.closed === undefined || typeof b.closed === 'boolean'),
+  // "Find a day" (2026-11-22): days or times to choose from, answered openly by everyone.
+  fday: (b) =>
+    onlyKeys(b, ['fid', 'title', 'opts', 'allDay', 'tz'], ['closed', 'chosen']) &&
+    EID_RE.test(b.fid) &&
+    textOk(b.title, 120) &&
+    Array.isArray(b.opts) &&
+    b.opts.length >= 2 &&
+    b.opts.length <= MAX_FIND_OPTS &&
+    b.opts.every(Number.isSafeInteger) &&
+    new Set(b.opts).size === b.opts.length &&
+    typeof b.allDay === 'boolean' &&
+    typeof b.tz === 'string' &&
+    TZ_RE.test(b.tz) &&
+    (b.closed === undefined || typeof b.closed === 'boolean') &&
+    (b.chosen === undefined || b.opts.includes(b.chosen)),
+  favail: (b) =>
+    onlyKeys(b, ['find', 'on']) &&
+    REF_RE.test(b.find) &&
+    isObj(b.on) &&
+    Object.keys(b.on).length <= MAX_FIND_OPTS &&
+    Object.entries(b.on).every(([k, a]) => /^\d{1,16}$/.test(k) && ANSWERS.includes(a)),
   // Lines someone has taken on ("I'll bring it"): { "<adder>.<iid>": when }.
   claims: (b) =>
     onlyKeys(b, ['list', 'on']) &&
@@ -426,6 +449,85 @@ export function lists(posts, { members = null } = {}) {
     })
     .filter((l) => !l.closed)
     .sort((a, b) => b.ts - a.ts)
+}
+
+// "Find a day": `opts` = start times (all-day: each day's midnight in `tz`). Pass `fid` to update
+// (close it, or record the day chosen).
+export function makeFindDay(fields, now, fid = randomBase64url(9)) {
+  const body = {
+    fid,
+    title: typeof fields.title === 'string' ? fields.title.trim() : '',
+    opts: [...new Set(fields.opts)].sort((a, b) => a - b),
+    allDay: Boolean(fields.allDay),
+    tz: fields.tz,
+  }
+  if (fields.closed) body.closed = true
+  if (fields.chosen !== undefined) body.chosen = fields.chosen
+  if (!body.title) throw new Error('Title needed')
+  if (body.opts.length < 2) throw new Error('Two options needed')
+  if (!validBody('fday', body)) throw new Error('Check the details')
+  return post('fday', body, now)
+}
+
+// My answers after answering one option ('' clears it).
+export function makeAvailability(find, mine, at, answer, now) {
+  const on = { ...(mine ?? {}) }
+  delete on[String(at)]
+  if (answer) on[String(at)] = answer
+  return post('favail', { find, on }, now)
+}
+
+// Every "Find a day" with everyone's answers: options in date order, plus `best` (most yes, then
+// maybe, then earliest; null until someone says yes or maybe). Newest version per author + fid.
+export function findDays(posts, { me, members = null } = {}) {
+  const ok = (id) => !members || members.includes(id)
+  const latest = new Map()
+  for (const p of posts) {
+    if (p.kind !== 'fday' || !ok(p.userId) || !validBody('fday', p.body)) continue
+    const key = `${p.userId}:${p.body.fid}`
+    if (!latest.has(key) || p.ts > latest.get(key).ts) latest.set(key, p)
+  }
+  const answers = new Map() // find key -> Map userId -> on
+  for (const p of latestKeyed(posts, 'favail', ok).values()) {
+    if (!answers.has(p.body.find)) answers.set(p.body.find, new Map())
+    answers.get(p.body.find).set(p.userId, p.body.on)
+  }
+  return [...latest.entries()]
+    .map(([key, p]) => {
+      const byUser = answers.get(key) ?? new Map()
+      const opts = p.body.opts.map((at) => {
+        const who = { yes: [], maybe: [], no: [] }
+        for (const [userId, on] of byUser) if (on[String(at)]) who[on[String(at)]].push(userId)
+        return { at, ...who, mine: byUser.get(me)?.[String(at)] ?? '' }
+      })
+      const score = (o) => o.yes.length * 2 + o.maybe.length
+      const best = opts.reduce((b, o) => (score(o) > (b ? score(b) : 0) ? o : b), null)
+      return {
+        key,
+        author: p.userId,
+        ts: p.ts,
+        title: p.body.title,
+        allDay: p.body.allDay,
+        tz: p.body.tz,
+        closed: Boolean(p.body.closed),
+        chosen: p.body.chosen ?? null,
+        opts,
+        best: best ? best.at : null,
+        answered: byUser.size,
+      }
+    })
+    .sort((a, b) => b.ts - a.ts)
+}
+
+// Newest post of a keyed one-per-person kind, per author + key: Map "<userId>|<key>" -> post.
+function latestKeyed(posts, kind, ok) {
+  const out = new Map()
+  for (const p of posts) {
+    if (p.kind !== kind || !ok(p.userId) || !validBody(kind, p.body)) continue
+    const k = `${p.userId}|${KEYED_SINGLES[kind](p.body)}`
+    if (!out.has(k) || p.ts > out.get(k).ts) out.set(k, p)
+  }
+  return out
 }
 
 // "I'll take this one" (or let it go): my claims in one note after the change.

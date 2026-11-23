@@ -2,6 +2,7 @@ import { MAX_TEXT, SEND_INTERVAL_MS } from '../config.js'
 import { REACTIONS } from '../kinds.js'
 import { appBar, avatar, composerBar, el, iconButton, richText, sheet } from './dom.js'
 import { planRow } from './plans.js'
+import { findRow } from './findday.js'
 import { listRow } from './lists.js'
 
 const hhmm = (ts) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -37,6 +38,8 @@ export function renderChat(
     onOpenPlan,
     onNewPlan,
     getLists = () => [],
+    getFinds = () => [],
+    onOpenFind,
     onOpenList,
     onNewList,
     onInfo,
@@ -88,6 +91,11 @@ export function renderChat(
             onclick: () => onNewPlan('comeby'),
           },
           { text: "Let's meet", hint: 'A plan with a day, time and place', onclick: onNewPlan },
+          {
+            text: 'Find a day',
+            hint: 'Everyone marks which days work',
+            onclick: () => onNewPlan('find'),
+          },
           {
             text: 'Special day',
             hint: 'Birthdays, anniversaries, holidays: every year',
@@ -234,17 +242,20 @@ export function renderChat(
   const refresh = () => {
     const plans = getPlans()
     const lists = getLists()
+    const finds = getFinds().filter((f) => f.chosen === null && !f.closed)
     const ps = JSON.stringify([
+      finds.map((f) => [f.key, f.title, f.best]),
       plans.map((p) => [p.key, p.title, p.start, p.cancelled, p.answers]),
       lists.map((l) => [l.key, l.title, l.items]),
     ])
     if (ps !== plansSig) {
       plansSig = ps
       plansStrip.replaceChildren(
+        ...finds.map((f) => findRow(f, onOpenFind)),
         ...plans.map((p) => planRow(p, onOpenPlan)),
         ...lists.map((l) => listRow(l, onOpenList)),
       )
-      plansStrip.hidden = plans.length + lists.length === 0
+      plansStrip.hidden = finds.length + plans.length + lists.length === 0
     }
     const items = getTimeline()
     // "Sending…" / "Delivered" under your newest message, if it's the last thing said.

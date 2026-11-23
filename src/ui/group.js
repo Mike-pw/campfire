@@ -17,6 +17,7 @@ import {
 } from './dom.js'
 import { REACTIONS } from '../kinds.js'
 import { planRow } from './plans.js'
+import { findRow } from './findday.js'
 import { listRow } from './lists.js'
 import { pollRow } from './polls.js'
 
@@ -74,6 +75,8 @@ export function renderGroup(
     onNewTopic,
     onOpenTopic,
     getPlans = () => [],
+    getFinds = () => [],
+    onOpenFind,
     onOpenPlan,
     onNewPlan,
     getLists = () => [],
@@ -99,6 +102,11 @@ export function renderGroup(
         onclick: () => onNewPlan('comeby'),
       },
       { text: "Let's meet", hint: 'A plan with a day, time and place', onclick: onNewPlan },
+      {
+        text: 'Find a day',
+        hint: 'Everyone marks which days work',
+        onclick: () => onNewPlan('find'),
+      },
       {
         text: 'Special day',
         hint: 'Birthdays, anniversaries, holidays: every year',
@@ -163,7 +171,14 @@ export function renderGroup(
     const plans = getPlans()
     const lists = getLists()
     const polls = getPolls().filter((p) => !p.closed || Date.now() - p.closes < 7 * 86_400_000)
+    const finds = getFinds().filter((f) => f.chosen === null && !f.closed)
     upcoming.replaceChildren(
+      ...(finds.length
+        ? [
+            el('p', { class: 'section-label', text: 'Finding a day' }),
+            el('ul', { class: 'list card' }, ...finds.map((f) => findRow(f, onOpenFind))),
+          ]
+        : []),
       ...(plans.length
         ? [
             el('p', { class: 'section-label', text: 'Upcoming' }),

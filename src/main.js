@@ -41,6 +41,9 @@ import { absorb, cleanSlot, gotUpTo, makeGot, makePost, withoutGot } from './fee
 import {
   conversation,
   latestPerAuthor,
+  findDays,
+  makeAvailability,
+  makeFindDay,
   isSpecialDay,
   memoriesId,
   makeClaims,
@@ -177,6 +180,7 @@ import { el, setFaceLookup, shortTime } from './ui/dom.js'
 import { renderFace } from './ui/face.js'
 import { renderSearch } from './ui/search.js'
 import { renderComeByForm, renderPlan, renderPlanForm } from './ui/plans.js'
+import { renderFind, renderFindForm } from './ui/findday.js'
 import { renderList, renderListForm } from './ui/lists.js'
 import { renderJustMe } from './ui/justme.js'
 import { renderPoll, renderPollForm } from './ui/polls.js'
@@ -1171,6 +1175,8 @@ function openChat(contact) {
       onOpenPlan: (key) => openPlan(channelId, key, () => openChat(contact)),
       onNewPlan: (kind) => newPlan(channelId, () => openChat(contact), kind),
       getLists: () => listsIn(channelId),
+      getFinds: () => findsIn(channelId),
+      onOpenFind: (key) => openFind(channelId, key, () => openChat(contact)),
       onOpenList: (key) => openList(channelId, key, () => openChat(contact)),
       onNewList: (asList) => openListForm(channelId, () => openChat(contact), null, asList),
       onInfo: () => openFriend(contact),
@@ -1510,8 +1516,76 @@ function openPlan(channelId, key, back) {
   })
 }
 
-// + → Come by / Let's meet / Special day.
+// ---- Find a day (CAMPFIRE_V1.md 5.4 `fday` / `favail`) ---------------------------------------
+
+function findsIn(channelId) {
+  const members = isGroupChannel(channelId) ? (getGroup(channelId.slice(6))?.members ?? []) : null
+  return findDays([...seenFor(channelId).values()], { me: app.me.userId, members })
+}
+
+function myAvailability(channelId, findRef) {
+  let best = null
+  for (const p of seenFor(channelId).values()) {
+    if (p.userId !== app.me.userId || p.kind !== 'favail' || p.body?.find !== findRef) continue
+    if (!best || p.ts > best.ts) best = p
+  }
+  return best
+}
+
+function openFind(channelId, key, back) {
+  show((root) => {
+    app.refresh = renderFind(root, {
+      me: app.me.userId,
+      getFind: () => findsIn(channelId).find((f) => f.key === key) ?? null,
+      nameOf: nameInChannel(channelId),
+      onAnswer: (at, answer) =>
+        putSingleIn(
+          channelId,
+          makeAvailability(key, myAvailability(channelId, key)?.body.on, at, answer, Date.now()),
+        ),
+      // The organiser picks the day: it becomes a plan, and the question says what was decided.
+      onChoose: async (at) => {
+        const f = findsIn(channelId).find((x) => x.key === key)
+        if (!f || f.author !== app.me.userId) return
+        const now = Date.now()
+        const plan = makeEvent({ title: f.title, start: at, allDay: f.allDay, tz: f.tz }, now)
+        await postIn(channelId, plan)
+        await postIn(
+          channelId,
+          makeFindDay(
+            {
+              title: f.title,
+              opts: f.opts.map((o) => o.at),
+              allDay: f.allDay,
+              tz: f.tz,
+              closed: true,
+              chosen: at,
+            },
+            now,
+            key.slice(23),
+          ),
+        )
+        openPlan(channelId, `${app.me.userId}:${plan.body.eid}`, back)
+      },
+      onBack: back,
+    })
+  })
+}
+
+// + → Come by / Let's meet / Find a day / Special day.
 function newPlan(channelId, back, kind) {
+  if (kind === 'find') {
+    return show((root) =>
+      renderFindForm(root, {
+        onSave: async (fields) => {
+          const post = makeFindDay(fields, Date.now())
+          await postIn(channelId, post)
+          openFind(channelId, `${app.me.userId}:${post.body.fid}`, back)
+        },
+        onBack: back,
+      }),
+    )
+  }
   if (kind === 'comeby') {
     return show((root) =>
       renderComeByForm(root, {
@@ -2251,6 +2325,13 @@ function homeTabs() {
     me: { name: getName(), userId: app.me.userId },
     onJustMe: openJustMe,
     plans: planGroups,
+    finds: places
+      .flatMap((pl) =>
+        findsIn(pl.channelId)
+          .filter((f) => f.chosen === null && !f.closed)
+          .map((f) => ({ f, where: pl.where, open: (key) => openFind(pl.channelId, key, back) })),
+      )
+      .sort((a, b) => b.f.ts - a.f.ts),
     notes: notesAll,
     polls: pollsAll,
   }
@@ -3145,6 +3226,8 @@ function openGroup(gid) {
       onOpenPoll: (key) => openPoll(gid, key),
       onNewPoll: () => openPollForm(gid),
       getLists: () => listsIn(gchan(gid)),
+      getFinds: () => findsIn(gchan(gid)),
+      onOpenFind: (key) => openFind(gchan(gid), key, () => openGroup(gid)),
       onOpenList: (key) => openList(gchan(gid), key, () => openGroup(gid)),
       onNewList: (asList) => openListForm(gchan(gid), () => openGroup(gid), null, asList),
       onInfo: () => openGroupInfo(gid),
