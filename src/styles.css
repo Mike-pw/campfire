@@ -1614,3 +1614,18 @@ a.btn {
     transition: none;
   }
 }
+
+/* Draws: the result, big and plain. */
+.draw-result {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 1.25rem 1rem;
+  text-align: center;
+}
+.draw-winner {
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: var(--accent);
+}
