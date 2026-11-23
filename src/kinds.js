@@ -25,6 +25,7 @@ export const KEYED_SINGLES = {
   items: (b) => b?.list,
   popts: (b) => b?.poll,
   ntype: (b) => b?.list, // a note's type (its maker's newest counts)
+  claims: (b) => b?.list, // the lines I've taken on in one note ("I'll bring it")
   norder: (b) => b?.list, // a note's line order (anyone's newest counts)
 }
 export const NOTE_TYPES = ['text', 'list']
@@ -122,6 +123,13 @@ const RULES = {
     EID_RE.test(b.lid) &&
     textOk(b.title, 120) &&
     (b.closed === undefined || typeof b.closed === 'boolean'),
+  // Lines someone has taken on ("I'll bring it"): { "<adder>.<iid>": when }.
+  claims: (b) =>
+    onlyKeys(b, ['list', 'on']) &&
+    REF_RE.test(b.list) &&
+    isObj(b.on) &&
+    Object.keys(b.on).length <= MAX_MARKS &&
+    Object.entries(b.on).every(([k, ts]) => MARK_KEY_RE.test(k) && Number.isSafeInteger(ts)),
   // Notes (2026-11-22): Text or List, chosen by the note's maker; the order of its lines.
   ntype: (b) => onlyKeys(b, ['list', 'type']) && REF_RE.test(b.list) && NOTE_TYPES.includes(b.type),
   norder: (b) =>
@@ -341,6 +349,13 @@ export function lists(posts, { members = null } = {}) {
     const k = `${p.userId}|${p.body.list}`
     if (!itemPosts.has(k) || p.ts > itemPosts.get(k).ts) itemPosts.set(k, p)
   }
+  // Who has taken on which line: each person's newest claims post per note.
+  const claimPosts = new Map() // `${author}|${list}` -> post
+  for (const p of posts) {
+    if (p.kind !== 'claims' || !ok(p.userId) || !validBody('claims', p.body)) continue
+    const k = `${p.userId}|${p.body.list}`
+    if (!claimPosts.has(k) || p.ts > claimPosts.get(k).ts) claimPosts.set(k, p)
+  }
   // A note's type (only its maker's counts) and its line order (anyone's newest counts).
   const types = new Map()
   const orders = new Map()
@@ -376,7 +391,19 @@ export function lists(posts, { members = null } = {}) {
         .map((it) => ({ ...it, state: marks.get(it.key)?.[0] ?? 'open' }))
         .filter((it) => it.state !== 'gone')
         .sort((a, b) => a.at - b.at || (a.key < b.key ? -1 : 1))
-      const lines = items.map((it) => ({ ...it, ...lineOf(it.text) }))
+      const takers = new Map() // itemKey -> [userId] in the order they claimed it
+      for (const p of claimPosts.values()) {
+        if (p.body.list !== key) continue
+        for (const [k, at] of Object.entries(p.body.on)) {
+          if (!takers.has(k)) takers.set(k, [])
+          takers.get(k).push([at, p.userId])
+        }
+      }
+      const lines = items.map((it) => ({
+        ...it,
+        ...lineOf(it.text),
+        claimedBy: (takers.get(it.key) ?? []).sort((a, b) => a[0] - b[0]).map(([, id]) => id),
+      }))
       // Older notes have no type: a List if every line is a to-do.
       const type =
         types.get(key)?.body.type ??
@@ -399,6 +426,16 @@ export function lists(posts, { members = null } = {}) {
     })
     .filter((l) => !l.closed)
     .sort((a, b) => b.ts - a.ts)
+}
+
+// "I'll take this one" (or let it go): my claims in one note after the change.
+export function makeClaims(list, mine, itemKey, take, now) {
+  const on = { ...(mine ?? {}) }
+  if (take) on[itemKey] = now
+  else delete on[itemKey]
+  const keys = Object.keys(on)
+  for (const k of keys.slice(0, Math.max(0, keys.length - MAX_MARKS))) delete on[k]
+  return post('claims', { list, on }, now)
 }
 
 // A note's type (Text or List) and its line order.

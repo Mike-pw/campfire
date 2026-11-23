@@ -41,6 +41,7 @@ import { absorb, cleanSlot, gotUpTo, makeGot, makePost, withoutGot } from './fee
 import {
   conversation,
   latestPerAuthor,
+  makeClaims,
   occurrence,
   planSections,
   rrule,
@@ -1479,6 +1480,9 @@ function openPlan(channelId, key, back) {
         if (url) openOutside(url)
       },
       onCalendar: (e) => addToCalendar(e).catch(() => {}),
+      getBringList: () => listsIn(channelId).find((l) => l.key === key) ?? null,
+      onBringList: () =>
+        openBringList(channelId, key, () => openPlan(channelId, key, back)).catch(() => {}),
       onEdit: (e) => openPlanForm(channelId, () => openPlan(channelId, key, back), e),
       onCancel: (e) =>
         postIn(
@@ -1521,6 +1525,29 @@ function myItems(channelId, listRef) {
   return best
 }
 
+// My newest claims in one note.
+function myClaims(channelId, listRef) {
+  let best = null
+  for (const p of seenFor(channelId).values()) {
+    if (p.userId !== app.me.userId || p.kind !== 'claims' || p.body?.list !== listRef) continue
+    if (!best || p.ts > best.ts) best = p
+  }
+  return best
+}
+
+// A plan's "who's bringing what" list: the List its maker made with the plan's own id.
+async function openBringList(channelId, planKey, back) {
+  const existing = listsIn(channelId).find((l) => l.key === planKey)
+  if (!existing) {
+    const e = plansIn(channelId).find((x) => x.key === planKey)
+    if (!e || e.author !== app.me.userId) return
+    const now = Date.now()
+    await postIn(channelId, makeList(`Bring: ${e.title}`.slice(0, 120), now, e.eid))
+    await putSingleIn(channelId, makeNoteType(planKey, 'list', now))
+  }
+  openList(channelId, planKey, back)
+}
+
 function openListForm(channelId, back, existing = null, asList = false) {
   show((root) =>
     renderListForm(root, {
@@ -1550,6 +1577,11 @@ function openList(channelId, key, back) {
       onAdd: (text) => change({ add: text }),
       onMark: (itemKey, state) => change({ mark: [itemKey, state] }),
       onEdit: (iid, text) => change({ edit: [iid, text] }),
+      onClaim: (itemKey, take) =>
+        putSingleIn(
+          channelId,
+          makeClaims(key, myClaims(channelId, key)?.body.on, itemKey, take, Date.now()),
+        ).catch(() => {}),
       onReorder: (order) => putSingleIn(channelId, makeNoteOrder(key, order, Date.now())),
       onType: (type) =>
         putSingleIn(channelId, makeNoteType(key, type, Date.now())).then(() => app.refresh()),
