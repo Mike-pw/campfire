@@ -426,3 +426,81 @@ describe('notes: Text or List, and line order', async () => {
     expect(validBody('norder', makeNoteOrder(ref, [], NOW).body)).toBe(true)
   })
 })
+
+describe('repeating plans and plan sections', async () => {
+  const { makeEvent, occurrence, planSections, ics, rrule, validBody } =
+    await import('../src/kinds.js')
+  const at = (y, m, d, h = 19) => new Date(y, m - 1, d, h).getTime()
+  const plan = (fields) => ({
+    key: `${ME}:${'e'.repeat(12)}`,
+    author: ME,
+    ...makeEvent({ title: 'Band practice', tz: 'UTC', ...fields }, NOW).body,
+  })
+
+  it('accepts only the known repeats', () => {
+    expect(validBody('event', makeEvent({ title: 'x', start: NOW, tz: 'UTC' }, NOW).body)).toBe(
+      true,
+    )
+    expect(makeEvent({ title: 'x', start: NOW, tz: 'UTC', every: 'week' }, NOW).body.every).toBe(
+      'week',
+    )
+    expect(makeEvent({ title: 'x', start: NOW, tz: 'UTC', every: 'daily' }, NOW).body.every).toBe(
+      undefined,
+    )
+  })
+
+  it('weekly and fortnightly plans move to their next date, keeping the time', () => {
+    const e = plan({ start: at(2026, 1, 1), end: at(2026, 1, 1, 21), every: 'week' })
+    const next = occurrence(e, at(2026, 1, 20, 12))
+    expect(new Date(next.start).getDate()).toBe(22)
+    expect(new Date(next.start).getHours()).toBe(19)
+    expect(next.end - next.start).toBe(2 * 60 * 60 * 1000)
+    expect(next.seriesStart).toBe(e.start)
+    const two = occurrence({ ...e, every: '2weeks' }, at(2026, 1, 20, 12))
+    expect(new Date(two.start).getDate()).toBe(29)
+    // While one is on, it's that one.
+    expect(new Date(occurrence(e, at(2026, 1, 22, 20)).start).getDate()).toBe(22)
+  })
+
+  it('monthly on the 31st lands on the last day of shorter months; yearly keeps the date', () => {
+    const e = plan({ start: at(2026, 1, 31), every: 'month' })
+    expect(new Date(occurrence(e, at(2026, 2, 10)).start).getDate()).toBe(28)
+    expect(new Date(occurrence(e, at(2026, 3, 5)).start).getDate()).toBe(31)
+    const y = plan({ start: at(2020, 6, 15), allDay: true, every: 'year' })
+    const next = occurrence(y, at(2026, 7, 1))
+    expect([new Date(next.start).getFullYear(), new Date(next.start).getMonth() + 1]).toEqual([
+      2027, 6,
+    ])
+  })
+
+  it('one-off plans stay as they are', () => {
+    const e = plan({ start: at(2026, 1, 1) })
+    expect(occurrence(e, at(2026, 5, 1))).toBe(e)
+  })
+
+  it('sorts plans into now, today, this week and later', () => {
+    const now = at(2026, 3, 10, 18)
+    const list = [
+      plan({ title: 'On now', start: now - 3600_000, end: now + 3600_000 }),
+      plan({ title: 'Tonight', start: at(2026, 3, 10, 21) }),
+      plan({ title: 'Friday', start: at(2026, 3, 13) }),
+      plan({ title: 'Next month', start: at(2026, 4, 10) }),
+      plan({ title: 'Yesterday', start: at(2026, 3, 9, 12), end: at(2026, 3, 9, 13) }),
+      plan({ title: 'Weekly', start: at(2026, 1, 6, 19), every: 'week' }), // Tuesdays
+    ].map((e, i) => ({ ...e, key: `${ME}:${String(i).repeat(12)}` }))
+    const s = planSections(list, now)
+    const titles = (k) => s[k].map((e) => e.title)
+    expect(titles('now')).toEqual(['On now'])
+    expect(titles('today')).toEqual(['Weekly', 'Tonight']) // the weekly one is at 7, tonight at 9
+    expect(titles('week')).toEqual(['Friday'])
+    expect(titles('later')).toEqual(['Next month'])
+  })
+
+  it('goes into calendars as a series (RRULE)', () => {
+    expect(rrule({ every: '2weeks' })).toBe('FREQ=WEEKLY;INTERVAL=2')
+    expect(rrule({})).toBe('')
+    const file = ics(plan({ start: at(2026, 1, 6), every: 'month' }), NOW)
+    expect(file).toContain('RRULE:FREQ=MONTHLY')
+    expect(ics(plan({ start: at(2026, 1, 6) }), NOW)).not.toContain('RRULE')
+  })
+})

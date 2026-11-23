@@ -38,6 +38,7 @@ public class CampfirePlugin extends Plugin {
     private static final String APK_URL = SITE + "/campfire.apk";
     private static final int MAX_RESPONSE = 16 * 1024;
     static final String EXTRA_OPEN = "app.campfire.poc.OPEN";
+    private static final Pattern RRULE = Pattern.compile("^FREQ=(WEEKLY|MONTHLY|YEARLY)(;INTERVAL=2)?$");
     // Conversation ids the page may use: direct:<userId> or group:<groupId>.
     static final Pattern CONVERSATION = Pattern.compile("^(direct:[0-9A-Za-z]{22}|group:[A-Za-z0-9_-]{16})$");
 
@@ -128,6 +129,9 @@ public class CampfirePlugin extends Plugin {
             .putExtra(android.provider.CalendarContract.Events.EVENT_LOCATION, clip(call.getString("location"), 200))
             .putExtra(android.provider.CalendarContract.Events.DESCRIPTION, clip(call.getString("description"), 1000))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        // A repeating plan: only these standard rules (iCalendar RRULE) are passed on.
+        String rule = call.getString("rrule", "");
+        if (RRULE.matcher(rule).matches()) insert.putExtra(android.provider.CalendarContract.Events.RRULE, rule);
         try {
             getContext().startActivity(insert);
             call.resolve();

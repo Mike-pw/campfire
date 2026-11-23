@@ -28,6 +28,12 @@ export function when(e) {
   return `${day} · ${time(e.start)}${e.end ? `–${time(e.end)}` : ''}`
 }
 
+// "Every week" etc., or ''.
+export const repeatLabel = (e) =>
+  ({ week: 'Every week', '2weeks': 'Every 2 weeks', month: 'Every month', year: 'Every year' })[
+    e.every
+  ] ?? ''
+
 const counts = (e) =>
   [
     e.answers.yes.length ? `${e.answers.yes.length} going` : '',
@@ -41,7 +47,7 @@ export function planRow(e, onOpen, where = '') {
   return row({
     lead: el('span', { class: 'plan-icon', 'aria-hidden': 'true', text: e.cancelled ? '✕' : '📅' }),
     title: e.cancelled ? `${e.title} (cancelled)` : e.title,
-    subtitle: [where, when(e), e.place, counts(e)].filter(Boolean).join(' · '),
+    subtitle: [where, when(e), repeatLabel(e), e.place, counts(e)].filter(Boolean).join(' · '),
     label: `Plan: ${e.title}, ${when(e)}${e.cancelled ? ', cancelled' : ''}`,
     onclick: () => onOpen(e.key),
   })
@@ -67,6 +73,9 @@ export function renderPlan(
       }),
       el('h2', { class: 'post-title big', text: e.cancelled ? `${e.title} (cancelled)` : e.title }),
       el('p', { class: 'plan-when', text: when(e) }),
+      e.every
+        ? el('p', { class: 'post-meta', text: `Repeats: ${repeatLabel(e).toLowerCase()}` })
+        : '',
       e.place ? el('p', { class: 'plan-place', text: e.place }) : '',
       e.note ? el('p', { class: 'post-body', text: e.note }) : '',
       e.link ? el('p', { class: 'post-meta', text: new URL(e.link).hostname }) : '',
@@ -173,6 +182,18 @@ export function renderPlanForm(root, { initial, onSave, onBack }) {
     role: 'switch',
   })
   allDay.checked = Boolean(initial?.allDay)
+  const every = el(
+    'select',
+    { id: 'plan-every', class: 'row-select' },
+    ...[
+      ['', 'Doesn’t repeat'],
+      ['week', 'Every week'],
+      ['2weeks', 'Every 2 weeks'],
+      ['month', 'Every month'],
+      ['year', 'Every year'],
+    ].map(([value, text]) => el('option', { value, text })),
+  )
+  every.value = initial?.every ?? ''
   const place = el('input', {
     id: 'plan-place',
     maxlength: '200',
@@ -228,6 +249,7 @@ export function renderPlanForm(root, { initial, onSave, onBack }) {
         place: place.value,
         link: link.value,
         note: note.value,
+        every: every.value || undefined,
       })
     } catch (err) {
       error.textContent =
@@ -256,6 +278,12 @@ export function renderPlanForm(root, { initial, onSave, onBack }) {
           allDay,
         ),
         timeRow,
+        el(
+          'label',
+          { class: 'row', for: 'plan-every' },
+          el('span', { class: 'row-main row-title', text: 'Repeats' }),
+          every,
+        ),
         field('Where', place),
         field('Link (optional)', link),
         field('Note (optional)', note),

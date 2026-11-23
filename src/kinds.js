@@ -18,6 +18,8 @@ export const MAX_RSVPS = 100
 export const MAX_ITEMS = 100 // items one person adds to one list
 export const MAX_MARKS = 300
 const STATES = ['open', 'done', 'gone']
+// How a plan can repeat (iCalendar RRULE: weekly, every 2 weeks, monthly, yearly).
+export const REPEATS = ['week', '2weeks', 'month', 'year']
 // One-per-person-per-thing kinds: newest per author AND key (e.g. my items in each list).
 export const KEYED_SINGLES = {
   items: (b) => b?.list,
@@ -95,7 +97,7 @@ const RULES = {
     onlyKeys(
       b,
       ['eid', 'title', 'start', 'tz'],
-      ['end', 'allDay', 'place', 'link', 'note', 'cancelled'],
+      ['end', 'allDay', 'place', 'link', 'note', 'cancelled', 'every'],
     ) &&
     EID_RE.test(b.eid) &&
     textOk(b.title, 120) &&
@@ -107,7 +109,8 @@ const RULES = {
     optText(b.place, 200) &&
     (b.link === undefined || httpsOk(b.link)) &&
     optText(b.note, 500) &&
-    (b.cancelled === undefined || typeof b.cancelled === 'boolean'),
+    (b.cancelled === undefined || typeof b.cancelled === 'boolean') &&
+    (b.every === undefined || REPEATS.includes(b.every)),
   rsvps: (b) =>
     onlyKeys(b, ['on']) &&
     isObj(b.on) &&
@@ -258,6 +261,7 @@ export function makeEvent(fields, now, eid = randomBase64url(9)) {
     if (v) body[k] = v
   }
   if (fields.cancelled) body.cancelled = true
+  if (REPEATS.includes(fields.every)) body.every = fields.every
   if (!validBody('event', body)) throw new Error('Check the details')
   return post('event', body, now)
 }
@@ -677,12 +681,75 @@ export function plans(posts, { me, members = null }) {
 }
 
 // Plans worth showing: not over for more than a day.
-export const upcoming = (list, now) => list.filter((e) => eventEnd(e) >= now - 24 * HOUR)
+// A repeating plan's occurrence that's on now or next (the same plan, moved to that date, with
+// the series' own start kept as `seriesStart`). One-off plans come back as they are.
+export function occurrence(e, now) {
+  if (!e.every || eventEnd(e) >= now) return e
+  const length = eventEnd(e) - e.start
+  const step = (n) => {
+    const d = new Date(e.start)
+    if (e.every === 'week') d.setDate(d.getDate() + 7 * n)
+    else if (e.every === '2weeks') d.setDate(d.getDate() + 14 * n)
+    else if (e.every === 'month') {
+      const day = d.getDate()
+      d.setDate(1)
+      d.setMonth(d.getMonth() + n)
+      // The 31st in a 30-day month: its last day.
+      d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()))
+    } else d.setFullYear(d.getFullYear() + n)
+    return d.getTime()
+  }
+  const period = { week: 7, '2weeks': 14, month: 28, year: 365 }[e.every] * 24 * HOUR
+  let n = Math.max(0, Math.floor((now - eventEnd(e)) / period) - 1)
+  for (let guard = 0; guard < 1000 && step(n) + length < now; guard++) n++
+  const start = step(n)
+  return {
+    ...e,
+    start,
+    end: e.end === undefined ? undefined : start + length,
+    seriesStart: e.start,
+  }
+}
+
+// Plans worth showing (repeating ones at their current or next date), soonest first.
+export const upcoming = (list, now) =>
+  list
+    .map((e) => occurrence(e, now))
+    .filter((e) => eventEnd(e) >= now - 24 * HOUR)
+    .sort((a, b) => a.start - b.start || (a.key < b.key ? -1 : 1))
+
+// Upcoming plans by when: on now, later today, the next 7 days, later. Days are the viewer's.
+export function planSections(list, now) {
+  const today = new Date(now)
+  today.setHours(0, 0, 0, 0)
+  const tomorrow = new Date(today)
+  tomorrow.setDate(tomorrow.getDate() + 1)
+  const weekOut = new Date(today)
+  weekOut.setDate(weekOut.getDate() + 7)
+  const out = { now: [], today: [], week: [], later: [] }
+  for (const e of upcoming(list, now)) {
+    if (eventEnd(e) < now) continue // over (upcoming keeps them a day; sections don't)
+    if (e.start <= now && !e.cancelled) out.now.push(e)
+    else if (e.start < tomorrow.getTime()) out.today.push(e)
+    else if (e.start < weekOut.getTime()) out.week.push(e)
+    else out.later.push(e)
+  }
+  return out
+}
 
 // My own plans that need re-sharing so they outlive message retention: still upcoming, and
 // last shared more than `every` ago. Returns the current versions.
 export const staleOwnPlans = (list, me, now, every = 3 * 24 * HOUR) =>
-  list.filter((e) => e.author === me && eventEnd(e) >= now && now - e.ts > every)
+  list.filter((e) => e.author === me && eventEnd(occurrence(e, now)) >= now && now - e.ts > every)
+
+// iCalendar repeat rule for a repeating plan (RFC 5545), or ''.
+export const rrule = (e) =>
+  ({
+    week: 'FREQ=WEEKLY',
+    '2weeks': 'FREQ=WEEKLY;INTERVAL=2',
+    month: 'FREQ=MONTHLY',
+    year: 'FREQ=YEARLY',
+  })[e.every] ?? ''
 
 // "Map": the plan's own link if it has one; else the standard geo: URI (Android maps apps) or
 // OpenStreetMap search (computers). Campfire never looks the place up itself.
@@ -713,6 +780,7 @@ const icsDate = (ms, tz) => {
   }).format(new Date(ms))
   return parts.replace(/-/g, '')
 }
+// A repeating plan goes in as a series from its next date (RRULE).
 export function ics(e, now = Date.now()) {
   const fold = (line) => line.match(/.{1,73}/gu)?.join('\r\n ') ?? line
   const lines = [
@@ -728,6 +796,7 @@ export function ics(e, now = Date.now()) {
           `DTEND;VALUE=DATE:${icsDate(eventEnd(e), e.tz)}`,
         ]
       : [`DTSTART:${icsTime(e.start)}`, `DTEND:${icsTime(eventEnd(e))}`]),
+    ...(rrule(e) ? [`RRULE:${rrule(e)}`] : []),
     `SUMMARY:${icsText(e.title)}`,
     ...(e.place ? [`LOCATION:${icsText(e.place)}`] : []),
     ...(e.note || e.link
