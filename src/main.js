@@ -1047,7 +1047,10 @@ function preview(channelId, marks) {
   const last = chatView(channelId).at(-1)
   if (!last) return { preview: '', unread: false }
   const mine = last.userId === app.me.userId
-  const text = last.text.replace(/\s+/g, ' ')
+  // Calm previews: a link shows as its site name, not a long address.
+  const text = last.text
+    .replace(/https?:\/\/(?:www\.)?([^/\s?#]+)\S*/g, (_, host) => `${host}…`)
+    .replace(/\s+/g, ' ')
   return {
     ts: last.ts,
     preview: `${mine ? 'You: ' : ''}${text.length > 60 ? `${text.slice(0, 60)}…` : text}`,
