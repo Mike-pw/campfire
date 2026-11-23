@@ -152,6 +152,11 @@ export function renderGroup(
         hint: 'Things you’d love; others mark what they’re getting',
         onclick: () => onNewList('wish'),
       },
+      {
+        text: 'Asks & offers',
+        hint: 'Borrow, lend, give away, lend a hand',
+        onclick: () => onNewList('asks'),
+      },
     ]),
   )
   const tabs = el(
