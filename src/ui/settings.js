@@ -21,6 +21,8 @@ export function renderSettings(
     recovery = null, // { met, k, needMore, holders, holding } or null (can't store here)
     flame = null, // null = not available (not the Android app 0.7.0+)
     onFlame,
+    privateNet = false, // groups only through people you've met in person (beta)
+    onPrivateNet,
     canStore,
     onChangeName,
     onRetention,
@@ -41,6 +43,15 @@ export function renderSettings(
   const carryBox = el('input', { id: 'carry', type: 'checkbox', class: 'switch', role: 'switch' })
   carryBox.checked = carry
   carryBox.addEventListener('change', () => onCarry(carryBox.checked))
+
+  const privateBox = el('input', {
+    id: 'private-net',
+    type: 'checkbox',
+    class: 'switch',
+    role: 'switch',
+  })
+  privateBox.checked = privateNet
+  privateBox.addEventListener('change', () => onPrivateNet(privateBox.checked))
 
   const flameBox = el('input', { id: 'flame', type: 'checkbox', class: 'switch', role: 'switch' })
   flameBox.checked = Boolean(flame)
@@ -167,6 +178,20 @@ export function renderSettings(
               text: 'Keep passing messages on for friends after you swipe Campfire away. Uses some battery. To stop it, turn this off, or stop Campfire in Android’s active apps.',
             }),
           ]),
+      el(
+        'div',
+        { class: 'card' },
+        el(
+          'label',
+          { class: 'row', for: 'private-net' },
+          el('span', { class: 'row-main row-title', text: 'Private network (beta)' }),
+          privateBox,
+        ),
+      ),
+      el('p', {
+        class: 'section-note',
+        text: 'Groups travel only through people you’ve met in person, so nobody else in a group ever gets a direct line to your phone. Needs friends on this version or newer. Campfire restarts when you change it.',
+      }),
       el('p', { class: 'section-label', text: 'Blocked' }),
       blockedList,
       el('p', { class: 'section-label', text: 'About' }),
