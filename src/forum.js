@@ -282,7 +282,12 @@ export function score(votes, key, members) {
   return { up, down, score: up - down }
 }
 
-// Topics, newest activity info included. sort 'top' = score, then newest; 'new' = newest.
+// Helpful posts stay near the top a little longer (Mike, 2026-11-23: not a popularity contest).
+export const HELPFUL_BOOST_MS = 6 * 60 * 60 * 1000
+export const MAX_BOOST_MS = 2 * 24 * 60 * 60 * 1000
+
+// Topics, newest activity info included. sort 'calm' = newest, helpful ones linger (see below);
+// 'new' = newest; 'top' = score, then newest.
 export function topicList(seen, votes, { members, now, keepMs = TTL_MS, sort = 'top' }) {
   const memberSet = new Set(members)
   const keepFrom = now - Math.min(keepMs, TTL_MS)
@@ -307,7 +312,13 @@ export function topicList(seen, votes, { members, now, keepMs = TTL_MS, sort = '
     }
   })
   const newest = (a, b) => b.ts - a.ts || (a.key < b.key ? -1 : 1)
-  return rows.sort(sort === 'new' ? newest : (a, b) => b.score - a.score || newest(a, b))
+  // 'calm' (the default): newest first, but each "Helpful" counts as if the post were
+  // HELPFUL_BOOST_MS newer, up to MAX_BOOST_MS. "Not sure" never pushes anything down.
+  const lift = (t) => t.ts + Math.min(t.up * HELPFUL_BOOST_MS, MAX_BOOST_MS)
+  const calm = (a, b) => lift(b) - lift(a) || newest(a, b)
+  return rows.sort(
+    sort === 'new' ? newest : sort === 'calm' ? calm : (a, b) => b.score - a.score || newest(a, b),
+  )
 }
 
 // A topic's thread: comments, and replies to a comment or the topic (CAMPFIRE_V1.md 5.4).

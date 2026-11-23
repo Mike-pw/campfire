@@ -4094,7 +4094,7 @@ function openGroup(gid) {
       onSeal: () => sealCircle(gid).catch(() => {}),
       onRemoveEnded: () => removeLocally(gid).then(goHome),
       getMemberCount: () => getGroup(gid)?.members.length ?? 0,
-      getTopics: () => groupTopics(gid, 'new'), // newest first: votes never rank anything
+      getTopics: () => groupTopics(gid, 'calm'), // newest first; helpful ones linger a little
       myVote: (key) => gstate(gid).votes.get(app.me.userId)?.[key] ?? 0,
       onVote: (key, v) => vote(gid, key, v).catch(() => {}),
       nameOf: (id) => nameIn(getGroup(gid))(id),

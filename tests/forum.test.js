@@ -160,6 +160,26 @@ describe('topics, votes, comments', () => {
     expect(fresh.map((t) => t.body.title)).toEqual(['Newest', 'Older but loved'])
   })
 
+  it('calm: newest first, helpful posts linger a little, doubts never bury', () => {
+    const H = 60 * 60 * 1000
+    const old = by(A, { ...makeTopic('Helpful tip, 10 h old', '', NOW - 10 * H) })
+    const mid = by(B, { ...makeTopic('Chat, 4 h old', '', NOW - 4 * H) })
+    const doubtedNew = by(A, { ...makeTopic('Doubted, 1 h old', '', NOW - 1 * H) })
+    const ancient = by(B, { ...makeTopic('Loved, 5 days old', '', NOW - 120 * H) })
+    const s2 = seenOf(old, mid, doubtedNew, ancient)
+    const v = new Map([
+      [A, { [`${A}:${old.id}`]: 1, [`${B}:${ancient.id}`]: 1, [`${A}:${doubtedNew.id}`]: -1 }],
+      [B, { [`${A}:${old.id}`]: 1, [`${B}:${ancient.id}`]: 1, [`${A}:${doubtedNew.id}`]: -1 }],
+    ])
+    const calm = topicList(s2, v, { members, now: NOW, sort: 'calm', keepMs: 30 * 24 * H })
+    expect(calm.map((t) => t.body.title)).toEqual([
+      'Helpful tip, 10 h old', // 2 helpful = 12 h newer: above the 4 h chat
+      'Doubted, 1 h old', // doubts don't push it down
+      'Chat, 4 h old',
+      'Loved, 5 days old', // the boost is capped: nothing stays on top forever
+    ])
+  })
+
   it('one vote per person: their current vote', () => {
     expect(score(votes, k2, members)).toEqual({ up: 0, down: 1, score: -1 })
     expect(score(votes, k2, [...members, X])).toEqual({ up: 1, down: 1, score: 0 })
