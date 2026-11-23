@@ -30,6 +30,9 @@ export const KEYED_SINGLES = {
   pledge: (b) => b?.chip, // what I'm putting in to one chip-in
   dcommit: (b) => b?.draw, // my fingerprint for one draw
   dreveal: (b) => b?.draw, // my revealed number for one draw
+  skeys: (b) => (b ? `${b.for}.${b.kid}` : undefined), // a surprise space's key, sealed per member
+  skey: (b) => (b ? `${b.for}.${b.kid}` : undefined), // that key, published after the day
+  sealed: (b) => b?.tag, // a post inside a surprise space (one-per-person ones carry a tag)
   norder: (b) => b?.list, // a note's line order (anyone's newest counts)
 }
 export const NOTE_TYPES = ['text', 'list']
@@ -40,6 +43,8 @@ export const MAX_MONEY = 100_000_000 // in cents: a million
 export const MAX_DRAW_OPTS = 50
 export const MAX_NAMES_DRAW = 40 // people in one name draw (keeps the sealed matches small)
 export const DRAW_PHASES = ['open', 'reveal', 'done']
+export const MAX_SURPRISE_KEYS = 30 // ~210 bytes each: stays under the 8 KB a post may be
+const USER_RE = /^[0-9A-Za-z]{22}$/
 const userIds = (list, max) =>
   Array.isArray(list) &&
   list.length <= max &&
@@ -213,6 +218,30 @@ const RULES = {
     isObj(b.sealed) &&
     Object.keys(b.sealed).length === b.people.length &&
     b.people.every((id) => sealedOk(b.sealed[id])),
+  // Surprise for… (surprise.js): a hidden space in a group for one person (`for`), revealed after
+  // `until`. Its key is sealed for each other member; posts inside are sealed with it.
+  skeys: (b) =>
+    onlyKeys(b, ['for', 'kid', 'until', 'keys']) &&
+    USER_RE.test(b.for) &&
+    EID_RE.test(b.kid) &&
+    Number.isSafeInteger(b.until) &&
+    isObj(b.keys) &&
+    Object.keys(b.keys).length >= 1 &&
+    Object.keys(b.keys).length <= MAX_SURPRISE_KEYS &&
+    Object.entries(b.keys).every(([id, x]) => USER_RE.test(id) && id !== b.for && sealedOk(x)),
+  skey: (b) =>
+    onlyKeys(b, ['for', 'kid', 'key']) &&
+    USER_RE.test(b.for) &&
+    EID_RE.test(b.kid) &&
+    BKEY_RE.test(b.key),
+  sealed: (b) =>
+    onlyKeys(b, ['for', 'kid', 'iv', 'ct'], ['tag']) &&
+    USER_RE.test(b.for) &&
+    EID_RE.test(b.kid) &&
+    /^[A-Za-z0-9_-]{16}$/.test(b.iv) &&
+    typeof b.ct === 'string' &&
+    /^[A-Za-z0-9_-]{1,7600}$/.test(b.ct) &&
+    (b.tag === undefined || /^[A-Za-z0-9_-]{16}$/.test(b.tag)),
   // Lines someone has taken on ("I'll bring it"): { "<adder>.<iid>": when }.
   claims: (b) =>
     onlyKeys(b, ['list', 'on']) &&
@@ -723,6 +752,45 @@ export function draws(posts, { members = null } = {}) {
     )
     .sort((a, b) => b.ts - a.ts)
 }
+
+// Surprise spaces in a group: [{ for, kid, until, author, keys: Map userId -> sealed key (from
+// everyone who shared it), revealed: key | null }], oldest first. Only members count.
+export function surpriseSpaces(posts, { members = null } = {}) {
+  const ok = (id) => !members || members.includes(id)
+  const spaces = new Map()
+  for (const p of [...posts].sort((a, b) => a.ts - b.ts)) {
+    if (!ok(p.userId) || (p.kind !== 'skeys' && p.kind !== 'skey')) continue
+    if (!validBody(p.kind, p.body)) continue
+    const id = `${p.body.for}.${p.body.kid}`
+    if (p.kind === 'skeys') {
+      if (p.userId === p.body.for) continue // nobody makes or shares a surprise for themselves
+      if (!spaces.has(id)) {
+        spaces.set(id, {
+          for: p.body.for,
+          kid: p.body.kid,
+          until: p.body.until,
+          author: p.userId,
+          ts: p.ts,
+          keys: new Map(),
+          revealed: null,
+        })
+      }
+      for (const [userId, x] of Object.entries(p.body.keys)) {
+        if (!spaces.get(id).keys.has(userId)) spaces.get(id).keys.set(userId, x)
+      }
+    } else if (spaces.has(id)) {
+      spaces.get(id).revealed = p.body.key
+    }
+  }
+  return [...spaces.values()]
+}
+
+export const makeSurpriseKeys = (fields, now) =>
+  post('skeys', { for: fields.for, kid: fields.kid, until: fields.until, keys: fields.keys }, now)
+export const makeSurpriseReveal = (forId, kid, key, now) =>
+  post('skey', { for: forId, kid, key }, now)
+export const makeSealed = (forId, kid, sealed, tag, now) =>
+  post('sealed', { for: forId, kid, ...sealed, ...(tag ? { tag } : {}) }, now)
 
 // Newest post of a keyed one-per-person kind, per author + key: Map "<userId>|<key>" -> post.
 function latestKeyed(posts, kind, ok) {
