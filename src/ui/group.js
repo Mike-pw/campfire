@@ -17,6 +17,7 @@ import {
 } from './dom.js'
 import { REACTIONS } from '../kinds.js'
 import { planRow } from './plans.js'
+import { chipRow } from './chipin.js'
 import { findRow } from './findday.js'
 import { listRow } from './lists.js'
 import { pollRow } from './polls.js'
@@ -77,6 +78,8 @@ export function renderGroup(
     getPlans = () => [],
     getFinds = () => [],
     onOpenFind,
+    getChips = () => [],
+    onOpenChip,
     onOpenPlan,
     onNewPlan,
     getLists = () => [],
@@ -106,6 +109,11 @@ export function renderGroup(
         text: 'Find a day',
         hint: 'Everyone marks which days work',
         onclick: () => onNewPlan('find'),
+      },
+      {
+        text: 'Chip in',
+        hint: 'Put money toward something together',
+        onclick: () => onNewPlan('chip'),
       },
       {
         text: 'Special day',
@@ -172,7 +180,14 @@ export function renderGroup(
     const lists = getLists()
     const polls = getPolls().filter((p) => !p.closed || Date.now() - p.closes < 7 * 86_400_000)
     const finds = getFinds().filter((f) => f.chosen === null && !f.closed)
+    const chips = getChips().filter((c) => !c.closed)
     upcoming.replaceChildren(
+      ...(chips.length
+        ? [
+            el('p', { class: 'section-label', text: 'Chipping in' }),
+            el('ul', { class: 'list card' }, ...chips.map((c) => chipRow(c, onOpenChip))),
+          ]
+        : []),
       ...(finds.length
         ? [
             el('p', { class: 'section-label', text: 'Finding a day' }),

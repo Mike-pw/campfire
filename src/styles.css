@@ -1585,3 +1585,32 @@ a.btn {
   color: var(--accent);
   font-weight: 650;
 }
+
+/* Chip in: a bar that fills toward the goal. */
+.chip-bar {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.chip-fill {
+  height: 100%;
+  width: 0;
+  background: var(--accent);
+  transition: width 0.3s ease-out;
+}
+.pledge-form {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.pledge-form input[type='text'],
+.pledge-form #pledge-amount {
+  flex: 1;
+  min-width: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chip-fill {
+    transition: none;
+  }
+}

@@ -27,12 +27,14 @@ export const KEYED_SINGLES = {
   ntype: (b) => b?.list, // a note's type (its maker's newest counts)
   claims: (b) => b?.list, // the lines I've taken on in one note ("I'll bring it")
   favail: (b) => b?.find, // my answers to one "Find a day"
+  pledge: (b) => b?.chip, // what I'm putting in to one chip-in
   norder: (b) => b?.list, // a note's line order (anyone's newest counts)
 }
 export const NOTE_TYPES = ['text', 'list']
 export const MAX_ORDER = 500
 export const MAX_POLL_OPTS = 10
 export const MAX_FIND_OPTS = 21
+export const MAX_MONEY = 100_000_000 // in cents: a million
 export const MAX_ADDED_OPTS = 20 // options members add to an open poll, all together
 const BKEY_RE = /^[A-Za-z0-9_-]{43}$/
 const MARK_KEY_RE = /^[0-9A-Za-z]{22}\.[A-Za-z0-9_-]{12}$/ // "<adderUserId>.<iid>"
@@ -146,6 +148,24 @@ const RULES = {
     isObj(b.on) &&
     Object.keys(b.on).length <= MAX_FIND_OPTS &&
     Object.entries(b.on).every(([k, a]) => /^\d{1,16}$/.test(k) && ANSWERS.includes(a)),
+  // Chip in (2026-11-22): a goal people put money toward. Campfire never moves money: amounts are
+  // what people say they'll send, and "paid" is their own tick.
+  chip: (b) =>
+    onlyKeys(b, ['cid', 'title', 'goal'], ['cur', 'closed']) &&
+    EID_RE.test(b.cid) &&
+    textOk(b.title, 120) &&
+    Number.isSafeInteger(b.goal) &&
+    b.goal > 0 &&
+    b.goal <= MAX_MONEY &&
+    (b.cur === undefined || /^[A-Z]{3}$/.test(b.cur)) &&
+    (b.closed === undefined || typeof b.closed === 'boolean'),
+  pledge: (b) =>
+    onlyKeys(b, ['chip', 'amount', 'paid']) &&
+    REF_RE.test(b.chip) &&
+    Number.isSafeInteger(b.amount) &&
+    b.amount >= 0 &&
+    b.amount <= MAX_MONEY &&
+    typeof b.paid === 'boolean',
   // Lines someone has taken on ("I'll bring it"): { "<adder>.<iid>": when }.
   claims: (b) =>
     onlyKeys(b, ['list', 'on']) &&
@@ -514,6 +534,59 @@ export function findDays(posts, { me, members = null } = {}) {
         opts,
         best: best ? best.at : null,
         answered: byUser.size,
+      }
+    })
+    .sort((a, b) => b.ts - a.ts)
+}
+
+// A chip-in: `goal` in cents, `cur` an ISO 4217 code (optional). Pass `cid` to update or close.
+export function makeChipIn(fields, now, cid = randomBase64url(9)) {
+  const body = {
+    cid,
+    title: typeof fields.title === 'string' ? fields.title.trim() : '',
+    goal: fields.goal,
+  }
+  if (fields.cur) body.cur = fields.cur
+  if (fields.closed) body.closed = true
+  if (!body.title) throw new Error('Title needed')
+  if (!validBody('chip', body)) throw new Error('Check the amount')
+  return post('chip', body, now)
+}
+
+export const makePledge = (chip, amount, paid, now) =>
+  post('pledge', { chip, amount, paid: Boolean(paid) }, now)
+
+// Every chip-in with everyone's pledges (biggest first), totals and mine.
+export function chipIns(posts, { me, members = null } = {}) {
+  const ok = (id) => !members || members.includes(id)
+  const latest = new Map()
+  for (const p of posts) {
+    if (p.kind !== 'chip' || !ok(p.userId) || !validBody('chip', p.body)) continue
+    const key = `${p.userId}:${p.body.cid}`
+    if (!latest.has(key) || p.ts > latest.get(key).ts) latest.set(key, p)
+  }
+  const byChip = new Map()
+  for (const p of latestKeyed(posts, 'pledge', ok).values()) {
+    if (!byChip.has(p.body.chip)) byChip.set(p.body.chip, [])
+    byChip.get(p.body.chip).push({ userId: p.userId, amount: p.body.amount, paid: p.body.paid })
+  }
+  return [...latest.entries()]
+    .map(([key, p]) => {
+      const pledges = (byChip.get(key) ?? [])
+        .filter((x) => x.amount > 0)
+        .sort((a, b) => b.amount - a.amount)
+      return {
+        key,
+        author: p.userId,
+        ts: p.ts,
+        title: p.body.title,
+        goal: p.body.goal,
+        cur: p.body.cur ?? '',
+        closed: Boolean(p.body.closed),
+        pledges,
+        total: pledges.reduce((n, x) => n + x.amount, 0),
+        paid: pledges.filter((x) => x.paid).reduce((n, x) => n + x.amount, 0),
+        mine: pledges.find((x) => x.userId === me) ?? null,
       }
     })
     .sort((a, b) => b.ts - a.ts)
