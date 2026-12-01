@@ -22,11 +22,27 @@ export function write(key, value) {
   }
 }
 
-// ---- Secrets kept encrypted (contacts' pair secrets, group secrets, the blocked list) ---------
+// ---- Kept encrypted: contacts' and groups' secrets, the blocked list, and who-and-when bookkeeping
 // These used to live in localStorage as plain text. Now they're kept in memory while Campfire
 // runs and saved encrypted in the on-device vault (vault.js: AES-GCM, a key the browser won't
 // let anyone export). Callers read and write them synchronously, as before.
-export const SECURE_KEYS = ['campfire.contacts.v1', 'campfire.blocked.v1', 'campfire.groups.v1']
+// Since 2026-11-30 also the small bookkeeping that names friends or groups (read marks,
+// "Delivered", last talked, forget cutoffs, dismissed invites, an in-progress phone move): on its
+// own it would show who you talk to and when, so it gets the same protection.
+export const SECURE_KEYS = [
+  'campfire.contacts.v1',
+  'campfire.blocked.v1',
+  'campfire.groups.v1',
+  'campfire.read.v1',
+  'campfire.delivered.v1',
+  'campfire.activity.v1',
+  'campfire.forgot.v1',
+  'campfire.invites.dismissed.v1',
+  'campfire.intros.dismissed.v1',
+  'campfire.notme-dismissed.v1',
+  'campfire.moving.v1',
+  'campfire.moving-groups.v1',
+]
 const secureId = (key) => `secure:${key}`
 let secure = null // Map key -> JSON string, once loaded from the vault
 let saving = Promise.resolve()
@@ -102,7 +118,7 @@ const READ_KEY = 'campfire.read.v1'
 
 export function getReadMarks() {
   try {
-    const marks = JSON.parse(read(READ_KEY) ?? '{}')
+    const marks = JSON.parse(readSecure(READ_KEY) ?? '{}')
     return marks && typeof marks === 'object' && !Array.isArray(marks) ? marks : {}
   } catch {
     return {}
@@ -112,13 +128,13 @@ export function getReadMarks() {
 export function markRead(channelId, ts) {
   const marks = getReadMarks()
   if (!Number.isSafeInteger(ts) || (marks[channelId] ?? 0) >= ts) return
-  write(READ_KEY, JSON.stringify({ ...marks, [channelId]: ts }))
+  writeSecure(READ_KEY, JSON.stringify({ ...marks, [channelId]: ts }))
 }
 
 export function forgetReadMark(channelId) {
   const marks = getReadMarks()
   delete marks[channelId]
-  write(READ_KEY, JSON.stringify(marks))
+  writeSecure(READ_KEY, JSON.stringify(marks))
 }
 
 // 1:1 "Delivered": how far each friend's phone has received my messages (channelId -> post
@@ -127,7 +143,7 @@ const DELIVERED_KEY = 'campfire.delivered.v1'
 
 export function getDelivered(channelId) {
   try {
-    const marks = JSON.parse(read(DELIVERED_KEY) ?? '{}')
+    const marks = JSON.parse(readSecure(DELIVERED_KEY) ?? '{}')
     const ts = marks && typeof marks === 'object' ? marks[channelId] : 0
     return Number.isSafeInteger(ts) ? ts : 0
   } catch {
@@ -140,12 +156,12 @@ export function markDelivered(channelId, ts) {
   if (!Number.isSafeInteger(ts) || getDelivered(channelId) >= ts) return false
   let marks = {}
   try {
-    const parsed = JSON.parse(read(DELIVERED_KEY) ?? '{}')
+    const parsed = JSON.parse(readSecure(DELIVERED_KEY) ?? '{}')
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) marks = parsed
   } catch {
     // start over
   }
-  write(DELIVERED_KEY, JSON.stringify({ ...marks, [channelId]: ts }))
+  writeSecure(DELIVERED_KEY, JSON.stringify({ ...marks, [channelId]: ts }))
   return true
 }
 
@@ -171,7 +187,7 @@ const FORGOT_KEY = 'campfire.forgot.v1'
 
 function getForgot() {
   try {
-    const value = JSON.parse(read(FORGOT_KEY) ?? '{}')
+    const value = JSON.parse(readSecure(FORGOT_KEY) ?? '{}')
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
   } catch {
     return {}
@@ -184,7 +200,7 @@ export function forgetCutoff(channelId) {
 }
 
 export function setForgetCutoff(channelId, ts) {
-  write(FORGOT_KEY, JSON.stringify({ ...getForgot(), [channelId]: ts }))
+  writeSecure(FORGOT_KEY, JSON.stringify({ ...getForgot(), [channelId]: ts }))
 }
 
 // When I last talked with each friend (userId -> ts), for Embers. Timestamps only. Kept apart
@@ -192,7 +208,7 @@ export function setForgetCutoff(channelId, ts) {
 const ACTIVITY_KEY = 'campfire.activity.v1'
 export function getActivity() {
   try {
-    const a = JSON.parse(read(ACTIVITY_KEY) ?? '{}')
+    const a = JSON.parse(readSecure(ACTIVITY_KEY) ?? '{}')
     return a && typeof a === 'object' && !Array.isArray(a) ? a : {}
   } catch {
     return {}
@@ -201,7 +217,7 @@ export function getActivity() {
 export function touchActivity(userId, ts) {
   const a = getActivity()
   if (!Number.isSafeInteger(ts) || (a[userId] ?? 0) >= ts) return
-  write(ACTIVITY_KEY, JSON.stringify({ ...a, [userId]: ts }))
+  writeSecure(ACTIVITY_KEY, JSON.stringify({ ...a, [userId]: ts }))
 }
 
 // Relays friends recommended (D6), used from the next start in addition to the built-in list.
