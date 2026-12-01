@@ -375,7 +375,13 @@ Not a popularity contest: Campfire is for the people you actually know.
 14. **Signalling that outlives trends (D6):** ~~relay sharing~~ done (CSP `wss:`, `relays` posts,
     up to 3 friend-recommended relays from the next start); still to evaluate: a second, older
     standard (MQTT).
-15. **Field test** with real friends for weeks; fix only bugs. Then **lock V1**: tag it, freeze
+15. **Better lists** (decided 2026-11-30, D7): headings inside a list, one ⭐ "important"
+    mark, an optional due date (due items show in Now & today), and one level of sub-items with
+    an optional "in this order". Still to specify in 5.4.
+16. **Rides on plans** (decided 2026-11-30, D8): "Driving there / back" slots with seats,
+    "need a seat", "can't make it" puts a slot back up for grabs, and on repeating plans a
+    gentle "up next" suggestion. Still to specify in 5.4.
+17. **Field test** with real friends for weeks; fix only bugs. Then **lock V1**: tag it, freeze
     the formats, publish this spec.
 
 ## 8b. Open design questions for the remaining work (2026-11-22)
@@ -475,3 +481,19 @@ Not a popularity contest: Campfire is for the people you actually know.
   search, mentions (no notification), emoji faces, shared lists, polls and Find a time,
   introductions (one level), secret ballots.
 - **D6** Design goal: V1 is all there is. Durable standards, link out to people's own tools.
+
+Added 2026-11-30 (Mike):
+
+- **D7** Lists: headings, one ⭐ "important" mark, due dates, one level of sub-items ("in this
+  order" optional). **No** dependency chains, priority levels or project-tool features: lists
+  stay lists.
+- **D8** Rides (carpools) are part of plans, not a separate feature. Fairness comes from a
+  suggested "up next" based on who hasn't driven lately. There is **no** tally of who drove how
+  often: that would be a favour ledger (principle 8).
+- **D9** Reminders: Campfire still sends **no notifications** (D2). "Add to calendar" sends the
+  plan to the phone's own calendar app (on Android through the app, elsewhere as an `.ics`
+  file), and that app does the reminding. We hand reminders to a tool built for them.
+- **D10** Fundraiser raffles with digital tickets: **not in V1.** They would need an "event" mode
+  for strangers, payments stay outside Campfire, raffles for money usually need a licence, and
+  people without the app still need paper. Group draws (already built) cover raffles among
+  people who know each other.
