@@ -206,6 +206,8 @@ import {
   setName,
   setRetentionDays,
   write,
+  useSecureStore,
+  secureSaved,
 } from './store.js'
 import { el, leavingCampfire, setFaceLookup, shortTime } from './ui/dom.js'
 import { renderFace } from './ui/face.js'
@@ -578,6 +580,8 @@ function routeCode(code) {
 async function loadStoredMessages() {
   app.vault ??= await openVault()
   if (!app.vault) return
+  // Contacts' and groups' secrets, kept encrypted (moved out of plain localStorage once).
+  await useSecureStore(app.vault)
   const keepFrom = Date.now() - getRetentionMs()
   await app.vault.pruneBefore(keepFrom).catch(() => {})
   const live = new Set([
@@ -1155,7 +1159,7 @@ async function openSettings() {
       privateNet: viaFriendsOnly(),
       onPrivateNet: (on) => {
         write(FRIENDS_ONLY_KEY, on ? '1' : '0')
-        location.reload() // rooms are joined at start
+        secureSaved().then(() => location.reload()) // rooms are joined at start
       },
       flame: flameSetting,
       onFlame: (on) => {
@@ -2669,6 +2673,7 @@ async function openRestore(code) {
     return showMessage("Couldn't load your identity. Try reopening Campfire.")
   }
   app.vault ??= await openVault()
+  await useSecureStore(app.vault)
   const session = randomBase64url(32)
   const channel = await recoveryChannel(session)
   // Pieces collected so far survive closing the screen: friends can be met over several days.

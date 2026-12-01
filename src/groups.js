@@ -3,7 +3,7 @@
 import { GROUP_TYPES, MAX_GROUPS, MAX_MEMBERS } from './config.js'
 import { SECRET_RE, USER_ID_RE } from './pairing.js'
 import { POST_KEY_RE } from './signing.js'
-import { normalizeName, read, write } from './store.js'
+import { normalizeName, readSecure, writeSecure } from './store.js'
 
 const GROUPS_KEY = 'campfire.groups.v1'
 const GROUP_ID_RE = /^[A-Za-z0-9_-]{16}$/
@@ -32,7 +32,7 @@ const isValidGroup = (g) =>
 // newer version) are kept as they are when others are saved, never silently dropped.
 function loadAll() {
   try {
-    const value = JSON.parse(read(GROUPS_KEY) ?? '[]')
+    const value = JSON.parse(readSecure(GROUPS_KEY) ?? '[]')
     return Array.isArray(value) ? value : []
   } catch {
     return null // unreadable storage: don't overwrite it
@@ -52,7 +52,7 @@ function saveKeeping(list) {
 }
 
 function save(list) {
-  if (!write(GROUPS_KEY, JSON.stringify(list))) throw new Error('Storage unavailable')
+  if (!writeSecure(GROUPS_KEY, JSON.stringify(list))) throw new Error('Storage unavailable')
 }
 
 export const listGroups = () => load()

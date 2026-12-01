@@ -167,6 +167,7 @@ then copy `android/app/build/outputs/apk/release/app-release.apk` to `public/cam
   re-offers its own recent messages when it starts).
 - **Forget / Remove only affect your device.** Your friend keeps their own copy until their
   setting deletes it.
+- **Contacts' and groups' secrets are encrypted too** (since 2026-11-30): kept in memory while Campfire runs and saved in the same encrypted on-device store as messages, never in plain localStorage. Older installs move them over once on start (written, read back, then the plain copy is deleted).
 - **Clearing the browser's site data** deletes identity, friends and messages.
 - See the spec (§13) for the full list.
 

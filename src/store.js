@@ -22,6 +22,58 @@ export function write(key, value) {
   }
 }
 
+// ---- Secrets kept encrypted (contacts' pair secrets, group secrets, the blocked list) ---------
+// These used to live in localStorage as plain text. Now they're kept in memory while Campfire
+// runs and saved encrypted in the on-device vault (vault.js: AES-GCM, a key the browser won't
+// let anyone export). Callers read and write them synchronously, as before.
+export const SECURE_KEYS = ['campfire.contacts.v1', 'campfire.blocked.v1', 'campfire.groups.v1']
+const secureId = (key) => `secure:${key}`
+let secure = null // Map key -> JSON string, once loaded from the vault
+let saving = Promise.resolve()
+let vaultRef = null
+
+// Load the secrets from the vault. The first time, move them over from localStorage: write
+// encrypted, read back to check, and only then delete the plain copy.
+export async function useSecureStore(vault) {
+  if (!vault) return false
+  const loaded = new Map()
+  for (const key of SECURE_KEYS) {
+    let value = await vault.getShare(secureId(key)).catch(() => null)
+    if (typeof value !== 'string') {
+      const plain = read(key)
+      if (plain !== null) {
+        await vault.saveShare(secureId(key), plain)
+        value = await vault.getShare(secureId(key)).catch(() => null)
+        if (value !== plain) return false // couldn't keep it safely: leave everything as it was
+        try {
+          localStorage.removeItem(key)
+        } catch {
+          // nothing to remove
+        }
+      }
+    }
+    if (typeof value === 'string') loaded.set(key, value)
+  }
+  vaultRef = vault
+  secure = loaded
+  return true
+}
+
+// Wait until every change has been saved (e.g. before a restart).
+export const secureSaved = () => saving
+
+export function readSecure(key) {
+  if (!secure) return read(key) // not loaded (no vault in this browser, or before startup)
+  return secure.get(key) ?? null
+}
+
+export function writeSecure(key, value) {
+  if (!secure) return write(key, value)
+  secure.set(key, value)
+  saving = saving.then(() => vaultRef.saveShare(secureId(key), value)).catch(() => {})
+  return true
+}
+
 // Control characters and bidi overrides could make a name render misleadingly next to its
 // fingerprint, so they're stripped. Length is counted in code points (emoji count as one).
 const UNSAFE_CHARS = /[\p{Cc}‎‏‪-‮⁦-⁩]/gu

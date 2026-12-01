@@ -2,14 +2,14 @@
 // Never holds message text.
 import { MAX_CONTACTS } from './config.js'
 import { SECRET_RE, USER_ID_RE } from './pairing.js'
-import { normalizeName, read, write } from './store.js'
+import { normalizeName, readSecure, writeSecure } from './store.js'
 
 const CONTACTS_KEY = 'campfire.contacts.v1'
 const BLOCKED_KEY = 'campfire.blocked.v1'
 
 function loadList(key) {
   try {
-    const value = JSON.parse(read(key) ?? '[]')
+    const value = JSON.parse(readSecure(key) ?? '[]')
     return Array.isArray(value) ? value : []
   } catch {
     return []
@@ -17,7 +17,7 @@ function loadList(key) {
 }
 
 function save(key, value) {
-  if (!write(key, JSON.stringify(value))) throw new Error('Storage unavailable')
+  if (!writeSecure(key, JSON.stringify(value))) throw new Error('Storage unavailable')
 }
 
 // Write contacts back, keeping stored records this version can't read (damaged, or from a newer
@@ -25,7 +25,7 @@ function save(key, value) {
 function saveContacts(list) {
   let all
   try {
-    all = JSON.parse(read(CONTACTS_KEY) ?? '[]')
+    all = JSON.parse(readSecure(CONTACTS_KEY) ?? '[]')
   } catch {
     throw new Error('Storage unreadable')
   }
