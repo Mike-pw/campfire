@@ -1,6 +1,6 @@
 # Campfire
 
-Peer-to-peer messenger where identity is verified in person by friends and devices create the distributed network. No servers, accounts or bots.
+Peer-to-peer messenger where identity is verified in person by friends. Devices create the distributed network. No servers, accounts or bots.
 
 A messenger for people who have **met in person**. You add someone by scanning a code on their
 phone while you're together. Messages go phone to phone, end-to-end encrypted, and live only on
