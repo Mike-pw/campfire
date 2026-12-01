@@ -206,6 +206,8 @@ import {
   setName,
   setRetentionDays,
   write,
+  readSecure,
+  writeSecure,
   useSecureStore,
   secureSaved,
 } from './store.js'
@@ -831,14 +833,14 @@ function takeCarriedPost(channelId, friendId, post) {
 const DISMISSED_KEY = 'campfire.invites.dismissed.v1'
 const dismissed = () => {
   try {
-    const list = JSON.parse(read(DISMISSED_KEY) ?? '[]')
+    const list = JSON.parse(readSecure(DISMISSED_KEY) ?? '[]')
     return new Set(Array.isArray(list) ? list : [])
   } catch {
     return new Set()
   }
 }
 const dismissInvite = (gid) => {
-  write(DISMISSED_KEY, JSON.stringify([...dismissed(), gid].slice(-50)))
+  writeSecure(DISMISSED_KEY, JSON.stringify([...dismissed(), gid].slice(-50)))
   app.invites.delete(gid)
 }
 
@@ -848,14 +850,14 @@ const dismissInvite = (gid) => {
 const INTROS_DISMISSED = 'campfire.intros.dismissed.v1'
 const dismissedIntros = () => {
   try {
-    const list = JSON.parse(read(INTROS_DISMISSED) ?? '[]')
+    const list = JSON.parse(readSecure(INTROS_DISMISSED) ?? '[]')
     return new Set(Array.isArray(list) ? list : [])
   } catch {
     return new Set()
   }
 }
 const dismissIntro = (iid) => {
-  write(INTROS_DISMISSED, JSON.stringify([...dismissedIntros(), iid].slice(-100)))
+  writeSecure(INTROS_DISMISSED, JSON.stringify([...dismissedIntros(), iid].slice(-100)))
   app.intros.delete(iid)
 }
 
@@ -2657,7 +2659,7 @@ const MOVING_KEY = 'campfire.moving.v1' // { from, contacts: [ids still to tell]
 
 function readMoving() {
   try {
-    const m = JSON.parse(read(MOVING_KEY) ?? 'null')
+    const m = JSON.parse(readSecure(MOVING_KEY) ?? 'null')
     return m && USER_ID_RE.test(m.from) && Array.isArray(m.contacts) ? m : null
   } catch {
     return null
@@ -2769,8 +2771,11 @@ async function restoreFrom(backup) {
   }
   await app.vault?.saveShare('move-secret-v1', backup.moveSecret).catch(() => {})
   if (from !== to) {
-    write(MOVING_KEY, JSON.stringify({ from, contacts: backup.contacts.map((c) => c.userId) }))
-    write(
+    writeSecure(
+      MOVING_KEY,
+      JSON.stringify({ from, contacts: backup.contacts.map((c) => c.userId) }),
+    )
+    writeSecure(
       MOVING_GROUPS_KEY,
       JSON.stringify({
         from,
@@ -2804,8 +2809,8 @@ async function announceMove() {
         const now = readMoving()
         if (!now) return
         const left = now.contacts.filter((id) => id !== friendId)
-        if (left.length) write(MOVING_KEY, JSON.stringify({ ...now, contacts: left }))
-        else write(MOVING_KEY, 'null')
+        if (left.length) writeSecure(MOVING_KEY, JSON.stringify({ ...now, contacts: left }))
+        else writeSecure(MOVING_KEY, 'null')
       },
     })
   }
@@ -2897,7 +2902,7 @@ async function undoAccepted(currentId) {
 // On my (old) phone: someone says I moved. `key`: "friend:<id>" or "group:<gid>".
 function noteMoveSeen(key, to, friendId = null, gid = null) {
   if (!USER_ID_RE.test(to ?? '') || to === app.me.userId) return
-  const dismissed = JSON.parse(read('campfire.notme-dismissed.v1') ?? '[]')
+  const dismissed = JSON.parse(readSecure('campfire.notme-dismissed.v1') ?? '[]')
   if (Array.isArray(dismissed) && dismissed.includes(`${key}>${to}`)) return
   if (app.moveAlerts.get(key)?.to === to) return
   app.moveAlerts.set(key, { key, to, friendId, gid })
@@ -2908,11 +2913,11 @@ function dismissMoveAlert(alert) {
   app.moveAlerts.delete(alert.key)
   let list = []
   try {
-    list = JSON.parse(read('campfire.notme-dismissed.v1') ?? '[]')
+    list = JSON.parse(readSecure('campfire.notme-dismissed.v1') ?? '[]')
   } catch {
     // start over
   }
-  write(
+  writeSecure(
     'campfire.notme-dismissed.v1',
     JSON.stringify([...list, `${alert.key}>${alert.to}`].slice(-50)),
   )
@@ -3002,14 +3007,14 @@ async function publishCommits() {
 async function publishGroupMoves() {
   let moving
   try {
-    moving = JSON.parse(read(MOVING_GROUPS_KEY) ?? 'null')
+    moving = JSON.parse(readSecure(MOVING_GROUPS_KEY) ?? 'null')
   } catch {
     return
   }
   const secret = app.recovery?.moveSecret()
   if (!moving || !secret || !USER_ID_RE.test(moving.from) || !Array.isArray(moving.groups)) return
   const now = Date.now()
-  if (now > moving.until) return write(MOVING_GROUPS_KEY, 'null')
+  if (now > moving.until) return writeSecure(MOVING_GROUPS_KEY, 'null')
   for (const gid of moving.groups) {
     if (!getGroup(gid)) continue
     const channelId = gchan(gid)

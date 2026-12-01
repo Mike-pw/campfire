@@ -4,10 +4,14 @@
 // (ours included) can ever read its bytes, and copying the storage files off the device gives
 // only ciphertext. It does NOT protect against someone using your unlocked phone (documented).
 //
-// Stored in the clear per record: channel id, post time (for retention pruning) and a lookup
-// key. Encrypted: who wrote it, the post id, kind and text. Never on a server; never in
-// localStorage, sessionStorage, Cache Storage or logs.
+// Stored in the clear per record: the post time (for retention pruning) and two opaque tags,
+// one for the conversation and one for the record (HMAC with a second key the browser won't
+// export either). Encrypted: which conversation, who wrote it, the post id, kind and text. So the
+// files alone don't say which friends or groups you have messages with (since 2026-11-30; older
+// records, which had the conversation id in the clear, are re-sealed the first time they load).
+// Never on a server; never in localStorage, sessionStorage, Cache Storage or logs.
 
+import { toBase64url } from './crypto.js'
 import { newPostKey } from './signing.js'
 
 const DB_NAME = 'campfire'
@@ -35,6 +39,48 @@ export async function sealPost(key, channelId, post) {
     plain,
   )
   return { k, channelId, ts: post.ts, iv, ct: new Uint8Array(ct) }
+}
+
+// ---- Tagged records (v2): the conversation id is inside the encryption -----------------------
+
+export function newTagKey() {
+  return crypto.subtle.generateKey({ name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+}
+
+// An opaque, stable tag for `text` (same input, same tag on this device; nothing to read).
+export async function blind(tagKey, text) {
+  const mac = await crypto.subtle.sign('HMAC', tagKey, encoder.encode(text))
+  return toBase64url(new Uint8Array(mac).slice(0, 16))
+}
+
+export async function sealTagged(key, tagKey, channelId, post) {
+  const [k, c] = await Promise.all([
+    blind(tagKey, recordKey(channelId, post)),
+    blind(tagKey, channelId),
+  ])
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const plain = encoder.encode(JSON.stringify({ c: channelId, p: post }))
+  const ct = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv, additionalData: encoder.encode(k) },
+    key,
+    plain,
+  )
+  return { v: 2, k, channelId: c, ts: post.ts, iv, ct: new Uint8Array(ct) }
+}
+
+// -> { channelId, post }. Throws if anything doesn't match (tampered, moved, or re-timed).
+export async function openTagged(key, tagKey, record) {
+  const plain = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: record.iv, additionalData: encoder.encode(record.k) },
+    key,
+    record.ct,
+  )
+  const { c, p } = JSON.parse(decoder.decode(plain))
+  const [k, tag] = await Promise.all([blind(tagKey, recordKey(c, p)), blind(tagKey, c)])
+  if (k !== record.k || tag !== record.channelId || p.ts !== record.ts) {
+    throw new Error('Record mismatch')
+  }
+  return { channelId: c, post: p }
 }
 
 export async function openRecord(key, record) {
@@ -87,6 +133,12 @@ export async function openVault() {
       key = await newKey()
       await done(db.transaction('keys', 'readwrite').objectStore('keys').put(key, 'main'))
     }
+    // Tags for records (see the top of this file): an HMAC key, also never exportable.
+    let tagKey = await done(db.transaction('keys').objectStore('keys').get('tag'))
+    if (!tagKey) {
+      tagKey = await newTagKey()
+      await done(db.transaction('keys', 'readwrite').objectStore('keys').put(tagKey, 'tag'))
+    }
     // This device's post-signing key (spec v4 D2): private half non-extractable.
     let postKey = await done(db.transaction('keys').objectStore('keys').get('post'))
     if (!postKey) {
@@ -95,13 +147,18 @@ export async function openVault() {
     }
     // Ask the browser not to evict our data under storage pressure (silent in Chrome).
     navigator.storage?.persist?.().catch(() => {})
-    return { ...makeVault(db, key), ...makeShareStore(db, key), postKey }
+    const selfTag = await blind(tagKey, SELF_CHANNEL)
+    return { ...makeVault(db, key, tagKey, selfTag), ...makeShareStore(db, key), postKey }
   } catch {
     return null
   }
 }
 
-function makeVault(db, key) {
+const SELF_CHANNEL = 'self:me' // Personal: never pruned by retention
+const isSelf = (record, selfTag) =>
+  record.channelId === selfTag || String(record.channelId).startsWith('self:')
+
+function makeVault(db, key, tagKey, selfTag) {
   const store = (mode) => {
     const tx = db.transaction('posts', mode)
     return { tx, posts: tx.objectStore('posts') }
@@ -124,28 +181,38 @@ function makeVault(db, key) {
     // Encrypt first (async), then write in one transaction (IDB transactions can't await).
     async save(channelId, posts) {
       if (!posts.length) return
-      const records = await Promise.all(posts.map((p) => sealPost(key, channelId, p)))
+      const records = await Promise.all(posts.map((p) => sealTagged(key, tagKey, channelId, p)))
       const { tx, posts: os } = store('readwrite')
       for (const record of records) os.put(record)
       await finished(tx)
     },
 
-    // channelId -> [post]; skips (and deletes) anything that fails to decrypt.
+    // channelId -> [post]; skips (and deletes) anything that fails to decrypt. Older records
+    // (conversation id in the clear) are re-sealed as tagged ones.
     async loadAll() {
       const records = await done(store('readonly').posts.getAll())
       const byChannel = new Map()
       const broken = []
+      const resealed = []
       for (const record of records) {
         try {
-          const post = await openRecord(key, record)
-          if (!byChannel.has(record.channelId)) byChannel.set(record.channelId, [])
-          byChannel.get(record.channelId).push(post)
+          let channelId, post
+          if (record.v === 2) ({ channelId, post } = await openTagged(key, tagKey, record))
+          else {
+            post = await openRecord(key, record)
+            channelId = record.channelId
+            resealed.push(await sealTagged(key, tagKey, channelId, post))
+            broken.push(record.k) // the old copy goes once the new one is written
+          }
+          if (!byChannel.has(channelId)) byChannel.set(channelId, [])
+          byChannel.get(channelId).push(post)
         } catch {
           broken.push(record.k)
         }
       }
-      if (broken.length) {
+      if (broken.length || resealed.length) {
         const { tx, posts: os } = store('readwrite')
+        for (const record of resealed) os.put(record)
         for (const k of broken) os.delete(k)
         await finished(tx)
       }
@@ -155,20 +222,22 @@ function makeVault(db, key) {
     // Retention: delete everything older than `cutoff` (ms timestamp).
     // "Just me" (channel self:…) is personal and stays until you remove it.
     pruneBefore(cutoff) {
-      return deleteWhere('ts', IDBKeyRange.upperBound(cutoff, true), (r) =>
-        String(r.channelId).startsWith('self:'),
-      )
+      return deleteWhere('ts', IDBKeyRange.upperBound(cutoff, true), (r) => isSelf(r, selfTag))
     },
 
     // One post (unsend): its record key is channel + author + post id.
     async remove(channelId, userId, postId) {
+      const k = recordKey(channelId, { userId, id: postId })
+      const tagged = await blind(tagKey, k)
       const { tx, posts: os } = store('readwrite')
-      os.delete(recordKey(channelId, { userId, id: postId }))
+      os.delete(tagged)
+      os.delete(k) // an older, untagged copy
       await finished(tx)
     },
 
-    forgetChannel(channelId) {
-      return deleteWhere('channelId', IDBKeyRange.only(channelId))
+    async forgetChannel(channelId) {
+      await deleteWhere('channelId', IDBKeyRange.only(await blind(tagKey, channelId)))
+      await deleteWhere('channelId', IDBKeyRange.only(channelId)) // older, untagged records
     },
 
     // "Forget all messages": everything except "Just me" (personal plans and notes, not messages).
@@ -177,7 +246,7 @@ function makeVault(db, key) {
       os.openCursor().onsuccess = (event) => {
         const cursor = event.target.result
         if (!cursor) return
-        if (!String(cursor.value.channelId).startsWith('self:')) cursor.delete()
+        if (!isSelf(cursor.value, selfTag)) cursor.delete()
         cursor.continue()
       }
       await finished(tx)
