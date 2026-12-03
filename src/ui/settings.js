@@ -16,8 +16,6 @@ export function renderSettings(
     blocked,
     version,
     retentionDays,
-    carry,
-    onCarry,
     recovery = null, // { met, k, needMore, holders, holding } or null (can't store here)
     flame = null, // null = not available (not the Android app 0.7.0+)
     onFlame,
@@ -39,10 +37,6 @@ export function renderSettings(
   )
   select.value = String(retentionDays)
   select.addEventListener('change', () => onRetention(Number(select.value)))
-
-  const carryBox = el('input', { id: 'carry', type: 'checkbox', class: 'switch', role: 'switch' })
-  carryBox.checked = carry
-  carryBox.addEventListener('change', () => onCarry(carryBox.checked))
 
   const privateBox = el('input', {
     id: 'private-net',
@@ -145,20 +139,10 @@ export function renderSettings(
           ? 'Messages are kept only on your device and your friends’ devices, encrypted. Never on a server. Your friends keep their own copies until their own setting deletes them.'
           : 'This browser can’t store messages, so they disappear when you close Campfire.',
       }),
-      el('p', { class: 'section-label', text: 'Friends network' }),
-      el(
-        'div',
-        { class: 'card' },
-        el(
-          'label',
-          { class: 'row', for: 'carry' },
-          el('span', { class: 'row-main row-title', text: 'Carry for friends' }),
-          carryBox,
-        ),
-      ),
+      el('p', { class: 'section-label', text: 'The network' }),
       el('p', {
         class: 'section-note',
-        text: 'While Campfire is open, pass group posts on to members who were away. You can’t read anything you aren’t already a member of, and nothing can be altered on the way.',
+        text: 'While Campfire is open, this phone passes sealed messages along for anyone on the network, including people you don’t know. You can’t read theirs, and they can’t read yours.',
       }),
       ...(flame === null
         ? []
@@ -169,13 +153,13 @@ export function renderSettings(
               el(
                 'label',
                 { class: 'row', for: 'flame' },
-                el('span', { class: 'row-main row-title', text: 'Hold the flame' }),
+                el('span', { class: 'row-main row-title', text: 'Keep the fire going' }),
                 flameBox,
               ),
             ),
             el('p', {
               class: 'section-note',
-              text: 'Keep passing messages on for friends after you swipe Campfire away. Uses some battery. To stop it, turn this off, or stop Campfire in Android’s active apps.',
+              text: 'Keep passing messages along for anyone on the network after you swipe Campfire away. Uses some battery and data. To stop it, turn this off, or stop Campfire in Android’s active apps.',
             }),
           ]),
       el(

@@ -117,7 +117,7 @@ public class KeepFireService extends Service {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         NotificationChannel channel = new NotificationChannel(
             CHANNEL_ID, "Keeping the fire going", NotificationManager.IMPORTANCE_MIN);
-        channel.setDescription("Lets Campfire pass messages on for your friends. Never alerts.");
+        channel.setDescription("Lets Campfire pass sealed messages along for the network. Never alerts.");
         channel.setShowBadge(false);
         channel.enableVibration(false);
         channel.setSound(null, null);
@@ -133,7 +133,7 @@ public class KeepFireService extends Service {
             : new Notification.Builder(this);
         return builder
             .setContentTitle("Keeping the fire going")
-            .setContentText("Passing messages on for your friends")
+            .setContentText("Passing sealed messages along for the network")
             .setSmallIcon(R.drawable.ic_stat_campfire)
             .setOngoing(true)
             .setShowWhen(false)

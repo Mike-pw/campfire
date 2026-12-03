@@ -191,7 +191,8 @@ import {
   getReadMarks,
   getRetentionDays,
   getRetentionMs,
-  getCarry,
+  agreedToRelay,
+  agreeToRelay,
   getFace,
   getActivity,
   touchActivity,
@@ -200,7 +201,6 @@ import {
   markDelivered,
   markRead,
   read,
-  setCarry,
   setFace,
   setForgetCutoff,
   setName,
@@ -251,6 +251,8 @@ import {
 } from './recovery.js'
 import { renderHelpRecover, renderRestore } from './ui/restore.js'
 import * as mailbox from './mailbox.js'
+import { createRelayPool } from './relaypool.js'
+import { renderHelping } from './ui/helping.js'
 import { renderCeremonyHost, renderCeremonyJoin, renderStartGroup } from './ui/ceremony.js'
 import { renderChat } from './ui/chat.js'
 import { renderFriend } from './ui/friend.js'
@@ -269,6 +271,7 @@ import {
   clearNotifications,
   confirmOwner,
   holdFlame,
+  isFlame,
   isAndroidApp,
   setHoldFlame,
   addToCalendarNative,
@@ -462,6 +465,21 @@ function start(code) {
 }
 
 async function afterName(code) {
+  // Asked once (D11). The background copy has no screen: it carries nothing until agreed.
+  if (!agreedToRelay() && !isFlame()) {
+    const flame = await holdFlame()
+    return show((root) =>
+      renderHelping(root, {
+        flame: flame !== null,
+        onAgree: async (keepGoing) => {
+          // "For friends" was a narrower yes than "for anyone": the old switch is asked again.
+          if (flame !== null) await setHoldFlame(keepGoing).catch(() => {})
+          agreeToRelay()
+          afterName(code)
+        },
+      }),
+    )
+  }
   showMessage('Lighting the fire…')
   try {
     // TURN credentials load in parallel; without them we still try direct connections.
@@ -524,6 +542,7 @@ async function afterName(code) {
   setTimeout(shareRelays, 120_000)
   setInterval(shareRelays, 6 * 60 * 60 * 1000)
   setInterval(resharePlans, 6 * 60 * 60 * 1000)
+  setInterval(() => relayPool.offerAll(), 10 * 60 * 1000)
   startUptimeLog(connectivity)
   checkForUpdate()
   const scanned = code || app.pendingCode
@@ -642,8 +661,9 @@ const channelHandlers = (channelId) => ({
   onRecAck: (userId, data) => app.recovery?.onAck(userId, data).catch(() => {}),
   onMoveHello: (userId, data) => acceptMove(channelId, userId, data).catch(() => {}),
   onMoveSeen: (userId, data) => noteMoveSeen(`friend:${userId}`, data?.to, userId),
-  onEnvHave: (userId, ids) => answerEnvelopes(channelId, userId, ids),
-  onEnvGive: (userId, envs) => receiveEnvelopes(envs).catch(() => {}),
+  onEnvHave: (userId, ids) => relayPool.onHave(channelId, userId, ids),
+  onEnvSync: (userId, ids) => relayPool.onSync(channelId, userId, ids),
+  onEnvGive: (userId, envs) => relayPool.onGive(userId, envs).catch(() => {}),
   onFeed: (userId, slot) => {
     const theirs = userId !== app.me.userId // our own slot comes back through here too
     // Their 'got' tells us how far our messages reached their phone ("Delivered").
@@ -728,21 +748,34 @@ function acknowledge(channelId) {
 
 // ---- 1:1 envelopes carried by friends (mailbox.js) -------------------------------------------
 
-// The envelopes I carry for friends (and my own, until they reach someone). Kept in the vault.
-let envPool = new Map()
+// The sealed envelopes I carry for anyone (relaypool.js), and my own until they expire.
 let envSaveTimer = null
-const saveEnvPool = () => {
-  clearTimeout(envSaveTimer)
-  envSaveTimer = setTimeout(
-    () => app.vault?.saveShare('mailbox-v1', [...envPool.values()]).catch(() => {}),
-    1000,
-  )
-}
+let envSaveAt = Infinity
+const relayPool = createRelayPool({
+  me: () => app.me.userId,
+  now: () => Date.now(),
+  canRelay: agreedToRelay,
+  here: everyoneHere,
+  send: (room, kind, userId, data) => sendEnv(room, kind, userId, data).catch(() => {}),
+  deliver: openIfMine,
+  // My own are saved right away; others' in batches (the whole pool is one sealed record).
+  changed: (mine) => {
+    const at = Date.now() + (mine ? 1000 : 15_000)
+    if (at >= envSaveAt) return
+    clearTimeout(envSaveTimer)
+    envSaveAt = at
+    envSaveTimer = setTimeout(() => {
+      envSaveAt = Infinity
+      app.vault?.saveShare('mailbox-v2', relayPool.dump()).catch(() => {})
+    }, at - Date.now())
+  },
+})
 async function loadEnvPool() {
-  const saved = await app.vault?.getShare('mailbox-v1').catch(() => null)
-  if (!Array.isArray(saved)) return
-  const valid = saved.filter(mailbox.validEnvelope).map((e) => [e.id, e])
-  envPool = mailbox.trim(new Map(valid), Date.now())
+  const saved = await app.vault?.getShare('mailbox-v2').catch(() => null)
+  if (saved) return relayPool.load(saved)
+  // Before D11 the pool didn't say whose envelopes were mine.
+  const old = await app.vault?.getShare('mailbox-v1').catch(() => null)
+  if (Array.isArray(old)) relayPool.load(old.map((env) => ({ env, from: 'before' })))
 }
 
 // Tags addressed to me (friends × recent days), refreshed hourly and when friends change.
@@ -763,51 +796,18 @@ function alsoCarry(channelId, post) {
   if (!contact) return
   mailbox
     .seal(contact.pairSecret, app.me.userId, post, Date.now())
-    .then((env) => {
-      envPool.set(env.id, env)
-      envPool = mailbox.trim(envPool, Date.now())
-      saveEnvPool()
-      for (const [room, userId] of everyoneHere()) {
-        if (userId === app.me.userId || userId === contact.userId) continue
-        sendEnv(room, 'give', userId, [env]).catch(() => {})
-      }
-    })
+    .then((env) => relayPool.addMine(env))
     .catch(() => {})
 }
 
 // Someone arrived in a room: tell them which envelopes I have (they send what I lack, and v.v.).
-function offerEnvelopes(channelId, userId) {
-  if (!userId || userId === app.me.userId) return
-  sendEnv(channelId, 'have', userId, [...envPool.keys()]).catch(() => {})
-}
+const offerEnvelopes = (channelId, userId) => relayPool.offer(channelId, userId)
 
-function answerEnvelopes(channelId, userId, ids) {
-  if (!mailbox.validHave(ids)) return
-  for (const chunk of mailbox.missing(envPool, ids)) {
-    sendEnv(channelId, 'give', userId, chunk).catch(() => {})
-  }
-}
-
-// Envelopes arrived: open the ones for me (quietly; nobody learns which), carry the rest.
-async function receiveEnvelopes(envs) {
-  if (!mailbox.validGive(envs)) return
-  const tags = await myTags()
-  let carried = false
-  for (const env of envs) {
-    if (envPool.has(env.id)) continue
-    const contact = tags.get(env.tag)
-    const opened = contact ? await mailbox.open(contact, env) : null
-    if (opened) {
-      takeCarriedPost(`direct:${contact.userId}`, contact.userId, opened.post)
-    } else if (getCarry()) {
-      envPool.set(env.id, env)
-      carried = true
-    }
-  }
-  if (carried) {
-    envPool = mailbox.trim(envPool, Date.now())
-    saveEnvPool()
-  }
+// An envelope arrived: open it if it's for me (quietly; nobody learns which).
+async function openIfMine(env) {
+  const contact = (await myTags()).get(env.tag)
+  const opened = contact ? await mailbox.open(contact, env) : null
+  if (opened) takeCarriedPost(`direct:${contact.userId}`, contact.userId, opened.post)
 }
 
 // A friend's post that came in an envelope: same checks as from their own slot.
@@ -1155,8 +1155,6 @@ async function openSettings() {
       blocked,
       version: VERSION,
       retentionDays: getRetentionDays(),
-      carry: getCarry(),
-      onCarry: (on) => setCarry(on),
       recovery: app.recovery?.status() ?? null,
       privateNet: viaFriendsOnly(),
       onPrivateNet: (on) => {
@@ -1386,8 +1384,9 @@ async function connectGroup(group) {
     onBallotFwd: (userId, data) => pollNet?.onFwd(group.id, userId, data).catch(() => {}),
     onBallotHold: (userId, data) => pollNet?.onHold(group.id, userId, data).catch(() => {}),
     onBallotPub: (userId, data) => pollNet?.onPub(group.id, userId, data).catch(() => {}),
-    onEnvHave: (userId, ids) => answerEnvelopes(channel.id, userId, ids),
-    onEnvGive: (userId, envs) => receiveEnvelopes(envs).catch(() => {}),
+    onEnvHave: (userId, ids) => relayPool.onHave(channel.id, userId, ids),
+    onEnvSync: (userId, ids) => relayPool.onSync(channel.id, userId, ids),
+    onEnvGive: (userId, envs) => relayPool.onGive(userId, envs).catch(() => {}),
   }
   channel.reseed = () => seedGroupSlot(group.id)
   app.channels.set(channel.id, channel)
@@ -4024,7 +4023,7 @@ function offerInventory(gid, userId) {
 
 // They told us what they hold: send what they lack (unless carrying is switched off).
 function answerInventory(gid, userId, inv) {
-  if (!getCarry() || !validInventory(inv)) return
+  if (!agreedToRelay() || !validInventory(inv)) return
   if (!getGroup(gid)?.members.includes(userId)) return
   const give = missingFor(inv, userId, seenFor(gchan(gid)), gstate(gid).voteMeta, carryOpts(gid))
   if (give.p.length || give.v.length) groupSend(gid, 'give', userId, give).catch(() => {})

@@ -139,6 +139,7 @@ export function joinChannel(
     onBallotHold,
     onBallotPub,
     onEnvHave,
+    onEnvSync,
     onEnvGive,
     onRecPiece,
     onRecAck,
@@ -155,8 +156,13 @@ export function joinChannel(
     channel.roomId,
   )
   // 1:1 envelopes carried by friends (mailbox.js): in every room, so any friend can carry.
-  const env = { have: room.makeAction('env:have'), give: room.makeAction('env:give') }
+  const env = {
+    have: room.makeAction('env:have'),
+    sync: room.makeAction('env:sync'), // the whole list (D11); older apps only know `have`
+    give: room.makeAction('env:give'),
+  }
   env.have.onMessage((data, { userId }) => onEnvHave?.(userId, data))
+  env.sync.onMessage((data, { userId }) => onEnvSync?.(userId, data))
   env.give.onMessage((data, { userId }) => onEnvGive?.(userId, data))
   // 1:1 only: recovery pieces you keep for each other (recovery.js), only from the friend.
   let direct = null

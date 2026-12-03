@@ -249,9 +249,9 @@ carry them. Shared conventions:
   When a friend is away, every 1:1 post (including `got`, so "Delivered" travels too) is also
   sealed into an envelope and handed to everyone online. Envelopes are exchanged with the
   actions `env:have` (my ids) / `env:give` (what you lack) in **every** room, 1:1 and group.
-  Phones keep at most 200 envelopes / 1 MB and **share the whole pool**: nobody asks for "their"
+  Phones keep at most 5,000 envelopes / 4 MB (`env:sync` lists them all; `env:have` only the newest 200, for older apps), pass new ones on at once, and **share the whole pool**: nobody asks for "their"
   envelopes, so no carrier learns who talks to whom; each phone quietly opens the ones it can.
-  "Carry for friends" off = only open your own, carry nothing.
+  Not agreed yet (D11) = only open your own, carry nothing of others'.
 - **Recovery and moving phones** (`recovery.js`, `shamir.js`; design in 8b). An identity key
   can't be exported, so a new phone always gets a **new** user id; what moves is everything
   else.
@@ -505,12 +505,14 @@ Added 2026-12-03 (Mike):
   Whoever is in the middle can't read them; the first and last hop are people met in person.
   - **Quiet is fine:** if nobody is around, nothing is there.
   - **Android is where "only users" has to hold.** iPhone and desktop web are best-effort.
-  - **One switch instead of two** ("Carry for friends" and "Hold the flame"): consent for
-    Campfire to keep relaying, *for anyone on the network*, while it's closed. Off until the
-    person turns it on. While Campfire is open it helps without a switch, and says so plainly.
-    **[build]** Migration question: someone who turned "Carry for friends" off said no, so ask
-    them before their phone carries anything.
+  - **Carry for all is the only mode.** While Campfire is open it carries for anyone, with limits;
+    explained and agreed once before anything of others' is carried (an old "Carry for friends"
+    or "Hold the flame" setting doesn't count as that yes). **One switch**, "Keep the fire
+    going" (Android, off by default): do the same while Campfire is closed.
+  - **Splitting messages into pieces is not in V1** (text is tiny and already sealed). Limited
+    copies per message (so nobody holds everything) is the next step in scaling.
   - **Bouncing is in V1; hiding who talks to whom from the helpers (Tor-like) is later**, and
     V1 must not claim it.
-  - **[build]** forward on arrival, pool limits, spam limits, groups on the same path, flames
+  - Built: forward on arrival, pool and per-neighbour limits (`relaypool.js`, `env:sync`).
+  - **[build]** groups on the same path, limited copies, flames
     as a way back in (spike first). This supersedes "post-V1" in section 4.
