@@ -519,3 +519,12 @@ Added 2026-12-03 (Mike):
   - Built: forward on arrival, pool and per-neighbour limits (`relaypool.js`, `env:sync`).
   - **[build]** groups on the same path, limited copies, flames
     as a way back in (spike first). This supersedes "post-V1" in section 4.
+- **D12** One version, so anything that can't be added later goes in. **People first, servers only
+  when necessary:** a phone tries (1) friends it's linked to, (2) people nearby, (3) remembered
+  doors (phones that accept connections; spike first). Only if all fail does it connect to Nostr
+  or STUN, and it disconnects again once it's back in. TURN goes: carrying replaces it. Campfire
+  shows its own count of fallback uses on the phone (never reported). Android is the product; the
+  web version is a demo. Not built yet.
+- **D13** A few flexible tools, not an app per hobby. One **plan** works for a rehearsal, helping
+  grandma move or a carpool: find a day, who's in, who's bringing what, rides. D8 rides and, from
+  D7, headings, due dates and the important mark are in; sub-items are out. Nothing else is added.
