@@ -43,11 +43,20 @@ async function keyFor(pairSecret) {
   return crypto.subtle.importKey('raw', raw.slice(0, 32), 'AES-GCM', false, ['encrypt', 'decrypt'])
 }
 
+// Round the size up, so an envelope's length doesn't show a short reply from a long message.
+// The padding is an extra field, which older apps ignore when they open it.
+const SIZES = [512, 1024, 2048, 4096]
+export function padded(value) {
+  const size = SIZES.find((n) => bytes({ ...value, pad: '' }) <= n)
+  if (!size) return JSON.stringify(value) // rare and large: left as it is
+  return JSON.stringify({ ...value, pad: ' '.repeat(size - bytes({ ...value, pad: '' })) })
+}
+
 // Seal one of my posts for one friend. `from` = my userId (inside, so only they see it).
 export async function seal(pairSecret, from, post, now) {
   const tag = await tagFor(pairSecret, dayOf(now))
   const iv = crypto.getRandomValues(new Uint8Array(12))
-  const plain = enc.encode(JSON.stringify({ from, post }))
+  const plain = enc.encode(padded({ from, post }))
   const ct = await crypto.subtle.encrypt(
     { name: 'AES-GCM', iv, additionalData: enc.encode(tag) },
     await keyFor(pairSecret),
@@ -88,7 +97,7 @@ export async function open(contact, envelope) {
     const value = JSON.parse(new TextDecoder().decode(plain))
     // Only the friend could have sealed it (or I did, for them): the AEAD key proves the pair.
     if (value?.from !== contact.userId || typeof value.post !== 'object') return null
-    return value
+    return { from: value.from, post: value.post }
   } catch {
     return null
   }
