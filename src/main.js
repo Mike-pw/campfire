@@ -669,6 +669,7 @@ const channelHandlers = (channelId) => ({
   onEnvHave: (userId, ids) => relayPool.onHave(channelId, userId, ids),
   onEnvSync: (userId, ids) => relayPool.onSync(channelId, userId, ids),
   onEnvGive: (userId, envs) => relayPool.onGive(userId, envs).catch(() => {}),
+  onEnvPass: (userId, list) => relayPool.onPass(userId, list).catch(() => {}),
   onFeed: (userId, slot) => {
     const theirs = userId !== app.me.userId // our own slot comes back through here too
     // Their 'got' tells us how far our messages reached their phone ("Delivered").
@@ -1390,6 +1391,7 @@ async function connectGroup(group) {
     onEnvHave: (userId, ids) => relayPool.onHave(channel.id, userId, ids),
     onEnvSync: (userId, ids) => relayPool.onSync(channel.id, userId, ids),
     onEnvGive: (userId, envs) => relayPool.onGive(userId, envs).catch(() => {}),
+    onEnvPass: (userId, list) => relayPool.onPass(userId, list).catch(() => {}),
   }
   channel.reseed = () => seedGroupSlot(group.id)
   app.channels.set(channel.id, channel)

@@ -141,6 +141,7 @@ export function joinChannel(
     onEnvHave,
     onEnvSync,
     onEnvGive,
+    onEnvPass,
     onRecPiece,
     onRecAck,
     onMoveHello,
@@ -160,9 +161,11 @@ export function joinChannel(
     have: room.makeAction('env:have'),
     sync: room.makeAction('env:sync'), // the whole list (D11); older apps only know `have`
     give: room.makeAction('env:give'),
+    pass: room.makeAction('env:pass'), // like `give`, with hops left
   }
   env.have.onMessage((data, { userId }) => onEnvHave?.(userId, data))
   env.sync.onMessage((data, { userId }) => onEnvSync?.(userId, data))
+  env.pass.onMessage((data, { userId }) => onEnvPass?.(userId, data))
   env.give.onMessage((data, { userId }) => onEnvGive?.(userId, data))
   // 1:1 only: recovery pieces you keep for each other (recovery.js), only from the friend.
   let direct = null

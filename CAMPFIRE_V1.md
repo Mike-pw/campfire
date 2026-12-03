@@ -512,6 +512,9 @@ Added 2026-12-03 (Mike):
     copies per message (so nobody holds everything) is the next step in scaling.
   - **Bouncing is in V1; hiding who talks to whom from the helpers (Tor-like) is later**, and
     V1 must not claim it.
+  - **At most 3 hops** from the sender (`env:pass` carries the hops left), so a phone's load
+    depends on its neighbourhood, not the size of the network. Whole messages, not pieces.
+    Limit: the next phone can guess from the count that you sent it.
   - Built: forward on arrival, pool and per-neighbour limits (`relaypool.js`, `env:sync`).
   - **[build]** groups on the same path, limited copies, flames
     as a way back in (spike first). This supersedes "post-V1" in section 4.
