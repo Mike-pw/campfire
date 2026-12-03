@@ -3,19 +3,23 @@ import { appBar, el, page } from './dom.js'
 // Asked once, before this phone carries anything for anyone (CAMPFIRE_V1.md D11). One choice:
 // it covers Campfire open and (Android) closed. Changeable in Settings.
 export function renderHelping(root, { background, onChoose }) {
-  const when = background
-    ? 'This phone will store and pass on sealed messages for anyone on the network, including people you don’t know, and keep doing so after you swipe Campfire away.'
-    : 'While Campfire is open, this device will store and pass on sealed messages for anyone on the network, including people you don’t know.'
+  const when = background ? 'even after you swipe Campfire away' : 'while Campfire is open'
+  // Only what's true today: Nostr, STUN and TURN still help phones connect, so no "no third parties".
   root.replaceChildren(
     appBar({ title: 'Keep the fire going' }),
     page(
+      el('div', { class: 'empty' }, el('p', { class: 'empty-title', text: 'You are the network' })),
       el('p', {
         class: 'section-note',
-        text: 'Campfire’s messages are carried by the people using it. When a friend is away, other people’s phones hold your message until it can reach them.',
+        text: 'Your messages stay yours. No ads, no tracking, no algorithms, and no company storing your conversations. They live on your phone and your friends’ phones.',
       }),
       el('p', {
         class: 'section-note',
-        text: `${when} You can’t read theirs, and they can’t read yours. It uses some battery, storage and data.`,
+        text: 'Big tech pays for its servers with your data. Here, we carry for each other instead: your phone passes along sealed messages for others, and theirs do the same for you.',
+      }),
+      el('p', {
+        class: 'section-note',
+        text: `The price is a little battery, storage and data. Your phone helps anyone on the network, including people you don’t know, ${when}. You can’t read theirs, and they can’t read yours.`,
       }),
       el('p', { class: 'section-note', text: 'You can change this any time in Settings.' }),
       el(
