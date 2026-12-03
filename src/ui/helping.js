@@ -8,10 +8,10 @@ export function renderHelping(root, { background, onChoose }) {
   root.replaceChildren(
     appBar({ title: 'Keep the fire going' }),
     page(
-      el('div', { class: 'empty' }, el('p', { class: 'empty-title', text: 'You are the network' })),
+      el('div', { class: 'empty' }, el('p', { class: 'empty-title', text: 'We are the network' })),
       el('p', {
         class: 'section-note',
-        text: 'Your messages stay yours. No ads, no tracking, no algorithms, and no company storing your conversations. They live on your phone and your friends’ phones.',
+        text: 'Your messages stay yours. No ads, no tracking, no algorithms, and no company storing your conversations. They live on your phone and other users’ phones, end-to-end encrypted: only you and the people you’re talking to can read them.',
       }),
       el('p', {
         class: 'section-note',
@@ -19,7 +19,7 @@ export function renderHelping(root, { background, onChoose }) {
       }),
       el('p', {
         class: 'section-note',
-        text: `The price is a little battery, storage and data. Your phone helps anyone on the network, including people you don’t know, ${when}. You can’t read theirs, and they can’t read yours.`,
+        text: `The price is a little battery, storage and data. Your phone helps anyone on the network, including people you don’t know, ${when}. You can’t read what you carry, and nobody carrying yours can read it.`,
       }),
       el('p', { class: 'section-note', text: 'You can change this any time in Settings.' }),
       el(
