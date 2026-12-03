@@ -497,3 +497,20 @@ Added 2026-11-30 (Mike):
   for strangers, payments stay outside Campfire, raffles for money usually need a licence, and
   people without the app still need paper. Group draws (already built) cover raffles among
   people who know each other.
+
+Added 2026-12-03 (Mike):
+
+- **D11** The whole network helps, not just groups. Sealed messages (1:1 and groups) bounce
+  through any Campfire phone that is online, between friends, friends of friends and strangers.
+  Whoever is in the middle can't read them; the first and last hop are people met in person.
+  - **Quiet is fine:** if nobody is around, nothing is there.
+  - **Android is where "only users" has to hold.** iPhone and desktop web are best-effort.
+  - **One switch instead of two** ("Carry for friends" and "Hold the flame"): consent for
+    Campfire to keep relaying, *for anyone on the network*, while it's closed. Off until the
+    person turns it on. While Campfire is open it helps without a switch, and says so plainly.
+    **[build]** Migration question: someone who turned "Carry for friends" off said no, so ask
+    them before their phone carries anything.
+  - **Bouncing is in V1; hiding who talks to whom from the helpers (Tor-like) is later**, and
+    V1 must not claim it.
+  - **[build]** forward on arrival, pool limits, spam limits, groups on the same path, flames
+    as a way back in (spike first). This supersedes "post-V1" in section 4.
