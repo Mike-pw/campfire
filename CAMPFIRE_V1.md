@@ -523,8 +523,10 @@ Added 2026-12-03 (Mike):
   when necessary:** a phone tries (1) friends it's linked to, (2) people nearby, (3) remembered
   doors (phones that accept connections; spike first). Only if all fail does it connect to Nostr
   or STUN, and it disconnects again once it's back in. TURN goes: carrying replaces it. Campfire
-  shows its own count of fallback uses on the phone (never reported). Android is the product; the
-  web version is a demo. Not built yet.
+  shows its own count of fallback uses on the phone (never reported). **Every platform is a full member
+  while Campfire is open** (Android app, iPhone and desktop web); carrying while closed, being a
+  door and nearby discovery are Android-only. The spike must check browsers can use doors.
+  Not built yet.
 - **D13** A few flexible tools, not an app per hobby. One **plan** works for a rehearsal, helping
   grandma move or a carpool: find a day, who's in, who's bringing what, rides. D8 rides and, from
   D7, headings, due dates and the important mark are in; sub-items are out. Nothing else is added.
