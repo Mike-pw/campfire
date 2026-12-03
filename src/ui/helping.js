@@ -7,7 +7,7 @@ export function renderHelping(root, { flame, onAgree }) {
     appBar({ title: 'Everyone carries for everyone' }),
     page(
       el('p', {
-        text: 'Campfire has no company passing your messages along. The people using it do.',
+        text: 'Campfire’s messages are carried by the people using it. When a friend is away, other people’s phones hold your message until it can reach them.',
       }),
       el('p', {
         text: 'While Campfire is open, this phone stores and passes on sealed messages for anyone on the network, including people you don’t know. You can’t read theirs, and they can’t read yours. It uses some battery, storage and data.',
