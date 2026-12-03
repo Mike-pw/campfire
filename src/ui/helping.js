@@ -1,10 +1,13 @@
 import { appBar, el, page } from './dom.js'
 
-// Shown once, before this phone carries anything for anyone (CAMPFIRE_V1.md D11).
-export function renderHelping(root, { flame, onAgree }) {
-  const box = el('input', { id: 'flame-agree', type: 'checkbox', class: 'switch', role: 'switch' })
+// Asked once, before this phone carries anything for anyone (CAMPFIRE_V1.md D11). One choice:
+// it covers Campfire open and (Android) closed. Changeable in Settings.
+export function renderHelping(root, { background, onChoose }) {
+  const when = background
+    ? 'This phone will store and pass on sealed messages for anyone on the network, including people you don’t know, and keep doing so after you swipe Campfire away.'
+    : 'While Campfire is open, this device will store and pass on sealed messages for anyone on the network, including people you don’t know.'
   root.replaceChildren(
-    appBar({ title: 'Everyone carries for everyone' }),
+    appBar({ title: 'Keep the fire going' }),
     page(
       el('p', {
         class: 'section-note',
@@ -12,37 +15,23 @@ export function renderHelping(root, { flame, onAgree }) {
       }),
       el('p', {
         class: 'section-note',
-        text: 'While Campfire is open, this phone stores and passes on sealed messages for anyone on the network, including people you don’t know. You can’t read theirs, and they can’t read yours. It uses some battery, storage and data.',
+        text: `${when} You can’t read theirs, and they can’t read yours. It uses some battery, storage and data.`,
       }),
-      ...(flame
-        ? [
-            el(
-              'div',
-              { class: 'card' },
-              el(
-                'label',
-                { class: 'row', for: 'flame-agree' },
-                el('span', {
-                  class: 'row-main row-title',
-                  text: 'Keep the fire going',
-                }),
-                box,
-              ),
-            ),
-            el('p', {
-              class: 'section-note',
-              text: 'Optional: do the same after you swipe Campfire away. You can turn it off any time in Settings.',
-            }),
-          ]
-        : []),
+      el('p', { class: 'section-note', text: 'You can change this any time in Settings.' }),
       el(
         'div',
-        { class: 'stack' },
+        { class: 'empty' },
         el('button', {
           class: 'btn',
           type: 'button',
           text: 'I’ll help carry',
-          onclick: () => onAgree(box.checked),
+          onclick: () => onChoose(true),
+        }),
+        el('button', {
+          class: 'link',
+          type: 'button',
+          text: 'Not now',
+          onclick: () => onChoose(false),
         }),
       ),
     ),

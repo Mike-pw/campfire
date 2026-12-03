@@ -505,10 +505,9 @@ Added 2026-12-03 (Mike):
   Whoever is in the middle can't read them; the first and last hop are people met in person.
   - **Quiet is fine:** if nobody is around, nothing is there.
   - **Android is where "only users" has to hold.** iPhone and desktop web are best-effort.
-  - **Carry for all is the only mode.** While Campfire is open it carries for anyone, with limits;
-    explained and agreed once before anything of others' is carried (an old "Carry for friends"
-    or "Hold the flame" setting doesn't count as that yes). **One switch**, "Keep the fire
-    going" (Android, off by default): do the same while Campfire is closed.
+  - **One choice, "Keep the fire going"**: carry sealed messages for anyone, with Campfire open
+    or (Android) closed, within limits. Asked once, changeable in Settings; off = only your own
+    messages. An old "Carry for friends" or "Hold the flame" setting doesn't count as a yes.
   - **Splitting messages into pieces is not in V1** (text is tiny and already sealed). Limited
     copies per message (so nobody holds everything) is the next step in scaling.
   - **Bouncing is in V1; hiding who talks to whom from the helpers (Tor-like) is later**, and

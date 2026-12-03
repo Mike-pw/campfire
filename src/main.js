@@ -192,7 +192,8 @@ import {
   getRetentionDays,
   getRetentionMs,
   agreedToRelay,
-  agreeToRelay,
+  relayAsked,
+  setRelay,
   getFace,
   getActivity,
   touchActivity,
@@ -464,17 +465,21 @@ function start(code) {
   afterName(code)
 }
 
+// The one switch: carry for anyone, with Campfire open or (Android) closed.
+async function chooseRelay(on) {
+  setRelay(on)
+  await setHoldFlame(on).catch(() => {})
+}
+
 async function afterName(code) {
   // Asked once (D11). The background copy has no screen: it carries nothing until agreed.
-  if (!agreedToRelay() && !isFlame()) {
-    const flame = await holdFlame()
+  if (!relayAsked() && !isFlame()) {
+    const background = (await holdFlame()) !== null
     return show((root) =>
       renderHelping(root, {
-        flame: flame !== null,
-        onAgree: async (keepGoing) => {
-          // "For friends" was a narrower yes than "for anyone": the old switch is asked again.
-          if (flame !== null) await setHoldFlame(keepGoing).catch(() => {})
-          agreeToRelay()
+        background,
+        onChoose: async (on) => {
+          await chooseRelay(on)
           afterName(code)
         },
       }),
@@ -1139,10 +1144,10 @@ function goHome() {
   })
 }
 
-let flameSetting = null // "Hold the flame" (Android app 0.7.0+), read when Settings opens
+let canBackground = false // can Campfire run when closed? (Android app 0.7.0+)
 
 async function openSettings() {
-  flameSetting = await holdFlame()
+  canBackground = (await holdFlame()) !== null
   await app.recovery?.load().catch(() => {})
   app.recovery?.refresh().catch(() => {})
   const blocked = await Promise.all(
@@ -1161,11 +1166,9 @@ async function openSettings() {
         write(FRIENDS_ONLY_KEY, on ? '1' : '0')
         secureSaved().then(() => location.reload()) // rooms are joined at start
       },
-      flame: flameSetting,
-      onFlame: (on) => {
-        flameSetting = on
-        setHoldFlame(on).catch(() => {})
-      },
+      relay: agreedToRelay(),
+      background: canBackground,
+      onRelay: chooseRelay,
       canStore: Boolean(app.vault),
       onRetention: (days) => {
         setRetentionDays(days)

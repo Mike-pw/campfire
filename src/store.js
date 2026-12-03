@@ -247,6 +247,8 @@ export const setFace = (face) => write(FACE_KEY, JSON.stringify(face))
 
 // Carry for all (D11): has this person agreed to pass sealed messages along for anyone?
 // A new question, so the old "Carry for friends" setting doesn't count as a yes.
-const RELAY_KEY = 'campfire.relay-for-all.v1'
+// One choice covers Campfire open and closed (v2: v1 asked about them separately).
+const RELAY_KEY = 'campfire.relay-for-all.v2'
+export const relayAsked = () => read(RELAY_KEY) !== null
 export const agreedToRelay = () => read(RELAY_KEY) === '1'
-export const agreeToRelay = () => write(RELAY_KEY, '1')
+export const setRelay = (on) => write(RELAY_KEY, on ? '1' : '0')
