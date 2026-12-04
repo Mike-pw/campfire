@@ -75,6 +75,30 @@ later anonymity work, not claimed in V1).
 - **Groups:** groups carried by strangers are a separate V1 item; their keys get the same
   treatment (daily chain, refreshed when members meet) when that's built.
 
+## The same rule for moves: nothing silent
+
+Found while checking this. Restoring your backup lets the new phone tell each friend "I moved",
+and friends accept it at once: three colluding recovery friends could take over your
+friendships, with your real phone quietly cut off. Your real phone holds the one thing a backup
+can never contain, its identity key (not exportable), so:
+
+1. **Friends hold a move for 3 days.** The chat says "Mike says they moved to a new phone.
+   Compare words when you meet." Comparing words in person accepts it straight away.
+2. **The old phone cancels it.** If the old identity is seen in the room during the hold (Trystero
+   proves who it is), the move is dropped and the friend sees "Mike's old phone is still active:
+   this move wasn't them."
+3. **Your phone raises an alarm.** The old phone already receives the "I moved" hello in its own
+   room (`onMoveHello`); it now says "Someone is trying to restore you on another phone."
+
+Price: a genuine move reaches friends you don't meet in person after up to 3 days. Agreed with
+Mike 2026-12-04.
+
+## Not covered (said plainly in the docs)
+
+An unlocked phone in someone else's hands, malware on the phone, and the timing of who talks to
+whom. Before V1 is locked: one pass answering "who can read or impersonate what" for every
+path, each rule with a test.
+
 ## Questions for Mike
 
 1. **After a restore, carried messages for you wait until each friend is online with you once**
