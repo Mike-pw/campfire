@@ -49,6 +49,7 @@ export const KEYED_SINGLES = {
   cpiece: (b) => b?.cap, // my piece of a time capsule's key, released after its date
   norder: (b) => b?.list, // a note's line order (anyone's newest counts)
   rides: (b) => (b ? `${b.plan}@${b.at}` : undefined), // my ride for one date of a plan (D8)
+  iflags: (b) => b?.list, // ⭐ and due dates I've set on a note's lines (D7)
 }
 export const NOTE_TYPES = ['text', 'list', 'wish', 'asks'] // wish: claims hidden from its owner; asks: asks & offers
 export const MAX_ORDER = 500
@@ -79,6 +80,7 @@ const BKEY_RE = /^[A-Za-z0-9_-]{43}$/
 const MARK_KEY_RE = /^[0-9A-Za-z]{22}\.[A-Za-z0-9_-]{12}$/ // "<adderUserId>.<iid>"
 const EID_RE = /^[A-Za-z0-9_-]{12}$/
 const TZ_RE = /^[A-Za-z0-9_+\-/]{1,64}$/
+const DAY_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/ // a calendar day, no time zone
 const ANSWERS = ['yes', 'maybe', 'no']
 const httpsOk = (s) => {
   if (typeof s !== 'string' || s.length > 500) return false
@@ -344,6 +346,23 @@ const RULES = {
     isObj(b.on) &&
     Object.keys(b.on).length <= MAX_MARKS &&
     Object.entries(b.on).every(([k, ts]) => MARK_KEY_RE.test(k) && Number.isSafeInteger(ts)),
+  // ⭐ "important" and due dates on a note's lines (D7): { "<adder>.<iid>": [flags, ts] }.
+  // Anyone can set them; the newest `ts` across everyone wins per line. {} clears both.
+  iflags: (b) =>
+    onlyKeys(b, ['list', 'on']) &&
+    REF_RE.test(b.list) &&
+    isObj(b.on) &&
+    Object.keys(b.on).length <= MAX_MARKS &&
+    Object.entries(b.on).every(
+      ([k, v]) =>
+        MARK_KEY_RE.test(k) &&
+        Array.isArray(v) &&
+        v.length === 2 &&
+        Number.isSafeInteger(v[1]) &&
+        onlyKeys(v[0], [], ['star', 'due']) &&
+        (v[0].star === undefined || v[0].star === true) &&
+        (v[0].due === undefined || DAY_RE.test(v[0].due)),
+    ),
   // Notes (2026-11-22): Text or List, chosen by the note's maker; the order of its lines.
   ntype: (b) => onlyKeys(b, ['list', 'type']) && REF_RE.test(b.list) && NOTE_TYPES.includes(b.type),
   norder: (b) =>
@@ -562,12 +581,50 @@ export function makeItems(listRef, mine, change, now) {
   return post('items', { list: listRef, add, marks }, now)
 }
 
-// A note line: "[ ] text" is a to-do (checkbox), anything else a plain line.
+// A note line: "[ ] text" is a to-do (checkbox), "# text" a heading (D7), anything else a
+// plain line. Plain-text conventions, so older phones show them sensibly.
 export const TODO_PREFIX = '[ ] '
+export const HEADING_PREFIX = '# '
 export const lineOf = (text) =>
   text.startsWith(TODO_PREFIX)
-    ? { todo: true, body: text.slice(TODO_PREFIX.length) }
-    : { todo: false, body: text }
+    ? { todo: true, heading: false, body: text.slice(TODO_PREFIX.length) }
+    : text.startsWith(HEADING_PREFIX) && text.length > HEADING_PREFIX.length
+      ? { todo: false, heading: true, body: text.slice(HEADING_PREFIX.length) }
+      : { todo: false, heading: false, body: text }
+
+// My ⭐ / due-date post for a note after setting one line's flags ({ star?, due? }; {} clears).
+export function makeFlags(listRef, mine, itemKey, flags, now) {
+  const on = { ...(mine?.on ?? {}) }
+  delete on[itemKey]
+  const f = {}
+  if (flags.star) f.star = true
+  if (flags.due) f.due = flags.due
+  on[itemKey] = [f, now]
+  const keys = Object.keys(on)
+  for (const k of keys.slice(0, Math.max(0, keys.length - MAX_MARKS))) delete on[k]
+  const body = { list: listRef, on }
+  if (!validBody('iflags', body)) throw new Error('Check the date')
+  return post('iflags', body, now)
+}
+
+// "YYYY-MM-DD" for a moment, in this phone's own calendar.
+export function dayKey(ms) {
+  const d = new Date(ms)
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+// Lines due today or earlier and not done (D7: they show in Now & today).
+// `all`: lists() output. → [{ list, item }], most overdue first.
+export function dueLines(all, today) {
+  return all
+    .flatMap((list) =>
+      list.items
+        .filter((it) => it.due && it.due <= today && it.state !== 'done' && !it.heading)
+        .map((item) => ({ list, item })),
+    )
+    .sort((a, b) => (a.item.due < b.item.due ? -1 : a.item.due > b.item.due ? 1 : 0))
+}
 
 // Every list with its items as they now stand. Newest list version per author + lid; items are
 // everyone's adds; each item's state is the newest mark by anyone (`open` if never marked).
@@ -592,6 +649,11 @@ export function lists(posts, { members = null } = {}) {
     if (p.kind !== 'claims' || !ok(p.userId) || !validBody('claims', p.body)) continue
     const k = `${p.userId}|${p.body.list}`
     if (!claimPosts.has(k) || p.ts > claimPosts.get(k).ts) claimPosts.set(k, p)
+  }
+  // ⭐ and due dates: each person's newest iflags post per note; per line, the newest wins.
+  const flagPosts = []
+  for (const p of posts) {
+    if (p.kind === 'iflags' && ok(p.userId) && validBody('iflags', p.body)) flagPosts.push(p)
   }
   // A note's type (only its maker's counts) and its line order (anyone's newest counts).
   const types = new Map()
@@ -636,22 +698,43 @@ export function lists(posts, { members = null } = {}) {
           takers.get(k).push([at, p.userId])
         }
       }
+      const flags = new Map()
+      for (const p of flagPosts) {
+        if (p.body.list !== key) continue
+        for (const [k, [f, ts]] of Object.entries(p.body.on)) {
+          if (!flags.has(k) || ts > flags.get(k)[1]) flags.set(k, [f, ts])
+        }
+      }
       const lines = items.map((it) => ({
         ...it,
         ...lineOf(it.text),
+        star: Boolean(flags.get(it.key)?.[0].star),
+        due: flags.get(it.key)?.[0].due ?? null,
         claimedBy: (takers.get(it.key) ?? []).sort((a, b) => a[0] - b[0]).map(([, id]) => id),
         claimedAt: Math.min(...(takers.get(it.key) ?? []).map(([at]) => at)), // Infinity: nobody
       }))
-      // Older notes have no type: a List if every line is a to-do.
+      // Older notes have no type: a List if every line (headings aside) is a to-do.
       const type =
         types.get(key)?.body.type ??
-        (lines.length && lines.every((it) => it.todo) ? 'list' : 'text')
+        (lines.some((it) => it.todo) && lines.every((it) => it.todo || it.heading)
+          ? 'list'
+          : 'text')
       // Arranged lines first (as last arranged), then newer ones as added. In a List, done lines
       // sink to the bottom.
       const rank = new Map((orders.get(key)?.body.order ?? []).map((k, i) => [k, i]))
       const pos = (it) => rank.get(it.key) ?? rank.size + lines.indexOf(it)
       const ordered = [...lines].sort((a, b) => pos(a) - pos(b))
-      if (type === 'list') ordered.sort((a, b) => (a.state === 'done') - (b.state === 'done'))
+      // Done lines sink within their heading's section, not past the next heading.
+      if (type === 'list') {
+        let section = 0
+        const sectionOf = new Map(ordered.map((it) => [it, it.heading ? ++section : section]))
+        ordered.sort(
+          (a, b) =>
+            sectionOf.get(a) - sectionOf.get(b) ||
+            Number(b.heading) - Number(a.heading) ||
+            (a.state === 'done') - (b.state === 'done'),
+        )
+      }
       return {
         key,
         author: h.userId,

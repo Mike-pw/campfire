@@ -97,6 +97,9 @@ import {
   lists,
   makeRsvps,
   makeRides,
+  makeFlags,
+  dueLines,
+  dayKey,
   lastDroveFor,
   ridesFor,
   upNext,
@@ -2611,6 +2614,13 @@ function openList(channelId, key, back, { linePrefix = '', placeholder } = {}) {
       onMark: (itemKey, state) => change({ mark: [itemKey, state] }),
       onEdit: (iid, text) => change({ edit: [iid, text] }),
       onClaim: (itemKey, take) => claimLine(channelId, key, itemKey, take).catch(() => {}),
+      onFlags: async (itemKey, flags) => {
+        const mine = [...seenFor(channelId).values()]
+          .filter((p) => p.userId === app.me.userId && p.kind === 'iflags' && p.body?.list === key)
+          .sort((a, b) => b.ts - a.ts)[0]
+        await putSingleIn(channelId, makeFlags(key, mine?.body, itemKey, flags, Date.now()))
+        app.refresh()
+      },
       onReorder: (order) => putSingleIn(channelId, makeNoteOrder(key, order, Date.now())),
       onType: (type) =>
         putSingleIn(channelId, makeNoteType(key, type, Date.now())).then(() => app.refresh()),
@@ -3372,6 +3382,15 @@ function homeTabs() {
       )
       .sort((a, b) => b.f.ts - a.f.ts),
     notes: notesAll,
+    // List lines due today or earlier (D7), wherever they are.
+    due: places.flatMap((pl) =>
+      dueLines(listsIn(pl.channelId), dayKey(now)).map(({ list, item }) => ({
+        list,
+        item,
+        where: pl.where,
+        open: () => openList(pl.channelId, list.key, back),
+      })),
+    ),
     polls: pollsAll,
   }
 }

@@ -208,6 +208,7 @@ carry them. Shared conventions:
 | `rsvps` ① | 1:1, group | `{ on: { eventRef: "yes" \| "maybe" \| "no" } }` | Visible to the conversation: answering is a choice. |
 | `list` | 1:1, group | `{ lid, title, closed? }` | A shared **note or list** (same thing: a list is a note whose lines are to-dos). Creates, renames or (`closed`) removes it. A line whose text starts with `[ ] ` is a to-do (plain-text convention); others are plain lines; you can edit your own lines. The creator re-shares it every 3 days while open, and everyone re-shares their items, so lists outlive retention. |
 | `items` ① per list | 1:1, group | `{ list: listRef, add: [[iid, text, addedAt]], marks: { "<adder>.<iid>": [state, ts] } }` | Items *you* added, plus your ticks. `state` = `open` / `done` / `gone`; the newest `ts` across everyone wins. Anyone in the conversation can add and tick. |
+| `iflags` ① per note | 1:1, group | `{ list: listRef, on: { "<adder>.<iid>": [{ star?: true, due?: "YYYY-MM-DD" }, ts] } }` | **⭐ important and due dates** (D7) on a note's lines. Anyone sets them; per line the newest `ts` across everyone wins; `{}` clears both. A due date is a calendar day with no time zone. Lines due today or earlier and not done show in **Now & today**. **Headings** need no kind: a line whose text starts with `# ` is a heading (plain-text convention, like `[ ] `); in a List, done lines sink within their heading's section. |
 | `ntype` ① per note | 1:1, group | `{ list: listRef, type }` | A note's type: `text`, `list` (every line a checkbox; done lines sink) `asks` (asks & offers: lines start 🙏 or 🤝; others reply with a claim, "I can help" / "I'll take it", shown "with Ben since Nov 3"; the line's author marks it done; no points, no ledger) or `wish` (a wish list: claims on it go into a **Surprise for** its owner, so others see what's taken and the owner doesn't until it's revealed; a space is started, revealed in 60 days, if none is open). Only the note's maker's newest counts. Notes without one: List if every line is a to-do. |
 | `norder` ① per note | 1:1, group | `{ list: listRef, order: ["<adder>.<iid>"] }` (≤ 500) | The order of a note's lines. Anyone can arrange; the newest across everyone wins. Lines not in it follow, as added. |
 | `claims` ① per note | 1:1, group | `{ list: listRef, on: { "<adder>.<iid>": ts } }` | Lines I've taken on ("I'll bring it", "I'm getting this"). Everyone sees who took what, in the order they took it; letting go removes it. A plan's **"who's bringing what"** list is the List its maker creates with the plan's own id (`lid` = `eid`, so its ref equals the plan's). |
@@ -376,9 +377,9 @@ Not a popularity contest: Campfire is for the people you actually know.
 14. **Signalling that outlives trends (D6):** ~~relay sharing~~ done (CSP `wss:`, `relays` posts,
     up to 3 friend-recommended relays from the next start); still to evaluate: a second, older
     standard (MQTT).
-15. **Better lists** (decided 2026-11-30, D7): headings inside a list, one ⭐ "important"
-    mark, an optional due date (due items show in Now & today), and one level of sub-items with
-    an optional "in this order". Still to specify in 5.4.
+15. ~~**Better lists** (decided 2026-11-30, D7)~~ done 2026-12-04: headings (`# ` lines),
+    one ⭐ "important" mark and an optional due date (`iflags`, 5.4); due lines show in Now &
+    today. Sub-items are out (D13).
 16. ~~**Rides on plans** (decided 2026-11-30, D8)~~ done 2026-12-04 (`rides`, 5.4): "Getting
     there / back" with seats, "need a seat", "can't make it" frees the car or seat, and on
     repeating plans a gentle "up next" suggestion. Still to do: a real multi-phone test.

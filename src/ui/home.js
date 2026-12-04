@@ -1,6 +1,6 @@
 import { appBar, avatar, el, fab, iconButton, page, row, sheet, shortTime } from './dom.js'
 import { findRow } from './findday.js'
-import { listRow } from './lists.js'
+import { dueLabel, listRow } from './lists.js'
 import { planRow } from './plans.js'
 import { pollRow } from './polls.js'
 
@@ -56,6 +56,7 @@ export function renderHome(
     plans = { now: [], today: [], week: [], later: [] }, // each [{ e, where, open }]
     finds = [], // open "Find a day"s: [{ f, where, open }]
     notes = [], // [{ l, where, open }]
+    due = [], // list lines due today or earlier (D7): [{ list, item, where, open }]
     polls = [], // [{ p, where, open }]
   },
 ) {
@@ -318,6 +319,19 @@ export function renderHome(
       )
     : ''
   const emptyTab = (text) => el('div', { class: 'empty' }, el('p', { class: 'muted', text }))
+  // A due line: "☐ Pack pans · Due today · Move Grandma, in Family".
+  const dueRow = (x) =>
+    row({
+      lead: el('span', {
+        class: 'plan-icon',
+        'aria-hidden': 'true',
+        text: x.item.star ? '⭐' : '☐',
+      }),
+      title: x.item.body,
+      subtitle: [`Due ${dueLabel(x.item.due)}`, x.list.title, x.where].filter(Boolean).join(' · '),
+      label: `${x.item.body}, due ${dueLabel(x.item.due)}, in ${x.list.title}`,
+      onclick: x.open,
+    })
   const byKind = {
     plans: () => {
       const parts = [
@@ -327,10 +341,17 @@ export function renderHome(
               el('ul', { class: 'list' }, ...finds.map((x) => findRow(x.f, x.open, x.where))),
             ]
           : []),
-        ...PLAN_SECTIONS.filter(([k]) => plans[k].length).flatMap(([k, label]) => [
-          el('p', { class: 'section-label', text: label }),
-          el('ul', { class: 'list' }, ...plans[k].map((x) => planRow(x.e, x.open, x.where))),
-        ]),
+        ...PLAN_SECTIONS.filter(([k]) => plans[k].length || (k === 'today' && due.length)).flatMap(
+          ([k, label]) => [
+            el('p', { class: 'section-label', text: label }),
+            el(
+              'ul',
+              { class: 'list' },
+              ...plans[k].map((x) => planRow(x.e, x.open, x.where)),
+              ...(k === 'today' ? due.map(dueRow) : []),
+            ),
+          ],
+        ),
       ]
       return parts.length
         ? el('div', {}, ...parts)
@@ -347,14 +368,20 @@ export function renderHome(
   }
   // On the Chats tab: what's on now and later today, so nobody has to go looking.
   const soon = [...plans.now, ...plans.today]
-  const nowStrip = soon.length
-    ? el(
-        'div',
-        { class: 'now-strip' },
-        el('p', { class: 'section-label', text: plans.now.length ? 'Now & today' : 'Today' }),
-        el('ul', { class: 'list' }, ...soon.slice(0, 4).map((x) => planRow(x.e, x.open, x.where))),
-      )
-    : ''
+  const nowStrip =
+    soon.length || due.length
+      ? el(
+          'div',
+          { class: 'now-strip' },
+          el('p', { class: 'section-label', text: plans.now.length ? 'Now & today' : 'Today' }),
+          el(
+            'ul',
+            { class: 'list' },
+            ...soon.slice(0, 4).map((x) => planRow(x.e, x.open, x.where)),
+            ...due.slice(0, 3).map(dueRow),
+          ),
+        )
+      : ''
   const chats = [
     nowStrip,
     justMe,

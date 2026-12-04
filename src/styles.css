@@ -1484,6 +1484,34 @@ a.btn {
   text-decoration: line-through;
   opacity: 0.6;
 }
+/* Headings, ⭐ and due dates in lists (D7) */
+.list-heading .list-heading-text {
+  font-weight: 700;
+  font-size: 0.8rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.list-item.list-heading {
+  padding-top: 0.9rem;
+}
+.heading-toggle {
+  flex: none;
+  min-width: 2.5rem;
+  font-weight: 700;
+}
+.due.late {
+  color: var(--danger, #c0392b);
+  font-weight: 600;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
 /* Notes: drag by the grip, swipe a line left to remove it. */
 .list-item {
   gap: 0.6rem;
