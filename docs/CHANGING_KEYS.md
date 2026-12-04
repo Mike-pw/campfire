@@ -90,8 +90,8 @@ can never contain, its identity key (not exportable), so:
 3. **Your phone raises an alarm.** The old phone already receives the "I moved" hello in its own
    room (`onMoveHello`); it now says "Someone is trying to restore you on another phone."
 
-Price: a genuine move reaches friends you don't meet in person after up to 3 days. Agreed with
-Mike 2026-12-04.
+Price: a genuine move reaches friends you don't meet in person after up to 3 days. Proposed;
+Mike to confirm the 3 days.
 
 ## Not covered (said plainly in the docs)
 
