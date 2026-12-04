@@ -223,6 +223,8 @@ public class CampfirePlugin extends Plugin {
     @PluginMethod
     public void setHoldFlame(PluginCall call) {
         KeepFireService.setHoldFlame(getContext(), Boolean.TRUE.equals(call.getBoolean("on", false)));
+        // Started again so Android learns whether to bring it back if it ever has to stop it.
+        KeepFireService.start(getContext());
         call.resolve();
     }
 
