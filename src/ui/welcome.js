@@ -17,7 +17,7 @@ export function renderWelcome(root, { initialName = '', onDone, onRestore }) {
   const error = el('p', { class: 'error', role: 'alert' })
   const form = el(
     'form',
-    { class: 'stack', novalidate: '' },
+    { class: 'stack padded', novalidate: '' },
     el('label', { for: 'name', text: 'What should friends call you?' }),
     input,
     error,
