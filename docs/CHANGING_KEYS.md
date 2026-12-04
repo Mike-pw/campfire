@@ -75,20 +75,20 @@ later anonymity work, not claimed in V1).
 - **Groups:** groups carried by strangers are a separate V1 item; their keys get the same
   treatment (daily chain, refreshed when members meet) when that's built.
 
-## The same rule for moves: nothing silent
+## Moves: hold them, don't just undo them
 
-Found while checking this. Restoring your backup lets the new phone tell each friend "I moved",
-and friends accept it at once: three colluding recovery friends could take over your
-friendships, with your real phone quietly cut off. Your real phone holds the one thing a backup
-can never contain, its identity key (not exportable), so:
+Found while checking this. Restoring your backup lets the new phone tell each friend "I moved".
+Already built (8b): the friend's chat says "Mike moved to a new phone, compare words when you
+meet", and your old phone gets an alert with "That's not me", which undoes the move for up to 7
+days (`notme`, 1:1 and groups).
 
-1. **Friends hold a move for 3 days.** The chat says "Mike says they moved to a new phone.
-   Compare words when you meet." Comparing words in person accepts it straight away.
-2. **The old phone cancels it.** If the old identity is seen in the room during the hold (Trystero
-   proves who it is), the move is dropped and the friend sees "Mike's old phone is still active:
-   this move wasn't them."
-3. **Your phone raises an alarm.** The old phone already receives the "I moved" hello in its own
-   room (`onMoveHello`); it now says "Someone is trying to restore you on another phone."
+The gap: the move takes effect **at once**. Until you press "That's not me", friends' new messages
+go to whoever restored you, so three colluding recovery friends could read them for a while.
+
+Change: **friends hold a move instead of applying it.** For 3 days the chat says "Mike says they
+moved to a new phone" and keeps using the old phone; after 3 days with no "That's not me" it
+switches. Comparing words in person (or scanning each other) switches it straight away. The old
+phone's alert and "That's not me" stay as they are, and now also cancel a held move.
 
 Price: a genuine move reaches friends you don't meet in person after up to 3 days. Proposed;
 Mike to confirm the 3 days.
