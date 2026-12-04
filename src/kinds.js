@@ -817,6 +817,21 @@ export function findDays(posts, { me, members = null } = {}) {
     .sort((a, b) => b.ts - a.ts)
 }
 
+// The "Find a day" a plan came from (D13: one plan, from finding a day to who's driving): same
+// organiser, and the day they chose is the plan's (first) date. → find or null.
+export function findOfPlan(finds, plan) {
+  const start = plan.seriesStart ?? plan.start
+  return (
+    finds.find((f) => f.author === plan.author && f.chosen !== null && f.chosen === start) ?? null
+  )
+}
+
+// The plan a decided "Find a day" became (the reverse of findOfPlan). → plan or null.
+export function planOfFind(planList, find) {
+  if (find.chosen === null) return null
+  return planList.find((e) => e.author === find.author && e.start === find.chosen) ?? null
+}
+
 // A chip-in: `goal` in cents, `cur` an ISO 4217 code (optional). Pass `cid` to update or close.
 export function makeChipIn(fields, now, cid = randomBase64url(9)) {
   const body = {

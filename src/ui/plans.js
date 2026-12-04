@@ -151,6 +151,7 @@ export function renderPlan(
     onMemories,
     getRides = () => null,
     onRide,
+    getFromFind = () => [], // who said this day works when finding it, and hasn't answered yet
     onBack,
   },
 ) {
@@ -358,6 +359,17 @@ export function renderPlan(
         ...ANSWERS.filter(([a]) => e.answers[a].length).map(([a, label]) =>
           el('p', { class: 'post-meta', text: `${label}: ${names(e.answers[a])}` }),
         ),
+        ...(() => {
+          const said = getFromFind()
+          return said.length
+            ? [
+                el('p', {
+                  class: 'post-meta',
+                  text: `Said this day works: ${names(said)} (not answered yet)`,
+                }),
+              ]
+            : []
+        })(),
       ),
       el(
         'div',

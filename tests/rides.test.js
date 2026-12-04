@@ -148,3 +148,18 @@ describe('rides: up next to drive (no tally)', () => {
     expect(upNext([], last)).toBe(null)
   })
 })
+
+describe('one plan (D13): a plan remembers the "Find a day" it came from', async () => {
+  const { findOfPlan, planOfFind } = await import('../src/kinds.js')
+  const find = { author: A, chosen: AT, key: `${A}:find00000001` }
+  const open = { author: A, chosen: null, key: `${A}:find00000002` }
+  it('matches by organiser and the chosen day', () => {
+    expect(findOfPlan([open, find], { author: A, start: AT })).toBe(find)
+    expect(findOfPlan([find], { author: B, start: AT })).toBe(null)
+    // A repeating plan matches on its first date.
+    expect(findOfPlan([find], { author: A, start: AT + 1, seriesStart: AT })).toBe(find)
+    const p = { author: A, start: AT, key: PLAN }
+    expect(planOfFind([p], find)).toBe(p)
+    expect(planOfFind([p], open)).toBe(null)
+  })
+})

@@ -98,6 +98,8 @@ import {
   makeRsvps,
   makeRides,
   makeFlags,
+  findOfPlan,
+  planOfFind,
   dueLines,
   dayKey,
   lastDroveFor,
@@ -1806,6 +1808,14 @@ function openPlan(channelId, key, back) {
           channelId,
           makeEvent({ ...planFields(e), cancelled: true }, Date.now(), e.eid),
         ).catch(() => {}),
+      getFromFind: () => {
+        const e = currentPlan(channelId, key)
+        const f = e && findOfPlan(findsIn(channelId), e)
+        const day = f?.opts.find((o) => o.at === f.chosen)
+        if (!day) return []
+        const answered = new Set([...e.answers.yes, ...e.answers.maybe, ...e.answers.no])
+        return day.yes.filter((id) => !answered.has(id) && id !== app.me.userId)
+      },
       getRides: () => {
         if (isSelf(channelId)) return null
         const e = currentPlan(channelId, key)
@@ -1856,6 +1866,11 @@ function openFind(channelId, key, back) {
     app.refresh = renderFind(root, {
       me: app.me.userId,
       getFind: () => findsIn(channelId).find((f) => f.key === key) ?? null,
+      onOpenPlan: () => {
+        const f = findsIn(channelId).find((x) => x.key === key)
+        const e = f && planOfFind(plansIn(channelId), f)
+        if (e) openPlan(channelId, e.key, () => openFind(channelId, key, back))
+      },
       nameOf: nameInChannel(channelId),
       onAnswer: (at, answer) =>
         putSingleIn(
