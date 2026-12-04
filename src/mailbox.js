@@ -8,6 +8,7 @@
 // talks to whom): each phone quietly checks which envelopes it can open.
 // PURE except for WebCrypto; unit-tested.
 import { derive, fromBase64url, randomBase64url, toBase64url } from './crypto.js'
+import { openKeys } from './mailchain.js'
 
 const DAY = 24 * 60 * 60 * 1000
 export const KEEP_MS = 7 * DAY
@@ -38,8 +39,15 @@ export async function tagFor(pairSecret, day) {
 }
 export const dayOf = (ts) => Math.floor(ts / DAY)
 
-async function keyFor(pairSecret) {
-  const raw = fromBase64url(await derive('campfire/mailbox-key/v1', pairSecret))
+// v2 (mailchain.js): tag and key come from that day's key of the friendship's chain.
+const tagV2 = async (dayKey) => (await derive('campfire/mailbox-tag/v2', dayKey)).slice(0, 22)
+
+async function keyFor(pairSecret, dayKey = null) {
+  const raw = fromBase64url(
+    dayKey
+      ? await derive('campfire/mailbox-key/v2', dayKey)
+      : await derive('campfire/mailbox-key/v1', pairSecret),
+  )
   return crypto.subtle.importKey('raw', raw.slice(0, 32), 'AES-GCM', false, ['encrypt', 'decrypt'])
 }
 
@@ -53,13 +61,14 @@ export function padded(value) {
 }
 
 // Seal one of my posts for one friend. `from` = my userId (inside, so only they see it).
-export async function seal(pairSecret, from, post, now) {
-  const tag = await tagFor(pairSecret, dayOf(now))
+// With `dayKey` (today's key of our chain) it's v2; without, the old fixed key (v1).
+export async function seal(pairSecret, from, post, now, dayKey = null) {
+  const tag = dayKey ? await tagV2(dayKey) : await tagFor(pairSecret, dayOf(now))
   const iv = crypto.getRandomValues(new Uint8Array(12))
   const plain = enc.encode(padded({ from, post }))
   const ct = await crypto.subtle.encrypt(
     { name: 'AES-GCM', iv, additionalData: enc.encode(tag) },
-    await keyFor(pairSecret),
+    await keyFor(pairSecret, dayKey),
     plain,
   )
   return {
@@ -72,11 +81,19 @@ export async function seal(pairSecret, from, post, now) {
 }
 
 // Tags I should look for: each friend's, for the days an envelope can still be around.
-// Returns Map tag -> contact.
-export async function myTags(contacts, now) {
+// `chains` (mailchain.js, by userId): a friendship with an entry only ever uses its chain; the
+// fixed v1 key is watched for only with friends who never had one (older apps).
+// Returns Map tag -> contact (with `mbKey`, the day key, for v2).
+export async function myTags(contacts, now, chains = {}) {
   const out = new Map()
   const today = dayOf(now)
   for (const c of contacts) {
+    const entry = chains[c.userId]
+    if (entry) {
+      for (const { key } of await openKeys(entry, today))
+        out.set(await tagV2(key), { ...c, mbKey: key })
+      continue
+    }
     for (let d = today - 8; d <= today + 1; d++) out.set(await tagFor(c.pairSecret, d), c)
   }
   return out
@@ -91,7 +108,7 @@ export async function open(contact, envelope) {
         iv: fromBase64url(envelope.iv),
         additionalData: enc.encode(envelope.tag),
       },
-      await keyFor(contact.pairSecret),
+      await keyFor(contact.pairSecret, contact.mbKey ?? null),
       fromBase64url(envelope.ct),
     )
     const value = JSON.parse(new TextDecoder().decode(plain))

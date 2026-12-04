@@ -254,6 +254,20 @@ carry them. Shared conventions:
   Phones keep at most 5,000 envelopes / 4 MB (`env:sync` lists them all; `env:have` only the newest 200, for older apps), pass new ones on at once, and **share the whole pool**: nobody asks for "their"
   envelopes, so no carrier learns who talks to whom; each phone quietly opens the ones it can.
   Not agreed yet (D11) = only open your own, carry nothing of others'.
+  - **v2, changing keys** (`mailchain.js`, docs/CHANGING_KEYS.md; same envelope shape, so every
+    carrier passes both). Each friendship has a key chain: `chain(d+1) = derive(
+    'campfire/mailbox-chain/v2', chain(d))`; a phone keeps only days today − 8 … today + 1 and
+    steps past (destroys) older ones. Tag = first 22 characters of
+    `derive('campfire/mailbox-tag/v2', chain(d))`, key = `derive('campfire/mailbox-key/v2',
+    chain(d))`. When both are online, at most once a day, the 1:1 action `mb:fresh` `{ pub, day,
+    re }` swaps one-time P-256 public keys (answer every one unless `re` is my own `pub`); new
+    chain = `derive('campfire/mailbox-fresh/v2', ECDH, pairSecret, sorted pubs, min(day))`. The
+    previous chain only opens copies already on their way, until they expire.
+  - **No way back to v1:** a friendship that has a chain, any friend after a restore, and a
+    friend who moved phones never seal or open v1 again (the pair secret is in the backup, so v1
+    could be read or forged by whoever rebuilt it). Until fresh keys, their messages arrive
+    directly. v1 stays only for friends who never had a chain (older apps). Chains are kept on
+    the phone, never in the backup.
 - **Recovery and moving phones** (`recovery.js`, `shamir.js`; design in 8b). An identity key
   can't be exported, so a new phone always gets a **new** user id; what moves is everything
   else.

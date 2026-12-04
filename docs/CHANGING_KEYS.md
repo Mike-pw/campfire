@@ -1,6 +1,6 @@
 # Changing keys for carried messages
 
-Status: proposal, for review before building. Part of V1 (D11).
+Status: approved by Mike 2026-12-04. Changing keys built (`src/mailchain.js`); the move hold is next. Part of V1 (D11).
 
 ## The problem
 
@@ -62,16 +62,18 @@ later anonymity work, not claimed in V1).
 - **Day keys:** `chain(d+1) = HKDF(chain(d), "campfire/mailbox-chain/v2")`; envelope key and tag
   are both derived from `chain(d)`. Kept window: today − 8 to today + 1 (covers 7-day expiry and
   clock skew).
-- **Fresh start:** each side sends `{ pub, since }` on the 1:1 link. New chain =
-  `HKDF(ECDH(mine, theirs) ‖ current chain, sorted public keys)`. A side seals with the new chain
-  only after it has the friend's half (then both have it). The previous chain is kept for 9 days to
-  open copies already on their way, then deleted. If both start at once, the sorted keys give both
-  sides the same result.
+- **Fresh start:** each side sends `{ pub, day, re }` on the 1:1 link (`mb:fresh`) and answers
+  every one unless it already answers its own. New chain = `HKDF(ECDH(mine, theirs), pair secret,
+  sorted public keys, earlier day)`. Mixing in the pair secret (not the current chain) means a
+  restored phone, which has no chain, can still start one; the ECDH part is what nobody else has.
+  The previous chain is kept to open copies already on their way, then deleted. If both start at
+  once, the sorted keys give both sides the same result.
 - **How often:** at most once a day per friendship, on connect. Cost: one small message and one
   ECDH, under a millisecond.
-- **Upgrade:** a friendship with no chain yet keeps the old fixed key, and both sides still accept
-  it, until its first fresh start. Older apps keep working; the old key is retired once both sides
-  have a chain.
+- **Upgrade:** a friendship with no chain yet keeps the old fixed key until its first fresh start.
+  From then on the fixed key is refused both ways, because carried 1:1 posts aren't signed: with
+  only the pair secret, someone could otherwise forge a carried message. Restored phones and
+  friends who moved phones start refusing it at once. Older apps keep working the old way.
 - **Groups:** groups carried by strangers are a separate V1 item; their keys get the same
   treatment (daily chain, refreshed when members meet) when that's built.
 

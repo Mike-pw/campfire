@@ -261,6 +261,7 @@ import {
 } from './recovery.js'
 import { renderHelpRecover, renderRestore } from './ui/restore.js'
 import * as mailbox from './mailbox.js'
+import * as mailchain from './mailchain.js'
 import { createRelayPool } from './relaypool.js'
 import { renderHelping } from './ui/helping.js'
 import { renderCeremonyHost, renderCeremonyJoin, renderStartGroup } from './ui/ceremony.js'
@@ -667,6 +668,7 @@ const channelHandlers = (channelId) => ({
     if (here) offerEnvelopes(channelId, channelId.slice(7))
     if (here) app.recovery?.offer(channelId.slice(7)).catch(() => {})
     if (here) shareGroupsWith(channelId.slice(7))
+    if (here) fresh.start(channelId.slice(7)).catch(() => {})
     app.refresh()
   },
   onGroupSlot: (userId, data) => receiveFriendSlot(userId, data),
@@ -675,6 +677,7 @@ const channelHandlers = (channelId) => ({
   onRecAck: (userId, data) => app.recovery?.onAck(userId, data).catch(() => {}),
   onMoveHello: (userId, data) => acceptMove(channelId, userId, data).catch(() => {}),
   onMoveSeen: (userId, data) => noteMoveSeen(`friend:${userId}`, data?.to, userId),
+  onMbFresh: (userId, data) => fresh.receive(userId, data).catch(() => {}),
   onEnvHave: (userId, ids) => relayPool.onHave(channelId, userId, ids),
   onEnvSync: (userId, ids) => relayPool.onSync(channelId, userId, ids),
   onEnvGive: (userId, envs) => relayPool.onGive(userId, envs).catch(() => {}),
@@ -793,27 +796,74 @@ async function loadEnvPool() {
   if (Array.isArray(old)) relayPool.load(old.map((env) => ({ env, from: 'before' })))
 }
 
+// Changing keys (mailchain.js): each friendship's chain, by friend's userId. Kept on this phone
+// only, never in the backup. Old day keys are stepped past (destroyed) once a day.
+const CHAINS_KEY = 'campfire.mailchain.v1'
+const readChains = () => {
+  try {
+    return mailchain.cleanChains(JSON.parse(readSecure(CHAINS_KEY) ?? '{}'))
+  } catch {
+    return {}
+  }
+}
+function saveChains(chains) {
+  writeSecure(CHAINS_KEY, JSON.stringify(chains))
+  tagCache.at = 0 // watch for the new tags
+}
+// A friendship that must never use the old fixed key again, though it has no chain yet.
+function strictChain(userId) {
+  const chains = readChains()
+  if (!chains[userId]) saveChains({ ...chains, [userId]: { strict: true, epochs: [] } })
+}
+let chainsDay = -1
+async function chainsToday() {
+  const today = mailbox.dayOf(Date.now())
+  const chains = readChains()
+  if (chainsDay === today) return chains
+  const next = {}
+  for (const [id, entry] of Object.entries(chains)) next[id] = await mailchain.advance(entry, today)
+  saveChains(next)
+  chainsDay = today
+  return next
+}
+
 // Tags addressed to me (friends × recent days), refreshed hourly and when friends change.
 let tagCache = { at: 0, count: -1, map: new Map() }
 async function myTags() {
   const contacts = listContacts()
   if (Date.now() - tagCache.at > 60 * 60 * 1000 || tagCache.count !== contacts.length) {
-    const map = await mailbox.myTags(contacts, Date.now())
+    const map = await mailbox.myTags(contacts, Date.now(), await chainsToday())
     tagCache = { at: Date.now(), count: contacts.length, map }
   }
   return tagCache.map
 }
 
 // After posting in a 1:1 chat while the friend is away: seal a copy and hand it to everyone here.
-function alsoCarry(channelId, post) {
+// With today's key of our chain; the old fixed key only for a friend who never had a chain.
+async function alsoCarry(channelId, post) {
   if (!channelId.startsWith('direct:') || isOnline(channelId)) return
   const contact = getContact(channelId.slice(7))
   if (!contact) return
-  mailbox
-    .seal(contact.pairSecret, app.me.userId, post, Date.now())
-    .then((env) => relayPool.addMine(env))
-    .catch(() => {})
+  try {
+    const now = Date.now()
+    const entry = (await chainsToday())[contact.userId]
+    const key = await mailchain.sealKey(entry, mailbox.dayOf(now))
+    if (key === null) return // waiting for fresh keys: it arrives directly when we next meet
+    const dayKey = key === 'v1' ? null : key
+    relayPool.addMine(await mailbox.seal(contact.pairSecret, app.me.userId, post, now, dayKey))
+  } catch {
+    // not carried this time; it still goes directly
+  }
 }
+
+// Fresh keys when we meet (once a day per friendship), over our 1:1 link.
+const fresh = mailchain.freshExchange({
+  today: () => mailbox.dayOf(Date.now()),
+  read: (friendId) => readChains()[friendId],
+  write: (friendId, entry) => saveChains({ ...readChains(), [friendId]: entry }),
+  send: (friendId, data) => sendDirect(`direct:${friendId}`, 'mbfresh', data),
+  secretOf: (friendId) => getContact(friendId)?.pairSecret ?? null,
+})
 
 // Someone arrived in a room: tell them which envelopes I have (they send what I lack, and v.v.).
 const offerEnvelopes = (channelId, userId) => relayPool.offer(channelId, userId)
@@ -2805,6 +2855,7 @@ async function restoreFrom(backup) {
   for (const c of backup.contacts) {
     try {
       addContact({ userId: c.userId, name: c.name, pairSecret: c.pairSecret, via: c.via })
+      strictChain(c.userId) // the backup holds the fixed key: wait for fresh keys instead
     } catch {
       // blocked or invalid: skip
     }
@@ -2880,6 +2931,11 @@ async function acceptMove(channelId, newId, data) {
   if (data?.from !== contact.userId || data?.to !== newId) return
   if (!(await checkMoveProof(contact.pairSecret, contact.userId, newId, data.proof))) return
   const moved = moveContact(contact.userId, newId)
+  // Their new phone has no chain with us, and the fixed key is in their backup: no carried
+  // copies either way until we're online together and make fresh keys.
+  const chains = readChains()
+  delete chains[contact.userId]
+  saveChains({ ...chains, [newId]: { strict: true, epochs: [] } })
   await sendMoveOk(channelId, newId).catch(() => {})
   // Same conversation, new id: keep what we have, under the new room.
   const newChannelId = `direct:${newId}`

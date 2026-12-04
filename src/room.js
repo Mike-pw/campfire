@@ -146,6 +146,7 @@ export function joinChannel(
     onRecAck,
     onMoveHello,
     onMoveSeen,
+    onMbFresh,
     onGroupSlot,
     onGroupAct,
   },
@@ -184,6 +185,8 @@ export function joinChannel(
       // group record (`g:slot`) and carries group traffic (`g:act`) for groups we share.
       gslot: room.makeAction('g:slot'),
       gact: room.makeAction('g:act'),
+      // Fresh keys for carried copies (mailchain.js), while we're both online.
+      mbfresh: room.makeAction('mb:fresh'),
     }
     direct.mvhello.onMessage((data, { userId }) => {
       if (userId !== channel.peerUserId) onMoveHello?.(userId, data)
@@ -198,6 +201,7 @@ export function joinChannel(
     direct.mvseen.onMessage(fromFriend(onMoveSeen))
     direct.gslot.onMessage(fromFriend(onGroupSlot))
     direct.gact.onMessage(fromFriend(onGroupAct))
+    direct.mbfresh.onMessage(fromFriend(onMbFresh))
   }
   // Carrying copies (spec v4 D2): inventories and missing posts, member to member.
   let carry = null
