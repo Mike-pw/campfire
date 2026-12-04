@@ -48,6 +48,8 @@ export function renderChat(
     onInfo,
     moved = '', // 'moved' to a new phone, or a move 'disputed' by their old one (8b)
     onMovedSeen,
+    getHeld = () => [], // moves to a new phone I'm holding for them: [{ to, words, until }]
+    onSwitchMove,
     onBack,
   },
 ) {
@@ -254,7 +256,57 @@ export function renderChat(
   }
 
   let plansSig = ''
+  // "Sam says they moved to a new phone": held for a few days, or switched when you compare words.
+  const heldCard = el('div', { class: 'card invite', hidden: '' })
+  let heldSig = ''
+  const showHeld = () => {
+    const claims = getHeld()
+    const sig = JSON.stringify(claims)
+    if (sig === heldSig) return
+    heldSig = sig
+    heldCard.hidden = !claims.length
+    if (!claims.length) return heldCard.replaceChildren()
+    const day = (ts) => new Date(ts).toLocaleDateString(undefined, { weekday: 'long' })
+    const one = claims.length === 1
+    heldCard.replaceChildren(
+      el(
+        'p',
+        {},
+        el('strong', {
+          text: one
+            ? `${friend.name} says they moved to a new phone`
+            : `${claims.length} new phones say they’re ${friend.name}`,
+        }),
+      ),
+      el('p', {
+        class: 'muted small',
+        text: one
+          ? `In case it wasn’t them, messages keep going to their old phone until ${day(claims[0].until)}. Together now? Compare words to switch right away.`
+          : 'Only one can be them. Messages keep going to their old phone until you compare words in person.',
+      }),
+      ...claims.map((c) =>
+        el(
+          'div',
+          { class: 'held-claim' },
+          el(
+            'p',
+            { class: 'small' },
+            'New phone’s words: ',
+            el('strong', { text: c.words || '…' }),
+          ),
+          el('button', {
+            class: 'btn btn-small',
+            type: 'button',
+            text: 'Their phone shows these: switch now',
+            onclick: () => onSwitchMove?.(c.to),
+          }),
+        ),
+      ),
+    )
+  }
+
   const refresh = () => {
+    showHeld()
     const plans = getPlans()
     const lists = getLists()
     const finds = getFinds().filter((f) => f.chosen === null && !f.closed)
@@ -370,7 +422,7 @@ export function renderChat(
               class: 'muted small',
               text:
                 moved === 'disputed'
-                  ? 'So this chat is back on their old phone. Check with them when you next meet.'
+                  ? 'So this chat stays with their old phone. Check with them when you next meet.'
                   : 'Their words have changed. Compare them when you next meet (tap ⓘ to see them).',
             }),
             el(
@@ -380,6 +432,7 @@ export function renderChat(
             ),
           )
         : '',
+      heldCard,
       plansStrip,
       scroller,
       box.form,

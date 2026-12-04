@@ -290,9 +290,14 @@ carry them. Shared conventions:
     backup (`campfire/move-handover/v1`).
   - *Telling a friend* (1:1): the new phone joins the old 1:1 room and sends
     `mv:hello { from, to, proof }`, `proof = derive('campfire/move/v1', pairSecret, from, to)`;
-    the friend's phone switches the contact to the new id (keeping the pair secret and
-    messages), answers `mv:ok`, and shows "<name> moved to a new phone: compare words when you
-    next meet".
+    the friend's phone answers `mv:ok` and **holds** the move (`heldmoves.js`, decided
+    2026-12-04): the proof only shows someone has the backup, so for 3 days the chat stays with
+    the old phone, which is told (`mv:seen { to }`) and can answer `mv:no { to }` ("That's not
+    me": the move is dropped and that id refused) or `mv:yes { to }` ("It was me": switch now).
+    Comparing the new phone's words in person also switches at once. After 3 days with one claim
+    and no answer it switches by itself, then shows "<name> moved to a new phone: compare words
+    when you next meet" and keeps the 7-day "That's not me" window. Two different claims for the
+    same friend never switch by themselves: only words compared in person decide.
   - *Telling a group*: every member publishes a single post `mvc { c }` per group,
     `c = SHA-256(reveal)`, `reveal = derive('campfire/move-reveal/v1', moveSecret, groupId,
     userId)`. The new phone posts `moved { from, reveal, c }` (its own new commitment); members

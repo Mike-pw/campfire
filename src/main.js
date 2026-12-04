@@ -21,6 +21,7 @@ import {
   listBlocked,
   listContacts,
   moveContact,
+  refuseMove,
   removeContact,
   renameContact,
   unblock,
@@ -262,6 +263,7 @@ import {
 import { renderHelpRecover, renderRestore } from './ui/restore.js'
 import * as mailbox from './mailbox.js'
 import * as mailchain from './mailchain.js'
+import { claimsFor, cleanHeld, dropClaim, dueMoves, holdMove, MOVE_HOLD_MS } from './heldmoves.js'
 import { createRelayPool } from './relaypool.js'
 import { renderHelping } from './ui/helping.js'
 import { renderCeremonyHost, renderCeremonyJoin, renderStartGroup } from './ui/ceremony.js'
@@ -518,6 +520,12 @@ async function afterName(code) {
       publishGroupMoves,
       // Pretend a friend's phone said this phone's person moved (to test the card).
       fakeMoveAlert: (friendId, to) => noteMoveSeen(`friend:${friendId}`, to, friendId),
+      // Hold a friend's move as if their new phone had said so `ageMs` ago (to test the card).
+      fakeHeldMove: (friendId, to, ageMs = 0) => {
+        saveHeld(holdMove(readHeld(), friendId, to, Date.now() - ageMs))
+        watchMoves()
+        app.refresh()
+      },
       // Mark members as met in person in a group (to test private group links).
       markMet: (gid, ids) => {
         const g = getGroup(gid)
@@ -669,6 +677,7 @@ const channelHandlers = (channelId) => ({
     if (here) app.recovery?.offer(channelId.slice(7)).catch(() => {})
     if (here) shareGroupsWith(channelId.slice(7))
     if (here) fresh.start(channelId.slice(7)).catch(() => {})
+    if (here) tellOldPhone(channelId.slice(7))
     app.refresh()
   },
   onGroupSlot: (userId, data) => receiveFriendSlot(userId, data),
@@ -677,6 +686,9 @@ const channelHandlers = (channelId) => ({
   onRecAck: (userId, data) => app.recovery?.onAck(userId, data).catch(() => {}),
   onMoveHello: (userId, data) => acceptMove(channelId, userId, data).catch(() => {}),
   onMoveSeen: (userId, data) => noteMoveSeen(`friend:${userId}`, data?.to, userId),
+  onMoveNo: (userId, data) => heldMoveDisputed(userId, data?.to),
+  // Their old phone (their real identity, which no backup holds) confirms the move.
+  onMoveYes: (userId, data) => switchMove(userId, data?.to, true).catch(() => {}),
   onMbFresh: (userId, data) => fresh.receive(userId, data).catch(() => {}),
   onEnvHave: (userId, ids) => relayPool.onHave(channelId, userId, ids),
   onEnvSync: (userId, ids) => relayPool.onSync(channelId, userId, ids),
@@ -1170,7 +1182,12 @@ function goHome() {
           : `Someone in ${getGroup(a.gid)?.name ?? 'a group'}`,
       })),
       onNotMe: (a) => sayNotMe(a).then(goHome, goHome),
-      onItWasMe: (a) => (dismissMoveAlert(a), goHome()),
+      onItWasMe: (a) => {
+        // Tell the friend, who then switches to my new phone at once (it's me, on this phone).
+        if (a.friendId) sendDirect(`direct:${a.friendId}`, 'mvyes', { to: a.to }).catch(() => {})
+        dismissMoveAlert(a)
+        goHome()
+      },
       onJoinInvite: (id) => joinInvite(id).catch(() => goHome()),
       onDismissInvite: (id) => (dismissInvite(id), goHome()),
       onStartGroup: () =>
@@ -1321,6 +1338,21 @@ function openChat(contact) {
       },
       getDelivered: () => getDelivered(channelId),
       moved: contact.notice ?? '', // 'moved' | 'disputed' | ''
+      // Moves I'm holding for them: each new phone's words, and when it switches by itself.
+      getHeld: () => {
+        const claims = claimsFor(readHeld(), contact.userId)
+        for (const { to } of claims)
+          if (!app.wordsById.has(to)) {
+            app.wordsById.set(to, '')
+            fingerprint(to).then((words) => (app.wordsById.set(to, words), app.refresh()))
+          }
+        return claims.map((c) => ({
+          to: c.to,
+          words: app.wordsById.get(c.to) ?? '',
+          until: claims.length === 1 ? c.at + MOVE_HOLD_MS : null,
+        }))
+      },
+      onSwitchMove: (to) => switchMove(contact.userId, to, true).catch(() => {}),
       onMovedSeen: () => {
         clearMoved(contact.userId)
         openChat(getContact(contact.userId) ?? contact)
@@ -2924,19 +2956,65 @@ async function announceMove() {
   }
 }
 
-// A friend's new phone says "I moved". Only someone with our pair secret can say so.
+// A friend's new phone says "I moved". Only someone with our pair secret can say so, and the
+// pair secret is in their backup: so the move is held (heldmoves.js), not applied at once.
+const HELD_KEY = 'campfire.heldmoves.v1'
+const readHeld = () => {
+  try {
+    return cleanHeld(JSON.parse(readSecure(HELD_KEY) ?? '{}'))
+  } catch {
+    return {}
+  }
+}
+const saveHeld = (held) => writeSecure(HELD_KEY, JSON.stringify(held))
+
 async function acceptMove(channelId, newId, data) {
   const contact = getContact(channelId.slice(7))
   if (!contact || !USER_ID_RE.test(newId) || newId === app.me.userId) return
   if (data?.from !== contact.userId || data?.to !== newId) return
+  if (contact.refused?.includes(newId) || isBlocked(newId)) return // disputed before
   if (!(await checkMoveProof(contact.pairSecret, contact.userId, newId, data.proof))) return
+  saveHeld(holdMove(readHeld(), contact.userId, newId, Date.now()))
+  await sendMoveOk(channelId, newId).catch(() => {}) // "noted": their new phone can stop asking
+  app.wordsById.set(newId, await fingerprint(newId))
+  tellOldPhone(contact.userId)
+  app.refresh()
+}
+
+// Their old phone hears about every move I'm holding for them, so it can say "That's not me".
+function tellOldPhone(friendId) {
+  for (const { to } of claimsFor(readHeld(), friendId))
+    sendDirect(`direct:${friendId}`, 'mvseen', { to }).catch(() => {})
+}
+
+// Their old phone says a held move wasn't them: drop it, and never accept that phone for them.
+function heldMoveDisputed(friendId, to) {
+  if (!claimsFor(readHeld(), friendId).some((c) => c.to === to)) return
+  saveHeld(dropClaim(readHeld(), friendId, to))
+  refuseMove(friendId, to)
+  app.refresh()
+}
+
+// The hold is over (or we compared words in person): switch to their new phone.
+// `sure`: words compared in person, or their old phone said it was them (no "compare words" note).
+async function switchMove(friendId, newId, sure = false) {
+  const contact = getContact(friendId)
+  if (!contact || !claimsFor(readHeld(), friendId).some((c) => c.to === newId)) return
+  // Any other claim for them is now refused.
+  let held = readHeld()
+  for (const { to } of claimsFor(held, friendId)) {
+    held = dropClaim(held, friendId, to)
+    if (to !== newId) refuseMove(friendId, to)
+  }
+  saveHeld(held)
+  const channelId = `direct:${friendId}`
   const moved = moveContact(contact.userId, newId)
+  if (sure) clearMoved(newId)
   // Their new phone has no chain with us, and the fixed key is in their backup: no carried
   // copies either way until we're online together and make fresh keys.
   const chains = readChains()
   delete chains[contact.userId]
   saveChains({ ...chains, [newId]: { strict: true, epochs: [] } })
-  await sendMoveOk(channelId, newId).catch(() => {})
   // Same conversation, new id: keep what we have, under the new room.
   const newChannelId = `direct:${newId}`
   const posts = [...seenFor(channelId).values()]
@@ -2949,11 +3027,11 @@ async function acceptMove(channelId, newId, data) {
     ?.save(newChannelId, posts)
     .then(() => app.vault.forgetChannel(channelId))
     .catch(() => {})
-  setTimeout(() => leaveChannel(channelId).catch(() => {}), 2000) // let "got it" leave first
+  await leaveChannel(channelId).catch(() => {})
   app.channels.delete(channelId)
   await connect(moved)
   watchMoves()
-  if (app.openChannel === channelId) openChat(moved)
+  if (app.openChannel === channelId) openChat(getContact(newId) ?? moved)
   else app.refresh()
 }
 
@@ -2964,6 +3042,11 @@ async function acceptMove(channelId, newId, data) {
 const watching = new Map() // current userId -> watch room
 function watchMoves() {
   const now = Date.now()
+  for (const [friendId, to] of dueMoves(readHeld(), now)) switchMove(friendId, to).catch(() => {})
+  for (const claims of Object.values(readHeld()))
+    for (const { to } of claims)
+      if (!app.wordsById.has(to))
+        fingerprint(to).then((words) => (app.wordsById.set(to, words), app.refresh()))
   for (const c of listContacts()) {
     if (!c.movedFrom) continue
     if (now - c.movedAt > DISPUTE_MS) {

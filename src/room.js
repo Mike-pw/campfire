@@ -146,6 +146,8 @@ export function joinChannel(
     onRecAck,
     onMoveHello,
     onMoveSeen,
+    onMoveNo,
+    onMoveYes,
     onMbFresh,
     onGroupSlot,
     onGroupAct,
@@ -181,6 +183,7 @@ export function joinChannel(
       // phone can answer that it wasn't me.
       mvseen: room.makeAction('mv:seen'),
       mvno: room.makeAction('mv:no'),
+      mvyes: room.makeAction('mv:yes'), // …or that it was them: the friend switches at once
       // Groups over friend links (CAMPFIRE_V1.md 8b, the network plan): a friend hands over their
       // group record (`g:slot`) and carries group traffic (`g:act`) for groups we share.
       gslot: room.makeAction('g:slot'),
@@ -199,6 +202,8 @@ export function joinChannel(
     direct.piece.onMessage(fromFriend(onRecPiece))
     direct.ack.onMessage(fromFriend(onRecAck))
     direct.mvseen.onMessage(fromFriend(onMoveSeen))
+    direct.mvno.onMessage(fromFriend(onMoveNo)) // their old phone, about a move I'm holding
+    direct.mvyes.onMessage(fromFriend(onMoveYes))
     direct.gslot.onMessage(fromFriend(onGroupSlot))
     direct.gact.onMessage(fromFriend(onGroupAct))
     direct.mbfresh.onMessage(fromFriend(onMbFresh))

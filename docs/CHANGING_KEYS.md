@@ -1,6 +1,6 @@
 # Changing keys for carried messages
 
-Status: approved by Mike 2026-12-04. Changing keys built (`src/mailchain.js`); the move hold is next. Part of V1 (D11).
+Status: approved by Mike 2026-12-04. Both built: changing keys (`src/mailchain.js`) and the move hold (`src/heldmoves.js`). Part of V1 (D11).
 
 ## The problem
 
@@ -46,13 +46,13 @@ carried messages.
 
 ## What it protects, and what it doesn't
 
-| Situation | Today | With this |
-|---|---|---|
-| A carrier keeps copies and later gets the friendship's secret | Reads everything | Reads only the last ~9 days, and only until you two next meet |
-| Three recovery friends collude | Can read carried messages | Can't |
-| Phone stolen and unlocked | Reads everything on it | Same: messages on the phone are the phone's (screen lock protects them) |
-| Who talks to whom | Labels linkable with the secret | Labels change daily with the chain |
-| Messages while both online | Direct, keys thrown away | Unchanged |
+| Situation                                                     | Today                           | With this                                                               |
+| ------------------------------------------------------------- | ------------------------------- | ----------------------------------------------------------------------- |
+| A carrier keeps copies and later gets the friendship's secret | Reads everything                | Reads only the last ~9 days, and only until you two next meet           |
+| Three recovery friends collude                                | Can read carried messages       | Can't                                                                   |
+| Phone stolen and unlocked                                     | Reads everything on it          | Same: messages on the phone are the phone's (screen lock protects them) |
+| Who talks to whom                                             | Labels linkable with the secret | Labels change daily with the chain                                      |
+| Messages while both online                                    | Direct, keys thrown away        | Unchanged                                                               |
 
 It doesn't hide that envelopes exist, their timing, or which phone handed them over (that's the
 later anonymity work, not claimed in V1).
@@ -64,7 +64,7 @@ later anonymity work, not claimed in V1).
   clock skew).
 - **Fresh start:** each side sends `{ pub, day, re }` on the 1:1 link (`mb:fresh`) and answers
   every one unless it already answers its own. New chain = `HKDF(ECDH(mine, theirs), pair secret,
-  sorted public keys, earlier day)`. Mixing in the pair secret (not the current chain) means a
+sorted public keys, earlier day)`. Mixing in the pair secret (not the current chain) means a
   restored phone, which has no chain, can still start one; the ECDH part is what nobody else has.
   The previous chain is kept to open copies already on their way, then deleted. If both start at
   once, the sorted keys give both sides the same result.
@@ -92,8 +92,16 @@ moved to a new phone" and keeps using the old phone; after 3 days with no "That'
 switches. Comparing words in person (or scanning each other) switches it straight away. The old
 phone's alert and "That's not me" stay as they are, and now also cancel a held move.
 
-Price: a genuine move reaches friends you don't meet in person after up to 3 days. Proposed;
-Mike to confirm the 3 days.
+Also built: your old phone, if you still have it, can answer "It was me" and friends switch at
+once (it's the one proof no backup can give). If two different new phones claim to be you,
+nothing switches by itself; friends pick in person by comparing words.
+
+Price: a genuine move reaches friends you don't meet in person after up to 3 days (Mike agreed
+2026-12-04).
+
+Still open, for the "who can read or impersonate what" audit: group moves are proven with the
+move secret, which is also in the backup, and group rooms open with the group secret, also in
+the backup. Holding group moves the same way is the next step there.
 
 ## Not covered (said plainly in the docs)
 

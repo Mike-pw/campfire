@@ -109,6 +109,22 @@ export function undoMove(currentId) {
   return back
 }
 
+// A held move (heldmoves.js) was disputed by their old phone: never accept that new one, and
+// say so once in the chat.
+export function refuseMove(userId, toId) {
+  saveContacts(
+    listContacts().map((c) =>
+      c.userId === userId
+        ? {
+            ...c,
+            notice: 'disputed',
+            refused: [...new Set([...(c.refused ?? []), toId])].slice(-MAX_REFUSED),
+          }
+        : c,
+    ),
+  )
+}
+
 // The window for "That's not me" has passed: the move stands.
 export function settleMove(userId) {
   saveContacts(
