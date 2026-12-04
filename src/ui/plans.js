@@ -149,10 +149,128 @@ export function renderPlan(
     onBringList,
     getMemories = () => null,
     onMemories,
+    getRides = () => null,
+    onRide,
     onBack,
   },
 ) {
   const body = el('div', { class: 'plan-full' })
+  // Rides (D8): for each way, the cars with their free seats, who still needs one, and what I
+  // can do. `r` from ridesFor(), plus `next` ("up next to drive" on a repeating plan).
+  const ridesSection = (e) => {
+    const r = getRides()
+    if (!r || e.cancelled || personal || special(e)) return ''
+    const who = (id) => (id === me ? 'You' : nameOf(id))
+    const act = (change) => () => onRide(change).catch(() => {})
+    const way = (w, label) => {
+      const { cars, need } = r[w]
+      const driving = cars.find((c) => c.driver === me)
+      const riding = cars.find((c) => c.riders.includes(me))
+      const waiting = need.includes(me)
+      const lines = cars.map((c) => {
+        const left = c.seats - c.riders.length
+        const mineCar = c.driver === me
+        return el(
+          'li',
+          { class: 'ride' },
+          el(
+            'div',
+            { class: 'ride-text' },
+            el('strong', { text: mineCar ? 'You’re driving' : `${who(c.driver)}’s car` }),
+            el('span', {
+              class: 'muted small',
+              text: [
+                c.riders.length ? `with ${c.riders.map(who).join(', ')}` : '',
+                left > 0 ? `${left} ${left === 1 ? 'seat' : 'seats'} free` : 'full',
+              ]
+                .filter(Boolean)
+                .join(' · '),
+            }),
+          ),
+          mineCar
+            ? el('button', {
+                class: 'link',
+                type: 'button',
+                text: 'Stop driving',
+                onclick: act({ clear: w }),
+              })
+            : c.riders.includes(me)
+              ? el('button', {
+                  class: 'link',
+                  type: 'button',
+                  text: 'Leave',
+                  onclick: act({ clear: w }),
+                })
+              : left > 0 && !driving
+                ? el('button', {
+                    class: 'btn btn-small',
+                    type: 'button',
+                    text: 'Ride along',
+                    onclick: act({ seat: [w, c.driver] }),
+                  })
+                : '',
+        )
+      })
+      const seats = el(
+        'select',
+        { class: 'ride-seats', 'aria-label': `Free seats ${label.toLowerCase()}` },
+        ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) =>
+          el('option', { value: String(n), text: `${n} ${n === 1 ? 'seat' : 'seats'}` }),
+        ),
+      )
+      seats.value = '3'
+      const mine =
+        driving || riding || e.mine === 'no'
+          ? ''
+          : el(
+              'div',
+              { class: 'ride-actions' },
+              el('button', {
+                class: 'btn btn-small btn-quiet',
+                type: 'button',
+                text: 'I can drive',
+                onclick: () => onRide({ drive: [w, Number(seats.value)] }).catch(() => {}),
+              }),
+              seats,
+              el('button', {
+                class: `btn btn-small${waiting ? '' : ' btn-quiet'}`,
+                type: 'button',
+                'aria-pressed': String(waiting),
+                text: 'Need a seat',
+                onclick: act(waiting ? { clear: w } : { need: w }),
+              }),
+            )
+      return el(
+        'section',
+        { class: 'ride-way', 'aria-label': label },
+        el('p', { class: 'section-label', text: label }),
+        cars.length ? el('ul', { class: 'rides' }, ...lines) : '',
+        need.length
+          ? el('p', { class: 'muted small', text: `Needs a seat: ${need.map(who).join(', ')}` })
+          : '',
+        !cars.length && r.next && w === 'there'
+          ? el('p', {
+              class: 'muted small',
+              text:
+                r.next === me
+                  ? 'You’re up next to drive, if you can'
+                  : `Up next to drive: ${nameOf(r.next)}, if they can`,
+            })
+          : '',
+        mine,
+      )
+    }
+    return el(
+      'div',
+      { class: 'card plan-rides' },
+      el('p', { class: 'ride-title', text: '🚗 Rides' }),
+      e.mine === 'no'
+        ? el('p', { class: 'muted small', text: 'You can’t make it, so you’re not in a car.' })
+        : '',
+      way('there', 'Getting there'),
+      way('back', 'Getting back'),
+    )
+  }
   // A special day's memories: a line or two each year, from anyone here.
   const memoriesSection = () => {
     const l = getMemories()
@@ -233,6 +351,7 @@ export function renderPlan(
             ),
           ),
       bringSection(e),
+      ridesSection(e),
       el(
         'div',
         { class: 'plan-who' },

@@ -96,6 +96,10 @@ import {
   makeList,
   lists,
   makeRsvps,
+  makeRides,
+  lastDroveFor,
+  ridesFor,
+  upNext,
   mapUrl,
   plans,
   staleOwnPlans,
@@ -1799,9 +1803,33 @@ function openPlan(channelId, key, back) {
           channelId,
           makeEvent({ ...planFields(e), cancelled: true }, Date.now(), e.eid),
         ).catch(() => {}),
+      getRides: () => {
+        if (isSelf(channelId)) return null
+        const e = currentPlan(channelId, key)
+        if (!e) return null
+        const posts = [...seenFor(channelId).values()]
+        const r = ridesFor(posts, e, { me: app.me.userId, members: membersOf(channelId) })
+        const driving = r.there.cars.map((c) => c.driver)
+        const next = e.every ? upNext(e.answers.yes, lastDroveFor(posts, key), driving) : null
+        return { ...r, next }
+      },
+      onRide: async (change) => {
+        const e = currentPlan(channelId, key)
+        if (!e) return
+        const posts = [...seenFor(channelId).values()]
+        const mine = ridesFor(posts, e, { me: app.me.userId }).mine
+        await putSingleIn(channelId, makeRides(key, e.start, mine, change, Date.now()))
+        app.refresh()
+      },
       onBack: back,
     })
   })
+}
+
+// A plan as it stands now (a repeating one at its current or next date).
+function currentPlan(channelId, key) {
+  const e = plansIn(channelId).find((x) => x.key === key)
+  return e && occurrence(e, Date.now())
 }
 
 // ---- Find a day (CAMPFIRE_V1.md 5.4 `fday` / `favail`) ---------------------------------------
@@ -3236,6 +3264,26 @@ function resharePlans() {
       const mine = myItems(channelId, l.key)
       if (mine && now - mine.ts > RESHARE_MS) {
         putSingleIn(channelId, { ...makeItems(l.key, mine.body, {}, now) }).catch(() => {})
+      }
+    }
+    // My rides for plans still ahead (D8), so an offer made weeks early outlives retention.
+    for (const e of upcoming(list, now)) {
+      const mine = [...seenFor(channelId).values()]
+        .filter(
+          (p) =>
+            p.userId === app.me.userId &&
+            p.kind === 'rides' &&
+            p.body?.plan === e.key &&
+            p.body?.at === e.start,
+        )
+        .sort((a, b) => b.ts - a.ts)[0]
+      if (
+        mine &&
+        now - mine.ts > RESHARE_MS &&
+        (mine.body.drive || mine.body.seat || mine.body.need)
+      ) {
+        const post = { id: randomBase64url(9), kind: 'rides', ts: now, body: mine.body }
+        putSingleIn(channelId, post).catch(() => {})
       }
     }
     const answers = myLatest(channelId, 'rsvps')

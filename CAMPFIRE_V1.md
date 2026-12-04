@@ -211,6 +211,7 @@ carry them. Shared conventions:
 | `ntype` ① per note | 1:1, group | `{ list: listRef, type }` | A note's type: `text`, `list` (every line a checkbox; done lines sink) `asks` (asks & offers: lines start 🙏 or 🤝; others reply with a claim, "I can help" / "I'll take it", shown "with Ben since Nov 3"; the line's author marks it done; no points, no ledger) or `wish` (a wish list: claims on it go into a **Surprise for** its owner, so others see what's taken and the owner doesn't until it's revealed; a space is started, revealed in 60 days, if none is open). Only the note's maker's newest counts. Notes without one: List if every line is a to-do. |
 | `norder` ① per note | 1:1, group | `{ list: listRef, order: ["<adder>.<iid>"] }` (≤ 500) | The order of a note's lines. Anyone can arrange; the newest across everyone wins. Lines not in it follow, as added. |
 | `claims` ① per note | 1:1, group | `{ list: listRef, on: { "<adder>.<iid>": ts } }` | Lines I've taken on ("I'll bring it", "I'm getting this"). Everyone sees who took what, in the order they took it; letting go removes it. A plan's **"who's bringing what"** list is the List its maker creates with the plan's own id (`lid` = `eid`, so its ref equals the plan's). |
+| `rides` ① per plan date | 1:1, group | `{ plan: eventRef, at, drive?: { there?, back? }, seat?: { there?, back? }, need?: ["there" \| "back"] }` | **Rides** (D8): for one date of a plan (`at` = that occurrence's start; a one-off plan's rides count whatever its date). Per way, one of: I drive (`drive`: 1–8 free seats), I ride with someone (`seat`: the driver's user id) or I `need` a seat. Seats fill first come, first served by `ts`; whoever doesn't fit, or whose driver answered "Can't", needs a seat again. Anyone answering "Can't" drives and rides nobody. A repeating plan suggests "up next to drive": someone going who hasn't driven for it lately (by date, from posts still on the phone). There is no count of who drove how often. Re-shared every 3 days while the date is ahead. |
 | `fday` | 1:1, group | `{ fid, title, opts: [start], allDay, tz, closed?, chosen? }` | **Find a day**: 2–21 days (or times) to choose from. Newest version per author + `fid`; the organiser closes it with `chosen` when it becomes a plan. |
 | `favail` ① per find | 1:1, group | `{ find: findRef, on: { "<start>": "yes" \| "maybe" \| "no" } }` | My answers, shown **by name** (scheduling needs to see who can make what; polls stay the secret ballot). Best = most yes, then maybe. |
 | `chip` | 1:1, group | `{ cid, title, goal, cur?, closed? }` | **Chip in**: a goal (cents; `cur` ISO 4217) people put money toward. Campfire never moves money. Newest version per author + `cid`. |
@@ -378,9 +379,9 @@ Not a popularity contest: Campfire is for the people you actually know.
 15. **Better lists** (decided 2026-11-30, D7): headings inside a list, one ⭐ "important"
     mark, an optional due date (due items show in Now & today), and one level of sub-items with
     an optional "in this order". Still to specify in 5.4.
-16. **Rides on plans** (decided 2026-11-30, D8): "Driving there / back" slots with seats,
-    "need a seat", "can't make it" puts a slot back up for grabs, and on repeating plans a
-    gentle "up next" suggestion. Still to specify in 5.4.
+16. ~~**Rides on plans** (decided 2026-11-30, D8)~~ done 2026-12-04 (`rides`, 5.4): "Getting
+    there / back" with seats, "need a seat", "can't make it" frees the car or seat, and on
+    repeating plans a gentle "up next" suggestion. Still to do: a real multi-phone test.
 17. **Field test** with real friends for weeks; fix only bugs. Then **lock V1**: tag it, freeze
     the formats, publish this spec.
 
