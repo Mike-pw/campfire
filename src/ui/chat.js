@@ -1,3 +1,4 @@
+import { heldMoveCard } from './heldmove.js'
 import { MAX_TEXT, SEND_INTERVAL_MS } from '../config.js'
 import { REACTIONS } from '../kinds.js'
 import { appBar, avatar, composerBar, el, iconButton, richText, sheet } from './dom.js'
@@ -48,6 +49,8 @@ export function renderChat(
     onInfo,
     moved = '', // 'moved' to a new phone, or a move 'disputed' by their old one (8b)
     onMovedSeen,
+    getHeld = () => [], // moves to a new phone I'm holding for them: [{ to, words, until }]
+    onSwitchMove,
     onBack,
   },
 ) {
@@ -254,7 +257,10 @@ export function renderChat(
   }
 
   let plansSig = ''
+  const held = heldMoveCard({ getName: () => friend.name, getHeld, onSwitch: onSwitchMove })
+
   const refresh = () => {
+    held.refresh()
     const plans = getPlans()
     const lists = getLists()
     const finds = getFinds().filter((f) => f.chosen === null && !f.closed)
@@ -370,7 +376,7 @@ export function renderChat(
               class: 'muted small',
               text:
                 moved === 'disputed'
-                  ? 'So this chat is back on their old phone. Check with them when you next meet.'
+                  ? 'So this chat stays with their old phone. Check with them when you next meet.'
                   : 'Their words have changed. Compare them when you next meet (tap ⓘ to see them).',
             }),
             el(
@@ -380,6 +386,7 @@ export function renderChat(
             ),
           )
         : '',
+      held.node,
       plansStrip,
       scroller,
       box.form,

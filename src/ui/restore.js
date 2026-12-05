@@ -33,7 +33,7 @@ export function renderRestore(root, { img, getState, onBack }) {
         status,
         el('p', {
           class: 'section-note',
-          text: 'Afterwards Campfire on this phone is still you, with a new code inside. Friends see you moved and compare words with you when you next meet.',
+          text: 'Afterwards Campfire on this phone is still you, with a new code inside. Friends switch to this phone after 3 days, or straight away when you compare words in person. Messages they send in between arrive once they switch.',
         }),
       ),
     ),
@@ -110,7 +110,7 @@ export function renderHelpRecover(
         el('p', { class: 'empty-title', text: 'Moved' }),
         el('p', {
           class: 'muted',
-          text: 'Your Campfire is on your new phone now. Friends switch to it as they come online. This phone can forget everything.',
+          text: 'Your Campfire is on your new phone now. Friends switch to it within 3 days, or straight away once this phone says it was you (it asks as each friend comes online). After that, this phone can forget everything.',
         }),
         el('button', {
           class: 'btn btn-quiet',

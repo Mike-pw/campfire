@@ -2,8 +2,20 @@
 // Text (plain lines) or List (every line a checkbox anyone can tick; done lines sink). Anyone in
 // the chat or group adds lines, drags them into order (grip on the left) or swipes one left to
 // remove it (with Undo). You can edit your own lines; the note's maker picks Text or List.
-import { TODO_PREFIX } from '../kinds.js'
+import { HEADING_PREFIX, TODO_PREFIX, dayKey } from '../kinds.js'
 import { appBar, el, page, row, sheet } from './dom.js'
+
+// "today", "tomorrow", or "Fri 15 Jan" for a "YYYY-MM-DD" day.
+export function dueLabel(day, now = Date.now()) {
+  if (day === dayKey(now)) return 'today'
+  if (day === dayKey(now + 86_400_000)) return 'tomorrow'
+  const [y, m, d] = day.split('-').map(Number)
+  return new Date(y, m - 1, d).toLocaleDateString([], {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  })
+}
 
 export const ASK = '🙏 '
 export const OFFER = '🤝 '
@@ -137,6 +149,7 @@ export function renderList(
     onMark,
     onEdit,
     onClaim,
+    onFlags = null, // (itemKey, { star?, due? }) => Promise: ⭐ and due dates (D7)
     onReorder,
     onType,
     onRename,
@@ -162,6 +175,23 @@ export function renderList(
   let undoTimer = null
   let editing = null // iid of my line being edited
   const submit = el('button', { class: 'btn btn-small', type: 'submit', text: 'Add' })
+  // Headings (D7): "# " lines that split a list into sections. A toggle beside Add.
+  let headingMode = false
+  const headingBtn = el('button', {
+    class: 'btn btn-small btn-quiet heading-toggle',
+    type: 'button',
+    'aria-pressed': 'false',
+    'aria-label': 'Add as a heading',
+    title: 'Add as a heading',
+    text: '#',
+  })
+  const setHeading = (on) => {
+    headingMode = on
+    headingBtn.setAttribute('aria-pressed', String(on))
+    headingBtn.classList.toggle('btn-quiet', !on)
+    input.placeholder = on ? 'Heading, like “Kitchen”' : placeholder
+  }
+  headingBtn.addEventListener('click', () => (setHeading(!headingMode), input.focus()))
   // Asks & offers: each new line is an ask or an offer.
   let side = ASK
   const sideChips = el('div', { class: 'chips', role: 'group', 'aria-label': 'Ask or offer' })
@@ -181,7 +211,7 @@ export function renderList(
       ),
     )
   drawSides()
-  const form = el('form', { class: 'list-add' }, input, submit)
+  const form = el('form', { class: 'list-add' }, headingBtn, input, submit)
   form.addEventListener('submit', async (e) => {
     e.preventDefault()
     error.textContent = ''
@@ -190,12 +220,17 @@ export function renderList(
     // List lines keep the to-do mark too, so older phones show them as checkboxes.
     const prefix = getList()?.type === 'asks' ? side : linePrefix
     const line = editing || !prefix || text.startsWith(prefix) ? text : `${prefix}${text}`
-    const full = isList() ? `${TODO_PREFIX}${line}` : line
+    const full = headingMode
+      ? `${HEADING_PREFIX}${text}`
+      : isList()
+        ? `${TODO_PREFIX}${line}`
+        : line
     try {
       if (editing) await onEdit(editing, full)
       else await onAdd(full)
       editing = null
       submit.textContent = 'Add'
+      setHeading(false)
       input.value = ''
       input.focus()
     } catch (err) {
@@ -342,6 +377,7 @@ export function renderList(
               text: 'Edit',
               onclick: () => {
                 editing = it.key.slice(23)
+                setHeading(it.heading)
                 input.value = it.body
                 submit.textContent = 'Save'
                 input.focus()
@@ -349,8 +385,53 @@ export function renderList(
             },
           ]
         : []),
+      ...(onFlags && !it.heading && !asks && !wish
+        ? [
+            {
+              text: it.star ? 'Not important' : '⭐ Important',
+              onclick: () => onFlags(it.key, { star: !it.star, due: it.due }).catch(() => {}),
+            },
+            {
+              text: it.due ? 'Change due date' : 'Due date…',
+              hint: it.due ? `Due ${dueLabel(it.due)}` : 'Shows in Now & today on the day',
+              onclick: () => pickDue(it),
+            },
+            ...(it.due
+              ? [
+                  {
+                    text: 'No due date',
+                    onclick: () => onFlags(it.key, { star: it.star }).catch(() => {}),
+                  },
+                ]
+              : []),
+          ]
+        : []),
       { text: 'Remove', onclick: () => remove(it) },
     ])
+  }
+
+  // The phone's own date picker, for one line's due date.
+  const pickDue = (it) => {
+    const picker = el('input', {
+      type: 'date',
+      class: 'visually-hidden',
+      'aria-label': `Due date for ${it.body}`,
+      value: it.due ?? dayKey(Date.now()),
+    })
+    document.body.append(picker)
+    const done = () => picker.remove()
+    picker.addEventListener('change', () => {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(picker.value))
+        onFlags(it.key, { star: it.star, due: picker.value }).catch(() => {})
+      done()
+    })
+    picker.addEventListener('blur', () => setTimeout(done, 500))
+    try {
+      picker.showPicker()
+    } catch {
+      picker.classList.remove('visually-hidden')
+      picker.focus()
+    }
   }
 
   // Drag by the grip: the line follows the finger; letting go saves the new order for everyone.
@@ -468,12 +549,25 @@ export function renderList(
             ]
               .filter(Boolean)
               .join(' · ')
-            const by = subText ? el('p', { class: 'row-sub', text: subText }) : ''
+            const today = dayKey(Date.now())
+            const dueText = it.due
+              ? el('span', {
+                  class: `due${it.due < today && it.state !== 'done' ? ' late' : ''}`,
+                  text: `Due ${dueLabel(it.due)}`,
+                })
+              : ''
+            const by =
+              subText || dueText
+                ? el('p', { class: 'row-sub' }, dueText, dueText && subText ? ' · ' : '', subText)
+                : ''
             const body = el(
               'div',
               { class: 'row-main swipe' },
-              el('p', { class: 'row-title', text: it.body }),
-              by,
+              el('p', {
+                class: it.heading ? 'row-title list-heading-text' : 'row-title',
+                text: it.star ? `⭐ ${it.body}` : it.body,
+              }),
+              it.heading ? '' : by,
             )
             const grip = el('button', {
               class: 'grip',
@@ -482,7 +576,7 @@ export function renderList(
               text: '⠿',
             })
             const parts = [grip]
-            if (l.type === 'list') {
+            if (l.type === 'list' && !it.heading) {
               const box = el('input', { type: 'checkbox', 'aria-label': it.body })
               box.checked = it.state === 'done'
               box.addEventListener('change', () =>
@@ -494,7 +588,7 @@ export function renderList(
             const li = el(
               'li',
               {
-                class: `row list-item${(l.type === 'list' || l.type === 'asks') && it.state === 'done' ? ' done' : ''}`,
+                class: `row list-item${it.heading ? ' list-heading' : ''}${(l.type === 'list' || l.type === 'asks') && it.state === 'done' && !it.heading ? ' done' : ''}`,
                 'data-key': it.key,
               },
               ...parts,

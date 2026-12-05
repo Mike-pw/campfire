@@ -139,11 +139,16 @@ export function joinChannel(
     onBallotHold,
     onBallotPub,
     onEnvHave,
+    onEnvSync,
     onEnvGive,
+    onEnvPass,
     onRecPiece,
     onRecAck,
     onMoveHello,
     onMoveSeen,
+    onMoveNo,
+    onMoveYes,
+    onMbFresh,
     onGroupSlot,
     onGroupAct,
   },
@@ -155,8 +160,15 @@ export function joinChannel(
     channel.roomId,
   )
   // 1:1 envelopes carried by friends (mailbox.js): in every room, so any friend can carry.
-  const env = { have: room.makeAction('env:have'), give: room.makeAction('env:give') }
+  const env = {
+    have: room.makeAction('env:have'),
+    sync: room.makeAction('env:sync'), // the whole list (D11); older apps only know `have`
+    give: room.makeAction('env:give'),
+    pass: room.makeAction('env:pass'), // like `give`, with hops left
+  }
   env.have.onMessage((data, { userId }) => onEnvHave?.(userId, data))
+  env.sync.onMessage((data, { userId }) => onEnvSync?.(userId, data))
+  env.pass.onMessage((data, { userId }) => onEnvPass?.(userId, data))
   env.give.onMessage((data, { userId }) => onEnvGive?.(userId, data))
   // 1:1 only: recovery pieces you keep for each other (recovery.js), only from the friend.
   let direct = null
@@ -171,10 +183,13 @@ export function joinChannel(
       // phone can answer that it wasn't me.
       mvseen: room.makeAction('mv:seen'),
       mvno: room.makeAction('mv:no'),
+      mvyes: room.makeAction('mv:yes'), // …or that it was them: the friend switches at once
       // Groups over friend links (CAMPFIRE_V1.md 8b, the network plan): a friend hands over their
       // group record (`g:slot`) and carries group traffic (`g:act`) for groups we share.
       gslot: room.makeAction('g:slot'),
       gact: room.makeAction('g:act'),
+      // Fresh keys for carried copies (mailchain.js), while we're both online.
+      mbfresh: room.makeAction('mb:fresh'),
     }
     direct.mvhello.onMessage((data, { userId }) => {
       if (userId !== channel.peerUserId) onMoveHello?.(userId, data)
@@ -187,8 +202,11 @@ export function joinChannel(
     direct.piece.onMessage(fromFriend(onRecPiece))
     direct.ack.onMessage(fromFriend(onRecAck))
     direct.mvseen.onMessage(fromFriend(onMoveSeen))
+    direct.mvno.onMessage(fromFriend(onMoveNo)) // their old phone, about a move I'm holding
+    direct.mvyes.onMessage(fromFriend(onMoveYes))
     direct.gslot.onMessage(fromFriend(onGroupSlot))
     direct.gact.onMessage(fromFriend(onGroupAct))
+    direct.mbfresh.onMessage(fromFriend(onMbFresh))
   }
   // Carrying copies (spec v4 D2): inventories and missing posts, member to member.
   let carry = null

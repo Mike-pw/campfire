@@ -245,7 +245,10 @@ export function getFace() {
 }
 export const setFace = (face) => write(FACE_KEY, JSON.stringify(face))
 
-// "Carry for friends" (spec v4 D2): pass on group posts for members who are offline. Default on.
-const CARRY_KEY = 'campfire.carry.v1'
-export const getCarry = () => read(CARRY_KEY) !== '0'
-export const setCarry = (on) => write(CARRY_KEY, on ? '1' : '0')
+// Carry for all (D11): has this person agreed to pass sealed messages along for anyone?
+// A new question, so the old "Carry for friends" setting doesn't count as a yes.
+// One choice covers Campfire open and closed (v2: v1 asked about them separately).
+const RELAY_KEY = 'campfire.relay-for-all.v2'
+export const relayAsked = () => read(RELAY_KEY) !== null
+export const agreedToRelay = () => read(RELAY_KEY) === '1'
+export const setRelay = (on) => write(RELAY_KEY, on ? '1' : '0')

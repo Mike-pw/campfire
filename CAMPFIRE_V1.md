@@ -130,6 +130,15 @@ relay addresses that work for them, so the list can change without an app update
 doesn't depend on one ecosystem. TURN stays on our Cloudflare account; if it ever goes away,
 most connections still work directly and the rest fall back to relaying through friends.
 
+**Checked 2026-12-04: one peer id in every room.** Trystero 0.27 gives a phone a single peer id
+for all its rooms (one `clientId` per app; the per-room option is ignored), and every signalling
+message carries it in the clear. Room names are hashed and offers are encrypted, but anyone
+reading the public relays can see that the same phone is in rooms A, B and C, and which other
+phones share a room with it. A relay operator can link them anyway through the shared
+connection. Fix: a one-line patch to Trystero (a fresh endpoint identity per room), kept with
+`patch-package`, then a multi-device check. Waiting for Mike: patching the networking library
+vs living with it until Trystero offers it.
+
 ---
 
 ## 5. The compatibility contract (the part that makes a long-lived V1 possible)
@@ -208,10 +217,12 @@ carry them. Shared conventions:
 | `rsvps` ① | 1:1, group | `{ on: { eventRef: "yes" \| "maybe" \| "no" } }` | Visible to the conversation: answering is a choice. |
 | `list` | 1:1, group | `{ lid, title, closed? }` | A shared **note or list** (same thing: a list is a note whose lines are to-dos). Creates, renames or (`closed`) removes it. A line whose text starts with `[ ] ` is a to-do (plain-text convention); others are plain lines; you can edit your own lines. The creator re-shares it every 3 days while open, and everyone re-shares their items, so lists outlive retention. |
 | `items` ① per list | 1:1, group | `{ list: listRef, add: [[iid, text, addedAt]], marks: { "<adder>.<iid>": [state, ts] } }` | Items *you* added, plus your ticks. `state` = `open` / `done` / `gone`; the newest `ts` across everyone wins. Anyone in the conversation can add and tick. |
+| `iflags` ① per note | 1:1, group | `{ list: listRef, on: { "<adder>.<iid>": [{ star?: true, due?: "YYYY-MM-DD" }, ts] } }` | **⭐ important and due dates** (D7) on a note's lines. Anyone sets them; per line the newest `ts` across everyone wins; `{}` clears both. A due date is a calendar day with no time zone. Lines due today or earlier and not done show in **Now & today**. **Headings** need no kind: a line whose text starts with `# ` is a heading (plain-text convention, like `[ ] `); in a List, done lines sink within their heading's section. |
 | `ntype` ① per note | 1:1, group | `{ list: listRef, type }` | A note's type: `text`, `list` (every line a checkbox; done lines sink) `asks` (asks & offers: lines start 🙏 or 🤝; others reply with a claim, "I can help" / "I'll take it", shown "with Ben since Nov 3"; the line's author marks it done; no points, no ledger) or `wish` (a wish list: claims on it go into a **Surprise for** its owner, so others see what's taken and the owner doesn't until it's revealed; a space is started, revealed in 60 days, if none is open). Only the note's maker's newest counts. Notes without one: List if every line is a to-do. |
 | `norder` ① per note | 1:1, group | `{ list: listRef, order: ["<adder>.<iid>"] }` (≤ 500) | The order of a note's lines. Anyone can arrange; the newest across everyone wins. Lines not in it follow, as added. |
 | `claims` ① per note | 1:1, group | `{ list: listRef, on: { "<adder>.<iid>": ts } }` | Lines I've taken on ("I'll bring it", "I'm getting this"). Everyone sees who took what, in the order they took it; letting go removes it. A plan's **"who's bringing what"** list is the List its maker creates with the plan's own id (`lid` = `eid`, so its ref equals the plan's). |
-| `fday` | 1:1, group | `{ fid, title, opts: [start], allDay, tz, closed?, chosen? }` | **Find a day**: 2–21 days (or times) to choose from. Newest version per author + `fid`; the organiser closes it with `chosen` when it becomes a plan. |
+| `rides` ① per plan date | 1:1, group | `{ plan: eventRef, at, drive?: { there?, back? }, seat?: { there?, back? }, need?: ["there" \| "back"] }` | **Rides** (D8): for one date of a plan (`at` = that occurrence's start; a one-off plan's rides count whatever its date). Per way, one of: I drive (`drive`: 1–8 free seats), I ride with someone (`seat`: the driver's user id) or I `need` a seat. Seats fill first come, first served by `ts`; whoever doesn't fit, or whose driver answered "Can't", needs a seat again. Anyone answering "Can't" drives and rides nobody. A repeating plan suggests "up next to drive": someone going who hasn't driven for it lately (by date, from posts still on the phone). There is no count of who drove how often. Re-shared every 3 days while the date is ahead. |
+| `fday` | 1:1, group | `{ fid, title, opts: [start], allDay, tz, closed?, chosen? }` | **Find a day**: 2–21 days (or times) to choose from. Newest version per author + `fid`; the organiser closes it with `chosen` when it becomes a plan. One plan (D13): the plan and the find it came from are matched by organiser and date (`chosen` = the plan's first start), so the plan shows who said that day works and hasn't answered yet, and the find links to its plan. |
 | `favail` ① per find | 1:1, group | `{ find: findRef, on: { "<start>": "yes" \| "maybe" \| "no" } }` | My answers, shown **by name** (scheduling needs to see who can make what; polls stay the secret ballot). Best = most yes, then maybe. |
 | `chip` | 1:1, group | `{ cid, title, goal, cur?, closed? }` | **Chip in**: a goal (cents; `cur` ISO 4217) people put money toward. Campfire never moves money. Newest version per author + `cid`. |
 | `pledge` ① per chip | 1:1, group | `{ chip: chipRef, amount, paid }` | What I'll put in (cents; 0 = taken back) and my own "sent" tick. Shown by name. |
@@ -249,9 +260,23 @@ carry them. Shared conventions:
   When a friend is away, every 1:1 post (including `got`, so "Delivered" travels too) is also
   sealed into an envelope and handed to everyone online. Envelopes are exchanged with the
   actions `env:have` (my ids) / `env:give` (what you lack) in **every** room, 1:1 and group.
-  Phones keep at most 200 envelopes / 1 MB and **share the whole pool**: nobody asks for "their"
+  Phones keep at most 5,000 envelopes / 4 MB (`env:sync` lists them all; `env:have` only the newest 200, for older apps), pass new ones on at once, and **share the whole pool**: nobody asks for "their"
   envelopes, so no carrier learns who talks to whom; each phone quietly opens the ones it can.
-  "Carry for friends" off = only open your own, carry nothing.
+  Not agreed yet (D11) = only open your own, carry nothing of others'.
+  - **v2, changing keys** (`mailchain.js`, docs/CHANGING_KEYS.md; same envelope shape, so every
+    carrier passes both). Each friendship has a key chain: `chain(d+1) = derive(
+    'campfire/mailbox-chain/v2', chain(d))`; a phone keeps only days today − 8 … today + 1 and
+    steps past (destroys) older ones. Tag = first 22 characters of
+    `derive('campfire/mailbox-tag/v2', chain(d))`, key = `derive('campfire/mailbox-key/v2',
+    chain(d))`. When both are online, at most once a day, the 1:1 action `mb:fresh` `{ pub, day,
+    re }` swaps one-time P-256 public keys (answer every one unless `re` is my own `pub`); new
+    chain = `derive('campfire/mailbox-fresh/v2', ECDH, pairSecret, sorted pubs, min(day))`. The
+    previous chain only opens copies already on their way, until they expire.
+  - **No way back to v1:** a friendship that has a chain, any friend after a restore, and a
+    friend who moved phones never seal or open v1 again (the pair secret is in the backup, so v1
+    could be read or forged by whoever rebuilt it). Until fresh keys, their messages arrive
+    directly. v1 stays only for friends who never had a chain (older apps). Chains are kept on
+    the phone, never in the backup.
 - **Recovery and moving phones** (`recovery.js`, `shamir.js`; design in 8b). An identity key
   can't be exported, so a new phone always gets a **new** user id; what moves is everything
   else.
@@ -274,14 +299,23 @@ carry them. Shared conventions:
     backup (`campfire/move-handover/v1`).
   - *Telling a friend* (1:1): the new phone joins the old 1:1 room and sends
     `mv:hello { from, to, proof }`, `proof = derive('campfire/move/v1', pairSecret, from, to)`;
-    the friend's phone switches the contact to the new id (keeping the pair secret and
-    messages), answers `mv:ok`, and shows "<name> moved to a new phone: compare words when you
-    next meet".
+    the friend's phone answers `mv:ok` and **holds** the move (`heldmoves.js`, decided
+    2026-12-04): the proof only shows someone has the backup, so for 3 days the chat stays with
+    the old phone, which is told (`mv:seen { to }`) and can answer `mv:no { to }` ("That's not
+    me": the move is dropped and that id refused) or `mv:yes { to }` ("It was me": switch now).
+    Comparing the new phone's words in person also switches at once. After 3 days with one claim
+    and no answer it switches by itself, then shows "<name> moved to a new phone: compare words
+    when you next meet" and keeps the 7-day "That's not me" window. Two different claims for the
+    same friend never switch by themselves: only words compared in person decide.
   - *Telling a group*: every member publishes a single post `mvc { c }` per group,
     `c = SHA-256(reveal)`, `reveal = derive('campfire/move-reveal/v1', moveSecret, groupId,
     userId)`. The new phone posts `moved { from, reveal, c }` (its own new commitment); members
-    accept it only if `SHA-256(reveal)` equals `from`'s published `c`, and then swap `from` for
-    the new id. (The group secret can't prove a move: every member has it.)
+    accept it only if `SHA-256(reveal)` equals `from`'s published `c`. (The group secret can't
+    prove a move: every member has it.) The move secret is in the backup too, so each member's
+    phone **holds** a valid move for 3 days, like 1:1 moves (2026-12-04): the old id still
+    counts, its `notme { to }` drops the move for good, comparing the new phone's words in
+    person switches at once, and two claims for one member never switch by themselves. Then
+    `from` is swapped for the new id. Older apps still swap at once.
 
 **Decided 2026-11-22:**
 
@@ -375,12 +409,12 @@ Not a popularity contest: Campfire is for the people you actually know.
 14. **Signalling that outlives trends (D6):** ~~relay sharing~~ done (CSP `wss:`, `relays` posts,
     up to 3 friend-recommended relays from the next start); still to evaluate: a second, older
     standard (MQTT).
-15. **Better lists** (decided 2026-11-30, D7): headings inside a list, one ⭐ "important"
-    mark, an optional due date (due items show in Now & today), and one level of sub-items with
-    an optional "in this order". Still to specify in 5.4.
-16. **Rides on plans** (decided 2026-11-30, D8): "Driving there / back" slots with seats,
-    "need a seat", "can't make it" puts a slot back up for grabs, and on repeating plans a
-    gentle "up next" suggestion. Still to specify in 5.4.
+15. ~~**Better lists** (decided 2026-11-30, D7)~~ done 2026-12-04: headings (`# ` lines),
+    one ⭐ "important" mark and an optional due date (`iflags`, 5.4); due lines show in Now &
+    today. Sub-items are out (D13).
+16. ~~**Rides on plans** (decided 2026-11-30, D8)~~ done 2026-12-04 (`rides`, 5.4): "Getting
+    there / back" with seats, "need a seat", "can't make it" frees the car or seat, and on
+    repeating plans a gentle "up next" suggestion. Still to do: a real multi-phone test.
 17. **Field test** with real friends for weeks; fix only bugs. Then **lock V1**: tag it, freeze
     the formats, publish this spec.
 
@@ -497,3 +531,36 @@ Added 2026-11-30 (Mike):
   for strangers, payments stay outside Campfire, raffles for money usually need a licence, and
   people without the app still need paper. Group draws (already built) cover raffles among
   people who know each other.
+
+Added 2026-12-03 (Mike):
+
+- **D11** The whole network helps, not just groups. Sealed messages (1:1 and groups) bounce
+  through any Campfire phone that is online, between friends, friends of friends and strangers.
+  Whoever is in the middle can't read them; the first and last hop are people met in person.
+  - **Quiet is fine:** if nobody is around, nothing is there.
+  - **Android is where "only users" has to hold.** iPhone and desktop web are best-effort.
+  - **One choice, "Keep the fire going"**: carry sealed messages for anyone, with Campfire open
+    or (Android) closed, within limits. Asked once, changeable in Settings; off = only your own
+    messages. An old "Carry for friends" or "Hold the flame" setting doesn't count as a yes.
+  - **Splitting messages into pieces is not in V1** (text is tiny and already sealed). Limited
+    copies per message (so nobody holds everything) is the next step in scaling.
+  - **Bouncing is in V1; hiding who talks to whom from the helpers (Tor-like) is later**, and
+    V1 must not claim it.
+  - **At most 3 hops** from the sender (`env:pass` carries the hops left), so a phone's load
+    depends on its neighbourhood, not the size of the network. Whole messages, not pieces.
+    Limit: the next phone can guess from the count that you sent it.
+  - Carried messages are padded to 512, 1024, 2048 or 4096 bytes, so length says little.
+  - Built: forward on arrival, pool and per-neighbour limits (`relaypool.js`, `env:sync`).
+  - **[build]** groups on the same path, limited copies, flames
+    as a way back in (spike first). This supersedes "post-V1" in section 4.
+- **D12** One version, so anything that can't be added later goes in. **People first, servers only
+  when necessary:** a phone tries (1) friends it's linked to, (2) people nearby, (3) remembered
+  doors (phones that accept connections; spike first). Only if all fail does it connect to Nostr
+  or STUN, and it disconnects again once it's back in. TURN goes: carrying replaces it. Campfire
+  shows its own count of fallback uses on the phone (never reported). **Every platform is a full member
+  while Campfire is open** (Android app, iPhone and desktop web); carrying while closed, being a
+  door and nearby discovery are Android-only. The spike must check browsers can use doors.
+  Not built yet.
+- **D13** A few flexible tools, not an app per hobby. One **plan** works for a rehearsal, helping
+  grandma move or a carpool: find a day, who's in, who's bringing what, rides. D8 rides and, from
+  D7, headings, due dates and the important mark are in; sub-items are out. Nothing else is added.

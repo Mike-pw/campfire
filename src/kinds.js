@@ -48,6 +48,8 @@ export const KEYED_SINGLES = {
   pin: (b) => b?.on, // a post or note pinned to the top of a group (or unpinned)
   cpiece: (b) => b?.cap, // my piece of a time capsule's key, released after its date
   norder: (b) => b?.list, // a note's line order (anyone's newest counts)
+  rides: (b) => (b ? `${b.plan}@${b.at}` : undefined), // my ride for one date of a plan (D8)
+  iflags: (b) => b?.list, // ⭐ and due dates I've set on a note's lines (D7)
 }
 export const NOTE_TYPES = ['text', 'list', 'wish', 'asks'] // wish: claims hidden from its owner; asks: asks & offers
 export const MAX_ORDER = 500
@@ -57,6 +59,8 @@ export const MAX_MONEY = 100_000_000 // in cents: a million
 export const MAX_DRAW_OPTS = 50
 export const MAX_NAMES_DRAW = 40 // people in one name draw (keeps the sealed matches small)
 export const DRAW_PHASES = ['open', 'reveal', 'done']
+export const WAYS = ['there', 'back'] // a ride's direction (D8)
+export const MAX_SEATS = 8
 export const MAX_SURPRISE_KEYS = 30 // ~210 bytes each: stays under the 8 KB a post may be
 const USER_RE = /^[0-9A-Za-z]{22}$/
 const userIds = (list, max) =>
@@ -76,6 +80,7 @@ const BKEY_RE = /^[A-Za-z0-9_-]{43}$/
 const MARK_KEY_RE = /^[0-9A-Za-z]{22}\.[A-Za-z0-9_-]{12}$/ // "<adderUserId>.<iid>"
 const EID_RE = /^[A-Za-z0-9_-]{12}$/
 const TZ_RE = /^[A-Za-z0-9_+\-/]{1,64}$/
+const DAY_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/ // a calendar day, no time zone
 const ANSWERS = ['yes', 'maybe', 'no']
 const httpsOk = (s) => {
   if (typeof s !== 'string' || s.length > 500) return false
@@ -157,6 +162,36 @@ const RULES = {
     isObj(b.on) &&
     Object.keys(b.on).length <= MAX_RSVPS &&
     Object.entries(b.on).every(([ref, a]) => REF_RE.test(ref) && ANSWERS.includes(a)),
+  // Rides on a plan (D8): for one date (`at`, the occurrence's start), I drive (`drive`: seats
+  // free each way), ride with someone (`seat`: whose car each way) or `need` a seat.
+  rides: (b) =>
+    onlyKeys(b, ['plan', 'at'], ['drive', 'seat', 'need']) &&
+    REF_RE.test(b.plan) &&
+    Number.isSafeInteger(b.at) &&
+    (b.drive === undefined ||
+      (isObj(b.drive) &&
+        Object.keys(b.drive).length >= 1 &&
+        Object.entries(b.drive).every(
+          ([w, n]) => WAYS.includes(w) && Number.isSafeInteger(n) && n >= 1 && n <= MAX_SEATS,
+        ))) &&
+    (b.seat === undefined ||
+      (isObj(b.seat) &&
+        Object.keys(b.seat).length >= 1 &&
+        Object.entries(b.seat).every(([w, id]) => WAYS.includes(w) && USER_RE.test(id)))) &&
+    (b.need === undefined ||
+      (Array.isArray(b.need) &&
+        b.need.length >= 1 &&
+        new Set(b.need).size === b.need.length &&
+        b.need.every((w) => WAYS.includes(w)))) &&
+    // One thing per way: driving, riding or needing a seat.
+    WAYS.every(
+      (w) =>
+        [
+          b.drive?.[w] !== undefined,
+          b.seat?.[w] !== undefined,
+          Boolean(b.need?.includes(w)),
+        ].filter(Boolean).length <= 1,
+    ),
   // Shared lists: the list itself (title; `closed` hides it), and each person's items + ticks.
   list: (b) =>
     onlyKeys(b, ['lid', 'title'], ['closed']) &&
@@ -311,6 +346,23 @@ const RULES = {
     isObj(b.on) &&
     Object.keys(b.on).length <= MAX_MARKS &&
     Object.entries(b.on).every(([k, ts]) => MARK_KEY_RE.test(k) && Number.isSafeInteger(ts)),
+  // ⭐ "important" and due dates on a note's lines (D7): { "<adder>.<iid>": [flags, ts] }.
+  // Anyone can set them; the newest `ts` across everyone wins per line. {} clears both.
+  iflags: (b) =>
+    onlyKeys(b, ['list', 'on']) &&
+    REF_RE.test(b.list) &&
+    isObj(b.on) &&
+    Object.keys(b.on).length <= MAX_MARKS &&
+    Object.entries(b.on).every(
+      ([k, v]) =>
+        MARK_KEY_RE.test(k) &&
+        Array.isArray(v) &&
+        v.length === 2 &&
+        Number.isSafeInteger(v[1]) &&
+        onlyKeys(v[0], [], ['star', 'due']) &&
+        (v[0].star === undefined || v[0].star === true) &&
+        (v[0].due === undefined || DAY_RE.test(v[0].due)),
+    ),
   // Notes (2026-11-22): Text or List, chosen by the note's maker; the order of its lines.
   ntype: (b) => onlyKeys(b, ['list', 'type']) && REF_RE.test(b.list) && NOTE_TYPES.includes(b.type),
   norder: (b) =>
@@ -465,6 +517,29 @@ export function makeRsvps(current, eventRef, answer, now) {
   return post('rsvps', { on }, now)
 }
 
+// My ride for one date of a plan after a change. `mine`: my current body (or none).
+// change: { drive: [way, seats] } | { seat: [way, driverId] } | { need: way } | { clear: way }.
+// Doing one thing for a way replaces whatever I was doing for it.
+export function makeRides(planRef, at, mine, change, now) {
+  const body = { plan: planRef, at }
+  const drive = { ...(mine?.drive ?? {}) }
+  const seat = { ...(mine?.seat ?? {}) }
+  let need = [...(mine?.need ?? [])]
+  const way = change.drive?.[0] ?? change.seat?.[0] ?? change.need ?? change.clear
+  if (!WAYS.includes(way)) throw new Error('There or back?')
+  delete drive[way]
+  delete seat[way]
+  need = need.filter((w) => w !== way)
+  if (change.drive) drive[way] = change.drive[1]
+  if (change.seat) seat[way] = change.seat[1]
+  if (change.need) need.push(way)
+  if (Object.keys(drive).length) body.drive = drive
+  if (Object.keys(seat).length) body.seat = seat
+  if (need.length) body.need = need
+  if (!validBody('rides', body)) throw new Error('Check the ride')
+  return post('rides', body, now)
+}
+
 // A shared list (pass `lid` to rename or close an existing one).
 export function makeList(title, now, lid = randomBase64url(9), closed = false) {
   const body = { lid, title: typeof title === 'string' ? title.trim() : '' }
@@ -506,12 +581,50 @@ export function makeItems(listRef, mine, change, now) {
   return post('items', { list: listRef, add, marks }, now)
 }
 
-// A note line: "[ ] text" is a to-do (checkbox), anything else a plain line.
+// A note line: "[ ] text" is a to-do (checkbox), "# text" a heading (D7), anything else a
+// plain line. Plain-text conventions, so older phones show them sensibly.
 export const TODO_PREFIX = '[ ] '
+export const HEADING_PREFIX = '# '
 export const lineOf = (text) =>
   text.startsWith(TODO_PREFIX)
-    ? { todo: true, body: text.slice(TODO_PREFIX.length) }
-    : { todo: false, body: text }
+    ? { todo: true, heading: false, body: text.slice(TODO_PREFIX.length) }
+    : text.startsWith(HEADING_PREFIX) && text.length > HEADING_PREFIX.length
+      ? { todo: false, heading: true, body: text.slice(HEADING_PREFIX.length) }
+      : { todo: false, heading: false, body: text }
+
+// My ⭐ / due-date post for a note after setting one line's flags ({ star?, due? }; {} clears).
+export function makeFlags(listRef, mine, itemKey, flags, now) {
+  const on = { ...(mine?.on ?? {}) }
+  delete on[itemKey]
+  const f = {}
+  if (flags.star) f.star = true
+  if (flags.due) f.due = flags.due
+  on[itemKey] = [f, now]
+  const keys = Object.keys(on)
+  for (const k of keys.slice(0, Math.max(0, keys.length - MAX_MARKS))) delete on[k]
+  const body = { list: listRef, on }
+  if (!validBody('iflags', body)) throw new Error('Check the date')
+  return post('iflags', body, now)
+}
+
+// "YYYY-MM-DD" for a moment, in this phone's own calendar.
+export function dayKey(ms) {
+  const d = new Date(ms)
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+// Lines due today or earlier and not done (D7: they show in Now & today).
+// `all`: lists() output. → [{ list, item }], most overdue first.
+export function dueLines(all, today) {
+  return all
+    .flatMap((list) =>
+      list.items
+        .filter((it) => it.due && it.due <= today && it.state !== 'done' && !it.heading)
+        .map((item) => ({ list, item })),
+    )
+    .sort((a, b) => (a.item.due < b.item.due ? -1 : a.item.due > b.item.due ? 1 : 0))
+}
 
 // Every list with its items as they now stand. Newest list version per author + lid; items are
 // everyone's adds; each item's state is the newest mark by anyone (`open` if never marked).
@@ -536,6 +649,11 @@ export function lists(posts, { members = null } = {}) {
     if (p.kind !== 'claims' || !ok(p.userId) || !validBody('claims', p.body)) continue
     const k = `${p.userId}|${p.body.list}`
     if (!claimPosts.has(k) || p.ts > claimPosts.get(k).ts) claimPosts.set(k, p)
+  }
+  // ⭐ and due dates: each person's newest iflags post per note; per line, the newest wins.
+  const flagPosts = []
+  for (const p of posts) {
+    if (p.kind === 'iflags' && ok(p.userId) && validBody('iflags', p.body)) flagPosts.push(p)
   }
   // A note's type (only its maker's counts) and its line order (anyone's newest counts).
   const types = new Map()
@@ -580,22 +698,43 @@ export function lists(posts, { members = null } = {}) {
           takers.get(k).push([at, p.userId])
         }
       }
+      const flags = new Map()
+      for (const p of flagPosts) {
+        if (p.body.list !== key) continue
+        for (const [k, [f, ts]] of Object.entries(p.body.on)) {
+          if (!flags.has(k) || ts > flags.get(k)[1]) flags.set(k, [f, ts])
+        }
+      }
       const lines = items.map((it) => ({
         ...it,
         ...lineOf(it.text),
+        star: Boolean(flags.get(it.key)?.[0].star),
+        due: flags.get(it.key)?.[0].due ?? null,
         claimedBy: (takers.get(it.key) ?? []).sort((a, b) => a[0] - b[0]).map(([, id]) => id),
         claimedAt: Math.min(...(takers.get(it.key) ?? []).map(([at]) => at)), // Infinity: nobody
       }))
-      // Older notes have no type: a List if every line is a to-do.
+      // Older notes have no type: a List if every line (headings aside) is a to-do.
       const type =
         types.get(key)?.body.type ??
-        (lines.length && lines.every((it) => it.todo) ? 'list' : 'text')
+        (lines.some((it) => it.todo) && lines.every((it) => it.todo || it.heading)
+          ? 'list'
+          : 'text')
       // Arranged lines first (as last arranged), then newer ones as added. In a List, done lines
       // sink to the bottom.
       const rank = new Map((orders.get(key)?.body.order ?? []).map((k, i) => [k, i]))
       const pos = (it) => rank.get(it.key) ?? rank.size + lines.indexOf(it)
       const ordered = [...lines].sort((a, b) => pos(a) - pos(b))
-      if (type === 'list') ordered.sort((a, b) => (a.state === 'done') - (b.state === 'done'))
+      // Done lines sink within their heading's section, not past the next heading.
+      if (type === 'list') {
+        let section = 0
+        const sectionOf = new Map(ordered.map((it) => [it, it.heading ? ++section : section]))
+        ordered.sort(
+          (a, b) =>
+            sectionOf.get(a) - sectionOf.get(b) ||
+            Number(b.heading) - Number(a.heading) ||
+            (a.state === 'done') - (b.state === 'done'),
+        )
+      }
       return {
         key,
         author: h.userId,
@@ -676,6 +815,21 @@ export function findDays(posts, { me, members = null } = {}) {
       }
     })
     .sort((a, b) => b.ts - a.ts)
+}
+
+// The "Find a day" a plan came from (D13: one plan, from finding a day to who's driving): same
+// organiser, and the day they chose is the plan's (first) date. → find or null.
+export function findOfPlan(finds, plan) {
+  const start = plan.seriesStart ?? plan.start
+  return (
+    finds.find((f) => f.author === plan.author && f.chosen !== null && f.chosen === start) ?? null
+  )
+}
+
+// The plan a decided "Find a day" became (the reverse of findOfPlan). → plan or null.
+export function planOfFind(planList, find) {
+  if (find.chosen === null) return null
+  return planList.find((e) => e.author === find.author && e.start === find.chosen) ?? null
 }
 
 // A chip-in: `goal` in cents, `cur` an ISO 4217 code (optional). Pass `cid` to update or close.
@@ -1205,6 +1359,67 @@ export function plans(posts, { me, members = null }) {
       }
     })
     .sort((a, b) => a.start - b.start || (a.key < b.key ? -1 : 1))
+}
+
+// Rides for one date of a plan (D8), from everyone's newest `rides` post for that date.
+// `plan`: from plans()/occurrence(). Someone who answered "Can't" drives and rides nobody;
+// seats go first come, first served; whoever doesn't fit (or whose driver dropped out) needs a
+// seat again. A one-off plan's rides count whatever its date, so moving it keeps them.
+// → { there: { cars: [{ driver, seats, riders }], need: [id] }, back: {…}, mine }
+export function ridesFor(posts, plan, { me, members = null } = {}) {
+  const ok = (id) => !members || members.includes(id)
+  const out = { there: { cars: [], need: [] }, back: { cars: [], need: [] }, mine: null }
+  if (!plan || plan.cancelled) return out
+  const cant = new Set(plan.answers?.no ?? [])
+  const latest = new Map()
+  for (const p of posts) {
+    if (p.kind !== 'rides' || !ok(p.userId) || !validBody('rides', p.body)) continue
+    if (p.body.plan !== plan.key || (plan.every && p.body.at !== plan.start)) continue
+    const prev = latest.get(p.userId)
+    if (!prev || p.ts > prev.ts) latest.set(p.userId, p)
+  }
+  out.mine = latest.get(me)?.body ?? null
+  const going = [...latest.values()].filter((p) => !cant.has(p.userId))
+  for (const w of WAYS) {
+    const cars = going
+      .filter((p) => p.body.drive?.[w])
+      .sort((a, b) => a.ts - b.ts || (a.userId < b.userId ? -1 : 1))
+      .map((p) => ({ driver: p.userId, seats: p.body.drive[w], riders: [] }))
+    const byDriver = new Map(cars.map((c) => [c.driver, c]))
+    const need = []
+    const riders = going
+      .filter((p) => p.body.seat?.[w] || p.body.need?.includes(w))
+      .sort((a, b) => a.ts - b.ts || (a.userId < b.userId ? -1 : 1))
+    for (const p of riders) {
+      const car = byDriver.get(p.body.seat?.[w])
+      if (car && car.driver !== p.userId && car.riders.length < car.seats) car.riders.push(p.userId)
+      else need.push(p.userId)
+    }
+    out[w] = { cars, need }
+  }
+  return out
+}
+
+// "Up next to drive" on a repeating plan: someone going who hasn't driven lately. `lastDrove`:
+// Map userId -> when they last drove for this plan (as far as this phone has seen). Never a
+// count: who drove how often is nobody's ledger (D8, principle 8). → userId or null.
+export function upNext(going, lastDrove, drivingNow = []) {
+  const free = going.filter((id) => !drivingNow.includes(id))
+  if (!free.length) return null
+  return [...free].sort(
+    (a, b) => (lastDrove.get(a) ?? 0) - (lastDrove.get(b) ?? 0) || (a < b ? -1 : 1),
+  )[0]
+}
+
+// Who last drove for a plan, by date, from the `rides` posts this phone has.
+export function lastDroveFor(posts, planKey) {
+  const out = new Map()
+  for (const p of posts) {
+    if (p.kind !== 'rides' || p.body?.plan !== planKey || !validBody('rides', p.body)) continue
+    if (!p.body.drive) continue
+    out.set(p.userId, Math.max(out.get(p.userId) ?? 0, p.body.at))
+  }
+  return out
 }
 
 // Plans worth showing: not over for more than a day.
