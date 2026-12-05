@@ -130,6 +130,15 @@ relay addresses that work for them, so the list can change without an app update
 doesn't depend on one ecosystem. TURN stays on our Cloudflare account; if it ever goes away,
 most connections still work directly and the rest fall back to relaying through friends.
 
+**Checked 2026-12-04: one peer id in every room.** Trystero 0.27 gives a phone a single peer id
+for all its rooms (one `clientId` per app; the per-room option is ignored), and every signalling
+message carries it in the clear. Room names are hashed and offers are encrypted, but anyone
+reading the public relays can see that the same phone is in rooms A, B and C, and which other
+phones share a room with it. A relay operator can link them anyway through the shared
+connection. Fix: a one-line patch to Trystero (a fresh endpoint identity per room), kept with
+`patch-package`, then a multi-device check. Waiting for Mike: patching the networking library
+vs living with it until Trystero offers it.
+
 ---
 
 ## 5. The compatibility contract (the part that makes a long-lived V1 possible)
