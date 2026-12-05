@@ -520,6 +520,12 @@ async function afterName(code) {
       publishGroupMoves,
       // Pretend a friend's phone said this phone's person moved (to test the card).
       fakeMoveAlert: (friendId, to) => noteMoveSeen(`friend:${friendId}`, to, friendId),
+      // Hold a group member's move as if it had been claimed `ageMs` ago (to test the card).
+      fakeGroupHeldMove: (gid, from, to, ageMs = 0) => {
+        saveGroupHeld(gid, holdMove(readGroupHeld(gid), from, to, Date.now() - ageMs, { c: '' }))
+        watchMoves()
+        app.refresh()
+      },
       // Hold a friend's move as if their new phone had said so `ageMs` ago (to test the card).
       fakeHeldMove: (friendId, to, ageMs = 0) => {
         saveHeld(holdMove(readHeld(), friendId, to, Date.now() - ageMs))
@@ -1341,14 +1347,9 @@ function openChat(contact) {
       // Moves I'm holding for them: each new phone's words, and when it switches by itself.
       getHeld: () => {
         const claims = claimsFor(readHeld(), contact.userId)
-        for (const { to } of claims)
-          if (!app.wordsById.has(to)) {
-            app.wordsById.set(to, '')
-            fingerprint(to).then((words) => (app.wordsById.set(to, words), app.refresh()))
-          }
         return claims.map((c) => ({
           to: c.to,
-          words: app.wordsById.get(c.to) ?? '',
+          words: heldWords(c.to),
           until: claims.length === 1 ? c.at + MOVE_HOLD_MS : null,
         }))
       },
@@ -2981,6 +2982,15 @@ async function acceptMove(channelId, newId, data) {
   app.refresh()
 }
 
+// A new phone's words (worked out once, then the screen refreshes).
+function heldWords(userId) {
+  if (!app.wordsById.has(userId)) {
+    app.wordsById.set(userId, '')
+    fingerprint(userId).then((words) => (app.wordsById.set(userId, words), app.refresh()))
+  }
+  return app.wordsById.get(userId)
+}
+
 // Their old phone hears about every move I'm holding for them, so it can say "That's not me".
 function tellOldPhone(friendId) {
   for (const { to } of claimsFor(readHeld(), friendId))
@@ -3043,6 +3053,7 @@ const watching = new Map() // current userId -> watch room
 function watchMoves() {
   const now = Date.now()
   for (const [friendId, to] of dueMoves(readHeld(), now)) switchMove(friendId, to).catch(() => {})
+  settleGroupMoves(now)
   for (const claims of Object.values(readHeld()))
     for (const { to } of claims)
       if (!app.wordsById.has(to))
@@ -3142,17 +3153,77 @@ async function considerMove(gid, newId, body) {
     if (!group || newId === body.from || !group.members.includes(body.from)) return
     if (body.from === app.me.userId || group.moved?.[body.from]) return // the first move wins
     if (group.refusedMoves?.includes(`${body.from}>${newId}`)) return // disputed before
+    if (claimsFor(readGroupHeld(gid), body.from).some((c) => c.to === newId)) return // held
     if (!(await checkReveal(body.reveal, group.commits?.[body.from]))) return
-    const g = getGroup(gid)
-    if (g.moved?.[body.from]) return
-    const saved = saveGroup(applyMove(g, body.from, newId, body.c))
-    syncMembers(gid, saved)
-    const slot = st.slots.get(newId)
-    if (slot) groupFeed(gid, newId, slot)
+    // The move secret is in the backup too: hold the move for a few days (heldmoves.js).
+    saveGroupHeld(gid, holdMove(readGroupHeld(gid), body.from, newId, Date.now(), { c: body.c }))
     app.refresh()
   } finally {
     st.checkingMove.delete(newId)
   }
+}
+
+// Members' moves I'm holding, per group: { [gid]: { [from]: [{ to, at, c }] } }.
+const GROUP_HELD_KEY = 'campfire.groupheld.v1'
+function readAllGroupHeld() {
+  try {
+    const all = JSON.parse(readSecure(GROUP_HELD_KEY) ?? '{}')
+    return all !== null && typeof all === 'object' && !Array.isArray(all) ? all : {}
+  } catch {
+    return {}
+  }
+}
+const readGroupHeld = (gid) => cleanHeld(readAllGroupHeld()[gid])
+function saveGroupHeld(gid, held) {
+  const all = readAllGroupHeld()
+  if (Object.keys(held).length) all[gid] = held
+  else delete all[gid]
+  writeSecure(GROUP_HELD_KEY, JSON.stringify(all))
+}
+
+// The hold is over, or words were compared in person: the new phone takes the old one's place.
+function switchGroupMove(gid, from, to) {
+  const g = getGroup(gid)
+  const claim = claimsFor(readGroupHeld(gid), from).find((c) => c.to === to)
+  if (!g || !claim || g.moved?.[from] || !g.members.includes(from)) return
+  let held = readGroupHeld(gid)
+  const refused = []
+  for (const c of claimsFor(held, from)) {
+    held = dropClaim(held, from, c.to)
+    if (c.to !== to) refused.push(`${from}>${c.to}`)
+  }
+  saveGroupHeld(gid, held)
+  const moved = applyMove(g, from, to, claim.c)
+  const saved = saveGroup({ ...moved, refusedMoves: [...(g.refusedMoves ?? []), ...refused] })
+  syncMembers(gid, saved)
+  const slot = gstate(gid).slots.get(to)
+  if (slot) groupFeed(gid, to, slot)
+  app.refresh()
+}
+
+// While a group move is held, the member's old phone can still say "That's not me".
+function groupHeldDisputes(gid) {
+  const st = gstate(gid)
+  let held = readGroupHeld(gid)
+  const refused = []
+  for (const [from, claims] of Object.entries(held)) {
+    const posts = st.slots.get(from)?.posts ?? []
+    for (const { to } of claims) {
+      const said = posts.some(
+        (p) => p.kind === 'notme' && validKindBody('notme', p.body) && p.body.to === to,
+      )
+      if (said) ((held = dropClaim(held, from, to)), refused.push(`${from}>${to}`))
+    }
+  }
+  if (!refused.length) return
+  saveGroupHeld(gid, held)
+  const g = getGroup(gid)
+  if (g) saveGroup({ ...g, refusedMoves: [...(g.refusedMoves ?? []), ...refused] })
+}
+
+function settleGroupMoves(now) {
+  for (const gid of Object.keys(readAllGroupHeld()))
+    for (const [from, to] of dueMoves(readGroupHeld(gid), now)) switchGroupMove(gid, from, to)
 }
 
 // Names of members whose group record I never see directly: from their signed `iam` posts.
@@ -3804,6 +3875,7 @@ function groupFeed(gid, userId, slot) {
       noteMoveSeen(`group:${gid}`, p.userId, null, gid)
     }
   }
+  groupHeldDisputes(gid)
   // A member's old phone says a move in its name wasn't it (within 7 days): undo it.
   for (const [from, to] of Object.entries(moved)) {
     if (Date.now() - (group.movedAt?.[from] ?? 0) > DISPUTE_MS) continue
@@ -4459,6 +4531,17 @@ function openGroup(gid) {
   show((root) => {
     const refresh = renderGroup(root, {
       group,
+      getHeldMoves: () =>
+        Object.entries(readGroupHeld(gid)).map(([from, claims]) => ({
+          from,
+          name: getGroup(gid)?.names?.[from] ?? 'A member',
+          claims: claims.map((c) => ({
+            to: c.to,
+            words: heldWords(c.to),
+            until: claims.length === 1 ? c.at + MOVE_HOLD_MS : null,
+          })),
+        })),
+      onSwitchMove: (from, to) => switchGroupMove(gid, from, to),
       getCircle: () => {
         const g = getGroup(gid)
         return {

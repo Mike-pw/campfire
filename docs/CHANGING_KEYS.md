@@ -99,9 +99,10 @@ nothing switches by itself; friends pick in person by comparing words.
 Price: a genuine move reaches friends you don't meet in person after up to 3 days (Mike agreed
 2026-12-04).
 
-Still open, for the "who can read or impersonate what" audit: group moves are proven with the
-move secret, which is also in the backup, and group rooms open with the group secret, also in
-the backup. Holding group moves the same way is the next step there.
+Group moves are held the same way (built 2026-12-04): their proof uses the move secret, which
+is also in the backup. Still open, for the "who can read or impersonate what" audit: group rooms
+open with the group secret, which is in the backup, so colluding recovery friends could read a
+group. Fixing that needs group keys kept out of the backup (a separate design).
 
 ## Not covered (said plainly in the docs)
 

@@ -29,10 +29,11 @@ export function cleanHeld(value) {
 export const claimsFor = (held, friendId) => held[friendId] ?? []
 
 // A new claim (the same one again changes nothing; the first ones are kept, a flood isn't).
-export function holdMove(held, friendId, to, now) {
+// `extra`: kept with the claim (groups keep the new phone's move commitment `c`).
+export function holdMove(held, friendId, to, now, extra = {}) {
   const claims = claimsFor(held, friendId)
   if (claims.some((c) => c.to === to) || claims.length >= MAX_CLAIMS) return held
-  return { ...held, [friendId]: [...claims, { to, at: now }] }
+  return { ...held, [friendId]: [...claims, { ...extra, to, at: now }] }
 }
 
 // A claim is settled: switched, disputed by the old phone, or decided in person.

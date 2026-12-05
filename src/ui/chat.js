@@ -1,3 +1,4 @@
+import { heldMoveCard } from './heldmove.js'
 import { MAX_TEXT, SEND_INTERVAL_MS } from '../config.js'
 import { REACTIONS } from '../kinds.js'
 import { appBar, avatar, composerBar, el, iconButton, richText, sheet } from './dom.js'
@@ -256,57 +257,10 @@ export function renderChat(
   }
 
   let plansSig = ''
-  // "Sam says they moved to a new phone": held for a few days, or switched when you compare words.
-  const heldCard = el('div', { class: 'card invite', hidden: '' })
-  let heldSig = ''
-  const showHeld = () => {
-    const claims = getHeld()
-    const sig = JSON.stringify(claims)
-    if (sig === heldSig) return
-    heldSig = sig
-    heldCard.hidden = !claims.length
-    if (!claims.length) return heldCard.replaceChildren()
-    const day = (ts) => new Date(ts).toLocaleDateString(undefined, { weekday: 'long' })
-    const one = claims.length === 1
-    heldCard.replaceChildren(
-      el(
-        'p',
-        {},
-        el('strong', {
-          text: one
-            ? `${friend.name} says they moved to a new phone`
-            : `${claims.length} new phones say they’re ${friend.name}`,
-        }),
-      ),
-      el('p', {
-        class: 'muted small',
-        text: one
-          ? `In case it wasn’t them, messages keep going to their old phone until ${day(claims[0].until)}. Together now? Compare words to switch right away.`
-          : 'Only one can be them. Messages keep going to their old phone until you compare words in person.',
-      }),
-      ...claims.map((c) =>
-        el(
-          'div',
-          { class: 'held-claim' },
-          el(
-            'p',
-            { class: 'small' },
-            'New phone’s words: ',
-            el('strong', { text: c.words || '…' }),
-          ),
-          el('button', {
-            class: 'btn btn-small',
-            type: 'button',
-            text: 'Their phone shows these: switch now',
-            onclick: () => onSwitchMove?.(c.to),
-          }),
-        ),
-      ),
-    )
-  }
+  const held = heldMoveCard({ getName: () => friend.name, getHeld, onSwitch: onSwitchMove })
 
   const refresh = () => {
-    showHeld()
+    held.refresh()
     const plans = getPlans()
     const lists = getLists()
     const finds = getFinds().filter((f) => f.chosen === null && !f.closed)
@@ -432,7 +386,7 @@ export function renderChat(
             ),
           )
         : '',
-      heldCard,
+      held.node,
       plansStrip,
       scroller,
       box.form,

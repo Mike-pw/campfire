@@ -301,8 +301,12 @@ carry them. Shared conventions:
   - *Telling a group*: every member publishes a single post `mvc { c }` per group,
     `c = SHA-256(reveal)`, `reveal = derive('campfire/move-reveal/v1', moveSecret, groupId,
     userId)`. The new phone posts `moved { from, reveal, c }` (its own new commitment); members
-    accept it only if `SHA-256(reveal)` equals `from`'s published `c`, and then swap `from` for
-    the new id. (The group secret can't prove a move: every member has it.)
+    accept it only if `SHA-256(reveal)` equals `from`'s published `c`. (The group secret can't
+    prove a move: every member has it.) The move secret is in the backup too, so each member's
+    phone **holds** a valid move for 3 days, like 1:1 moves (2026-12-04): the old id still
+    counts, its `notme { to }` drops the move for good, comparing the new phone's words in
+    person switches at once, and two claims for one member never switch by themselves. Then
+    `from` is swapped for the new id. Older apps still swap at once.
 
 **Decided 2026-11-22:**
 

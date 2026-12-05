@@ -38,6 +38,11 @@ describe('holding moves', () => {
     expect(dropClaim(held, SAM, NEW)).toEqual({})
   })
 
+  it('keeps what a group needs with the claim (the new phone’s commitment)', () => {
+    const held = holdMove({}, SAM, NEW, NOW, { c: 'abc', to: 'ignored', at: 0 })
+    expect(claimsFor(held, SAM)).toEqual([{ c: 'abc', to: NEW, at: NOW }])
+  })
+
   it('a flood of claims is capped', () => {
     let held = {}
     for (let i = 0; i < 10; i++) held = holdMove(held, SAM, String(i).repeat(22), NOW)
