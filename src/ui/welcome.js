@@ -22,12 +22,12 @@ export function renderWelcome(root, { initialName = '', onDone, onRestore }) {
     input,
     error,
     el('button', { class: 'btn', type: 'submit', text: 'Continue' }),
-    // A new phone for someone who used Campfire before (lost phone, or moving).
+    // Moving from another phone you still have (docs/MOVING_PHONES.md).
     onRestore && !initialName
       ? el('button', {
           class: 'link',
           type: 'button',
-          text: 'I used Campfire before: restore',
+          text: 'Moving from another phone?',
           onclick: onRestore,
         })
       : '',

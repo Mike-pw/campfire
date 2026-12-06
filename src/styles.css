@@ -726,6 +726,12 @@ textarea:focus {
   font-size: 0.85rem;
 }
 
+.sheet-title {
+  margin: 0.5rem 1rem 0.25rem;
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+
 .sheet-item.cancel {
   align-items: center;
   color: var(--muted);
@@ -1256,15 +1262,6 @@ a.btn {
   flex-direction: column;
   gap: 0.6rem;
   text-align: left;
-}
-
-.held-claim {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  margin-top: 0.5rem;
 }
 
 .invite-actions {

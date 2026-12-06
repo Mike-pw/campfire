@@ -39,9 +39,11 @@ export const SECURE_KEYS = [
   'campfire.forgot.v1',
   'campfire.invites.dismissed.v1',
   'campfire.intros.dismissed.v1',
-  'campfire.notme-dismissed.v1',
   'campfire.moving.v1',
   'campfire.moving-groups.v1',
+  'campfire.mailchain.v1', // mailbox key chains (mailchain.js): secret
+  'campfire.movecommits.v1', // friends' move commitments (moving.js)
+  'campfire.myoldids.v1', // my ids on phones I moved from
 ]
 const secureId = (key) => `secure:${key}`
 let secure = null // Map key -> JSON string, once loaded from the vault
@@ -78,12 +80,19 @@ export async function useSecureStore(vault) {
 // Wait until every change has been saved (e.g. before a restart).
 export const secureSaved = () => saving
 
+// Only keys in SECURE_KEYS are loaded at startup: anything else would be lost on restart.
+const known = (key) => {
+  if (!SECURE_KEYS.includes(key)) throw new Error(`Not a secure key: ${key}`)
+}
+
 export function readSecure(key) {
+  known(key)
   if (!secure) return read(key) // not loaded (no vault in this browser, or before startup)
   return secure.get(key) ?? null
 }
 
 export function writeSecure(key, value) {
+  known(key)
   if (!secure) return write(key, value)
   secure.set(key, value)
   saving = saving.then(() => vaultRef.saveShare(secureId(key), value)).catch(() => {})

@@ -148,36 +148,6 @@ export function applyMove(group, from, to, commit, now = Date.now()) {
   }
 }
 
-// Their old phone said "That's not me": the old id comes back, and that move is never accepted
-// again in this group.
-export function undoGroupMove(group, from) {
-  const to = group.moved?.[from]
-  if (!to) return group
-  const swap = (id) => (id === to ? from : id)
-  const names = { ...group.names }
-  if (names[to] && !names[from]) names[from] = names[to]
-  delete names[to]
-  const keys = { ...group.keys }
-  delete keys[to]
-  const commits = { ...group.commits }
-  delete commits[to]
-  const moved = { ...group.moved }
-  delete moved[from]
-  const movedAt = { ...group.movedAt }
-  delete movedAt[from]
-  return {
-    ...group,
-    members: [...new Set(group.members.map(swap))],
-    createdBy: swap(group.createdBy),
-    names,
-    keys,
-    commits,
-    moved,
-    movedAt,
-    refusedMoves: [...(group.refusedMoves ?? []), `${from}>${to}`],
-  }
-}
-
 // What a new member receives from the host at the ceremony. Everything is re-checked: the
 // sender is a verified host, but their app could still be buggy or modified.
 export function parseWelcome(data, { hostUserId, myUserId }, now = Date.now()) {

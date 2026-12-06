@@ -227,7 +227,8 @@ export const fab = (label, onclick) =>
   el('button', { class: 'fab', type: 'button', 'aria-label': label, onclick }, icon('plus'))
 
 // Bottom sheet with a list of choices; tap outside or Cancel to close.
-export function sheet(choices) {
+// `title`: a question above the choices; `cancel`: what the last button says.
+export function sheet(choices, { title = '', cancel = 'Cancel' } = {}) {
   const close = () => overlay.remove()
   const overlay = el(
     'div',
@@ -235,6 +236,7 @@ export function sheet(choices) {
     el(
       'div',
       { class: 'sheet', role: 'dialog', 'aria-modal': 'true' },
+      title ? el('p', { class: 'sheet-title', text: title }) : '',
       ...choices.map(({ text, hint, onclick }) =>
         el(
           'button',
@@ -243,7 +245,7 @@ export function sheet(choices) {
           hint ? el('span', { class: 'sheet-hint', text: hint }) : '',
         ),
       ),
-      el('button', { class: 'sheet-item cancel', type: 'button', text: 'Cancel', onclick: close }),
+      el('button', { class: 'sheet-item cancel', type: 'button', text: cancel, onclick: close }),
     ),
   )
   document.body.append(overlay)

@@ -1,7 +1,6 @@
 // Group screens, like a noticeboard: posts newest first, each with "🙏 Helpful" / "⚠️ Not sure"
 // (about the information, never a ranking), a post page with comments, a new post page.
 // All user text goes through textContent (el()).
-import { heldMoveCard } from './heldmove.js'
 import { MAX_COMMENT, MAX_TITLE, MAX_TOPIC_TEXT, SEND_INTERVAL_MS } from '../config.js'
 import {
   appBar,
@@ -109,8 +108,6 @@ export function renderGroup(
     onNewPoll,
     onInfo,
     onBack,
-    getHeldMoves = () => [], // members' moves I'm holding: [{ from, name, claims }]
-    onSwitchMove, // (from, to)
   },
 ) {
   const status = el('p', {})
@@ -206,28 +203,7 @@ export function renderGroup(
   // the circle has ended and its contents are gone from this device.
   const banner = el('div', {})
   const content = el('div', {})
-  // Members' moves to a new phone, held for a few days (heldmoves.js).
-  const heldBox = el('div', {})
-  const heldCards = new Map() // from -> card
-  const refreshHeld = () => {
-    const moves = getHeldMoves()
-    for (const { from, name } of moves) {
-      if (heldCards.has(from)) continue
-      heldCards.set(
-        from,
-        heldMoveCard({
-          where: 'group',
-          getName: () => getHeldMoves().find((m) => m.from === from)?.name ?? name,
-          getHeld: () => getHeldMoves().find((m) => m.from === from)?.claims ?? [],
-          onSwitch: (to) => onSwitchMove?.(from, to),
-        }),
-      )
-    }
-    heldBox.replaceChildren(...[...heldCards.values()].map((c) => c.node))
-    for (const c of heldCards.values()) c.refresh()
-  }
   const refresh = () => {
-    refreshHeld()
     const circle = getCircle()
     if (circle.endedAt) {
       banner.replaceChildren()
@@ -478,7 +454,7 @@ export function renderGroup(
       lead: avatar(group.name, group.id, { group: true }),
       actions: [iconButton('info', `About ${group.name}: members, invite, leave`, onInfo)],
     }),
-    page(heldBox, banner, content),
+    page(banner, content),
     fabBtn,
   )
   refresh()

@@ -16,8 +16,6 @@ export function renderSettings(
     blocked,
     version,
     retentionDays,
-    recovery = null, // { met, k, needMore, holders, holding, chosen, picked, names } or null
-    onChooseRecovery,
     relay, // carry for anyone (D11)
     background, // Android app: also while closed
     onRelay,
@@ -110,7 +108,11 @@ export function renderSettings(
         class: 'section-note',
         text: 'Friends see these words for you. Compare them out loud when you pair.',
       }),
-      ...(recovery ? recoverySection(recovery, onChooseRecovery) : []),
+      el('p', { class: 'section-label', text: 'New phone' }),
+      el('p', {
+        class: 'section-note',
+        text: 'Moving to a new phone? Open Campfire on it, tap “Moving from another phone?” and scan its code with Scan here: everything moves over, and this phone forgets it all. Lost your phone? Start fresh and scan each friend again when you meet; they’ll be asked if it’s your new phone.',
+      }),
       el('p', { class: 'section-label', text: 'Messages' }),
       el(
         'div',
@@ -160,120 +162,4 @@ export function renderSettings(
       ),
     ),
   )
-}
-
-// Social recovery: friends met in person each keep a sealed piece; enough of them restore you.
-// You can pick who (like a recovery contact), or leave it to everyone you've met in person.
-function recoverySection(
-  { met, k, needMore, holders, holding, chosen, picked, names = [], waitingToForget = 0 },
-  onChoose,
-) {
-  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
-  const count = chosen ? picked : met
-  const who = chosen ? 'people you chose' : 'friends'
-  const title = k
-    ? k === count
-      ? `Your ${count} ${who} together can restore you`
-      : `Any ${k} of the ${count} ${who} can restore you`
-    : chosen
-      ? 'Choose at least 2 people'
-      : `Meet ${plural(needMore, 'more friend', 'more friends')} in person`
-  const sub = k
-    ? chosen
-      ? `${names.join(', ')}. ${holders} of ${count} have your newest piece so far`
-      : `${plural(holders, 'friend has', 'friends have')} your newest piece so far`
-    : 'Recovery starts once 2 friends you met in person keep a piece'
-  return [
-    el('p', { class: 'section-label', text: 'Recovery' }),
-    el(
-      'ul',
-      { class: 'list card' },
-      el(
-        'li',
-        { class: 'row' },
-        el(
-          'div',
-          { class: 'row-main' },
-          el('p', { class: 'row-title', text: title }),
-          el('p', { class: 'row-sub', text: sub }),
-        ),
-      ),
-      met >= 2 && onChoose
-        ? row({
-            title: chosen ? 'Change who can restore you' : 'Choose who can restore you',
-            subtitle: chosen
-              ? 'Or go back to everyone you met in person'
-              : 'Pick the people you trust most, like family or a best friend',
-            onclick: onChoose,
-          })
-        : '',
-    ),
-    el('p', {
-      class: 'section-note',
-      text: `Lose your phone? Meet enough of these people in person with a new one and your friends and groups come back (not your messages: those stay on devices). Each keeps a sealed piece, refreshed when they're around; none can open it alone.${waitingToForget ? ` Asking ${plural(waitingToForget, 'friend', 'friends')} you didn't pick to delete their old piece (next time they're around).` : ''}${holding ? ` You keep pieces for ${plural(holding, 'friend', 'friends')}.` : ''}`,
-    }),
-  ]
-}
-
-// Pick your recovery people: 2 to 7 friends you met in person.
-export function renderChooseRecovery(root, { friends, chosen, max, onSave, onBack }) {
-  const picked = new Set(chosen ?? [])
-  const note = el('p', { class: 'section-note', role: 'status' })
-  const save = el('button', { class: 'btn', type: 'button', text: 'Save' })
-  const update = () => {
-    const n = picked.size
-    const k = n < 2 ? null : n <= 3 ? 2 : 3
-    save.disabled = n < 2 || n > max
-    note.textContent =
-      n < 2
-        ? 'Pick at least 2.'
-        : n > max
-          ? `Pick at most ${max}.`
-          : `Any ${k} of these ${n} can restore you together. None of them can alone.`
-  }
-  const list = el(
-    'ul',
-    { class: 'list card' },
-    ...friends.map((f) => {
-      const box = el('input', { type: 'checkbox', id: `rc-${f.userId}` })
-      box.checked = picked.has(f.userId)
-      box.addEventListener('change', () => {
-        if (box.checked) picked.add(f.userId)
-        else picked.delete(f.userId)
-        update()
-      })
-      return el(
-        'li',
-        { class: 'row' },
-        box,
-        el('label', { for: `rc-${f.userId}`, class: 'row-main row-title', text: f.name }),
-      )
-    }),
-  )
-  save.addEventListener('click', () => onSave([...picked]))
-  root.replaceChildren(
-    appBar({ title: 'Who can restore you', onBack }),
-    page(
-      el('p', {
-        class: 'section-note',
-        text: 'Choose people you trust with this, like family or your closest friends: together they could bring your Campfire back on a new phone. Only friends you met in person can be picked. Anyone you don’t pick is asked to delete the piece they keep for you.',
-      }),
-      list,
-      note,
-      el(
-        'div',
-        { class: 'stack padded' },
-        save,
-        chosen
-          ? el('button', {
-              class: 'link',
-              type: 'button',
-              text: 'Go back to everyone I met in person',
-              onclick: () => onSave(null),
-            })
-          : '',
-      ),
-    ),
-  )
-  update()
 }

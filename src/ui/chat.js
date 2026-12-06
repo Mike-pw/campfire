@@ -1,4 +1,3 @@
-import { heldMoveCard } from './heldmove.js'
 import { MAX_TEXT, SEND_INTERVAL_MS } from '../config.js'
 import { REACTIONS } from '../kinds.js'
 import { appBar, avatar, composerBar, el, iconButton, richText, sheet } from './dom.js'
@@ -47,10 +46,8 @@ export function renderChat(
     onOpenList,
     onNewList,
     onInfo,
-    moved = '', // 'moved' to a new phone, or a move 'disputed' by their old one (8b)
+    moved = '', // 'moved' to a new phone, or 'newphone': met again after losing the old one
     onMovedSeen,
-    getHeld = () => [], // moves to a new phone I'm holding for them: [{ to, words, until }]
-    onSwitchMove,
     onBack,
   },
 ) {
@@ -161,7 +158,7 @@ export function renderChat(
   const atBottom = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 60
 
   function actions(item) {
-    const mine = item.userId === me.userId
+    const mine = item.userId === me.userId && !item.before // `before`: from my old phone
     const myReaction = item.reactions.find((r) => r.mine)?.emoji
     sheet([
       { text: 'Reply', onclick: () => setMode({ reply: item }) },
@@ -257,10 +254,7 @@ export function renderChat(
   }
 
   let plansSig = ''
-  const held = heldMoveCard({ getName: () => friend.name, getHeld, onSwitch: onSwitchMove })
-
   const refresh = () => {
-    held.refresh()
     const plans = getPlans()
     const lists = getLists()
     const finds = getFinds().filter((f) => f.chosen === null && !f.closed)
@@ -367,17 +361,21 @@ export function renderChat(
               {},
               el('strong', {
                 text:
-                  moved === 'disputed'
-                    ? `${friend.name}’s old phone says that move wasn’t them`
-                    : `${friend.name} moved to a new phone`,
+                  moved === 'newphone'
+                    ? `${friend.name}’s new phone`
+                    : moved === 'disputed'
+                      ? `${friend.name}’s old phone says that move wasn’t them`
+                      : `${friend.name} moved to a new phone`,
               }),
             ),
             el('p', {
               class: 'muted small',
               text:
-                moved === 'disputed'
-                  ? 'So this chat stays with their old phone. Check with them when you next meet.'
-                  : 'Their words have changed. Compare them when you next meet (tap ⓘ to see them).',
+                moved === 'newphone'
+                  ? 'You met again after they lost their old phone. This chat now goes to the new one; the old phone is left out.'
+                  : moved === 'disputed'
+                    ? 'So this chat stays with their old phone. Check with them when you next meet.'
+                    : 'Their old phone handed everything over. Their words have changed (tap ⓘ to see them).',
             }),
             el(
               'div',
@@ -386,7 +384,6 @@ export function renderChat(
             ),
           )
         : '',
-      held.node,
       plansStrip,
       scroller,
       box.form,

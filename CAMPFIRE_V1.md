@@ -59,7 +59,7 @@ company in the middle, and the people using Campfire are its network.
 | **Vault** | A group's shared notes that open only when every key holder is together in person. |
 | **Plans and decisions** | **[build] Shared lists** (groceries, to-dos, set lists): anyone in the chat or group can add and tick items. **[build] Polls**, including **"Find a time"** (an event with 2–3 possible times; the winner becomes the event). Polls and group 👍/👎 use a **secret ballot**: nobody, not even the creator, can see who voted what, and each member can only vote once (section 5.5). **[build] Event card:** what / when / where, in a 1:1 chat or group. Going · Maybe · Can't. "Map" is a standard `geo:` / map link that opens your own maps app; "Add to calendar" is a standard iCalendar (`.ics`) event your own calendar app opens. The creator can edit or cancel. |
 | **One you, many devices** | **[build]** Link your phone and computer in person (scan between your own devices). Friends see one "you"; messages reach all your devices. |
-| **Social recovery** | **[build]** Choose a few friends who each hold a piece of your recovery secret. Lose your phone, meet enough of them in person, and your identity and friends come back on a new phone. |
+| **Moving phones** | Move to a new phone with your old one in hand: scan, compare words, and friends, groups and chats move over; the old phone forgets everything. Lost your phone? Start fresh and scan friends again when you meet: their phone asks "Is this Sam's new phone?" and the chat goes on. No recovery through friends (docs/MOVING_PHONES.md, 2026-12-05). |
 | **Embers** | **[build]** Friends you haven't talked to in ~3 months fold into a quiet "Embers" list; the app checks in with them a few times a day instead of staying connected. Opening their chat relights them. Nobody is dropped or told anything. |
 | **Keeping messages** | On your device for 1, 7 or 30 days (your choice; default 7). "Forget all messages". |
 | **Friends network** | Your app relays for friends while it's open, and carries group posts (and sealed 1:1 envelopes) for people who were away ("Carry for friends", on by default, can be switched off). **Hold the flame** (Android, 0.7.0): optional setting to keep relaying after you swipe the app away. |
@@ -233,7 +233,6 @@ carry them. Shared conventions:
 | `skeys` ① per space | group | `{ for, kid, until, keys: { userId: { e, iv, ct } } }` | **Surprise for…** (surprise.js): a hidden space for one person (`for`), in groups of ≤ 30. A random key sealed for each *other* member's ballot key; whoever holds it re-shares it to members who joined later. Nobody can make one for themselves. |
 | `sealed` | group | `{ for, kid, iv, ct, tag? }` | Any post (plan, note, chip-in, claims…) inside the space, AES-GCM with the space key (associated data `campfire/surprise/v1:<for>:<kid>`). One-per-person posts carry `tag` = HKDF(key, singleId), so the newest replaces the last without revealing anything. |
 | `skey` ① per space | group | `{ for, kid, key }` | The space's key, published by any holder once `until` has passed: then that person sees everything too. Nothing stays hidden. |
-| `notme` ① per claim | group | `{ to }` | **That's not me**: a member's old phone disputes a move to `to` claimed in its name, within 7 days. Members swap the old id back and never accept that move again (`refusedMoves`). In 1:1, the same happens with actions `mv:seen` (a friend tells the old phone) / `mv:no` (the old phone answers) in the old room. |
 | `iam` ① | group | `{ name }` | My name in a group, signed, for members who only hear from me through friends (groups over friend links). Their own group record's name wins. |
 | `present` ① per ceremony | group | `{ sid, ids }` | A ceremony host's signed list of who was there together, so members who met in person can open private links to each other. |
 | `pin` ① per item | group | `{ on: ref, what: post \| note, pinned }` | Pinned to the top of a group ("our setlist and YouTube channel"). Any member pins or unpins; the newest from anyone wins; 3 show, newest first. |
@@ -272,60 +271,43 @@ carry them. Shared conventions:
     re }` swaps one-time P-256 public keys (answer every one unless `re` is my own `pub`); new
     chain = `derive('campfire/mailbox-fresh/v2', ECDH, pairSecret, sorted pubs, min(day))`. The
     previous chain only opens copies already on their way, until they expire.
-  - **No way back to v1:** a friendship that has a chain, any friend after a restore, and a
-    friend who moved phones never seal or open v1 again (the pair secret is in the backup, so v1
-    could be read or forged by whoever rebuilt it). Until fresh keys, their messages arrive
-    directly. v1 stays only for friends who never had a chain (older apps). Chains are kept on
-    the phone, never in the backup.
-- **Recovery and moving phones** (`recovery.js`, `shamir.js`; design in 8b). An identity key
+  - Chains move with you to a new phone (they're in what your old phone hands over), and a
+    friend's phone keeps its chain under your new id. v1 stays for friends who never had a chain
+    (older apps): its key comes from the pair secret, which never leaves the two phones.
+- **Moving phones** (`moving.js`; docs/MOVING_PHONES.md, decided 2026-12-05). An identity key
   can't be exported, so a new phone always gets a **new** user id; what moves is everything
-  else.
-  - *Backup* (JSON, sealed): `{ v: 1, ts, me: { userId, name, face? }, moveSecret, contacts:
-    [{ userId, name, pairSecret, addedAt, via? }], groups: [{ id, name, secret, createdBy,
-    members, names, type, addedAt }] }`. Sealed with AES-GCM under a random 32-byte recovery
-    key, associated data `campfire/backup/v1:<bid>`.
-  - *Piece* (what each friend met in person keeps for you): `{ v: 1, bid, ts, k, x, y, iv, ct }`
-    = the sealed backup + share `(x, y)` of the recovery key (Shamir over GF(2^8), polynomial
-    0x11b). `k` = 2 for exactly 2 friends (both needed), otherwise 3, however big the circle
-    (Mike, locked 2026-11-22: "at most 3"); never with only 1 friend met in person. Phones
-    accept pieces with `k` up to 5 (forward compatibility). A new generation (new key, new `bid`) is handed out when your friends, your
-    groups or your name change. Sent in the 1:1 room with action `rec:piece`, acknowledged with
-    `rec:ack { bid }`; a friend keeps only your newest piece.
-  - *Recovery code*: `#recover=<newUserId>.<session>` + living frame, shown by the new phone.
-    A friend's phone that scans it offers "help <name> recover" (they pick who's in front of
-    them) and sends `rec:give { iv, ct, c, t }` in the room derived from the session secret:
-    the piece sealed under `derive('campfire/recovery-session/v1', session)` with associated
-    data `<newUserId>:<giverUserId>`. Your own old phone scanning it instead hands over the whole
-    backup (`campfire/move-handover/v1`).
-  - *Choosing who* (Mike, 2026-12-05): you can pick 2 to 7 friends met in person, like a
-    recovery contact (2 or 3 → any 2 restore; 4 or more → any 3). Until you pick, everyone met
-    in person holds a piece (any 3). Anyone who stops being a holder is asked to delete their
-    piece (`rec:drop`, repeated until they answer `rec:ack { dropped: true }`), and the move
-    secret is replaced; the backup keeps the last 3 replaced ones (`oldMoveSecrets`).
-  - *Move commitments in 1:1* (2026-12-05): each phone sends each friend `mv:c { c }`,
+  else. There is no backup anywhere else: social recovery (friends keeping pieces) was built,
+  then removed, because a few friends together could also become you.
+  - *Move code*: `#recover=<newUserId>.<session>` + living frame, shown by the new phone with its
+    words. Your old phone scans it, shows those words to compare, asks for the screen lock, and
+    in the room derived from the session secret sends `rec:msgs { i, iv, ct, c, t }` (your chats
+    in parts of ~200 KB: `[[channelId, [post]]]`) and then `rec:move { iv, ct, parts, c, t }`.
+    All sealed with AES-GCM under `derive('campfire/move-handover/v1', session)`, associated
+    data `campfire/move-handover/v1` (the rest) or `campfire/move-chats/v1` (chats). The new
+    phone answers `rec:got { ok }` once everything is in place; the old phone then forgets
+    everything.
+  - *What moves* (JSON): `{ v: 1, ts, me: { userId, name, face? }, moveSecret, chains, contacts:
+    [{ userId, name, pairSecret, addedAt, via? }], groups: [group records] }`. Your own 1:1
+    messages are re-labelled with the new id.
+  - *Move commitments in 1:1*: each phone sends each friend `mv:c { c }`,
     `c = SHA-256(derive('campfire/move-reveal/v1', moveSecret, '1:1:<friendId>', myUserId))`,
-    and friends keep the newest. A move to them must then also carry `reveal`/`reveals` matching
-    it, so a copy of the backup from before the move secret was replaced can't prove a move to
-    any friend who has heard the new commitment.
+    and friends keep the newest. (Test builds handed the pair secrets to recovery friends; the
+    move secret was replaced on update, so those copies can't prove a move.)
   - *Telling a friend* (1:1): the new phone joins the old 1:1 room and sends
-    `mv:hello { from, to, proof }`, `proof = derive('campfire/move/v1', pairSecret, from, to)`;
-    the friend's phone answers `mv:ok` and **holds** the move (`heldmoves.js`, decided
-    2026-12-04): the proof only shows someone has the backup, so for 3 days the chat stays with
-    the old phone, which is told (`mv:seen { to }`) and can answer `mv:no { to }` ("That's not
-    me": the move is dropped and that id refused) or `mv:yes { to }` ("It was me": switch now).
-    Comparing the new phone's words in person also switches at once. After 3 days with one claim
-    and no answer it switches by itself, then shows "<name> moved to a new phone: compare words
-    when you next meet" and keeps the 7-day "That's not me" window. Two different claims for the
-    same friend never switch by themselves: only words compared in person decide.
+    `mv:hello { from, to, proof, reveal }`, `proof = derive('campfire/move/v1', pairSecret, from,
+    to)`; with a commitment kept, `reveal` must match it. The friend's phone answers `mv:ok` and
+    switches at once: only the old phone had those secrets. The chat shows "<name> moved to a
+    new phone" once.
   - *Telling a group*: every member publishes a single post `mvc { c }` per group,
     `c = SHA-256(reveal)`, `reveal = derive('campfire/move-reveal/v1', moveSecret, groupId,
     userId)`. The new phone posts `moved { from, reveal, c }` (its own new commitment); members
-    accept it only if `SHA-256(reveal)` equals `from`'s published `c`. (The group secret can't
-    prove a move: every member has it.) The move secret is in the backup too, so each member's
-    phone **holds** a valid move for 3 days, like 1:1 moves (2026-12-04): the old id still
-    counts, its `notme { to }` drops the move for good, comparing the new phone's words in
-    person switches at once, and two claims for one member never switch by themselves. Then
-    `from` is swapped for the new id. Older apps still swap at once.
+    swap `from` for the new id at once if `SHA-256(reveal)` equals `from`'s published `c`. (The
+    group secret can't prove a move: every member has it.)
+  - *Lost phone*: start fresh. Pairing in person with a friend whose name matches one you
+    already have asks "Is this Sam's new phone?" (also offered for 7 days in the new friend's
+    ⓘ screen). Yes: the old contact takes the new id and new pair secret, the chat goes on, and
+    nothing connects to the old phone any more. Only that friend's phone changes. Groups: a
+    friend adds you back like any new member.
 
 **Decided 2026-11-22:**
 
@@ -399,14 +381,11 @@ Not a popularity contest: Campfire is for the people you actually know.
 7. ~~1:1 carried by friends (sealed envelopes)~~ done.
 8. ~~Introductions (one level)~~ done.
 9. **One you, many devices.**
-10. **Social recovery** (8b): mostly built. Done: pieces held by every friend met in person
-    (Settings → Recovery shows how protected you are); restoring on a new phone from friends'
-    pieces or from your old phone ("I used Campfire before: restore"); friends' phones switching
-    to your new id after a proof from the pair secret ("moved to a new phone" notice). Groups
-    learn the new id too: every phone publishes a commitment per group (`mvc`, remembered by
-    members past retention), and a restored phone's reveal (`moved`) swaps the old id for the
-    new one everywhere, including close and sealed circles. Still to do: an end-to-end test on
-    real phones.
+10. **Moving phones** (docs/MOVING_PHONES.md): built. Social recovery was built, then removed
+    (2026-12-05). Moving with your old phone ("Moving from another phone?") carries friends,
+    groups, key chains and chats; friends and groups switch at once on proofs only the old phone
+    could make. Lost phone: "Is this Sam's new phone?" when you pair again. Still to do: an
+    end-to-end test on real phones.
 11. **Secret ballots** (5.5).
 12. ~~Embers~~ done (quiet ~90 days → folded section; 5-min check-ins every 6 h; relight on
     open; a message either way brings them back). Still to do: measure how many friends a phone
@@ -438,36 +417,17 @@ Not a popularity contest: Campfire is for the people you actually know.
   Nostr ecosystem ever fades, an app update can switch strategy.
 - **One you, many devices:** two shapes.
   (a) *Move to a new phone*: the identity (keys, friends, groups) moves in person to the new
-  device; the old one stops. Simple and robust; also the basis for social recovery.
+  device; the old one stops. Simple and robust: built (docs/MOVING_PHONES.md).
   (b) *Both at once* (phone + computer): each device keeps its own key; a `link` post tells
   friends "these devices are one person", friends' apps accept the extra device into the same
   1:1 rooms and show one name; groups admit the device via the owner. Considerably more
   complex (room membership, groups and circles all learn about linked devices).
   *Recommended: (a) first, then (b).*
-- **Social recovery and moving to a new phone (designed 2026-11-22, approved by Mike the same
-  day: "restores friends and groups; nothing is really meant to be saved forever").**
-  Finding: each phone's identity key is generated **non-extractable** (Trystero stores it so it
-  can never be exported). That's good security, but no backup can carry the same key. So:
-  1. **What's backed up:** your name, face, friends (their user ids, names, pairing secrets) and
-     groups (secrets, members), encrypted with a recovery key. **Every friend met in person**
-     holds the encrypted backup plus one Shamir share of the recovery key (Mike: "we share in
-     each other's identity"). Threshold (locked): both of exactly 2, otherwise any 3, however many friends; never 1. Refreshed when
-     friends or groups change.
-  2. **Recovering:** on a new phone, meet that many friends in person (scan, as when pairing);
-     each hands over their share and the backup. The phone rebuilds the recovery key and opens
-     the backup. It has a **new identity key**.
-  3. **Telling friends:** in each 1:1 room, the new phone sends "I'm now user Y", sealed with a
-     key derived from your pairing secret with that friend (only you two, or the friends who
-     helped restore you, could make it). Their app switches the contact to Y and shows
-     "Mike moved to a new phone: compare words when you next meet". Groups: every member
-     has the group secret, so it can't prove anything; instead each phone publishes a one-way
-     commitment per group ahead of time, and the move reveals what's behind it (only your
-     backup can). Members then swap the old id for the new one (formats in 5.4).
-  4. **Moving to a new phone** is the same, with the backup handed over in person by your old
-     phone instead of by friends.
-  Honest limits: enough friends acting together could restore "you" on their own phone (that's
-  why the threshold grows with your circle); messages aren't in the backup (they never leave
-  devices), only your friends and groups.
+- **Social recovery** (designed and approved 2026-11-22, built, then **removed 2026-12-05**,
+  docs/MOVING_PHONES.md): friends kept pieces of a backup; enough of them could restore you,
+  but also become you without you. Holding moves for days and "That's not me" narrowed that and
+  added new gaps (a thief could refuse your real move). Replaced by moving with your old phone,
+  and re-pairing in person after a lost one.
 
 - ~~**Hold the flame**~~ built in 0.7.0 (see roadmap 13).
 
@@ -509,8 +469,7 @@ Not a popularity contest: Campfire is for the people you actually know.
   second switch (`campfire.links-only.v1`) that keeps group traffic off 1:1 rooms: a post went
   Ana → Ben and Cal through private links only.
   **Default (2026-12-05):** groups never use the shared group room (the old room only in
-  preview builds, for tests). So a group's secret, which is in your backup, opens nothing
-  members use. New at the ceremony: the host hands the joiner the members' ballot keys
+  preview builds, for tests). So a group's secret alone opens nothing members use. New at the ceremony: the host hands the joiner the members' ballot keys
   (`welcome.bkeys`) and the joiner gives the host theirs (`cer:hello` `bkey`), so first links
   work without the room. A phone that takes in new group posts offers them at once to the other
   members it's linked with, and carrying within your own groups no longer depends on "Keep the
@@ -518,9 +477,8 @@ Not a popularity contest: Campfire is for the people you actually know.
   the public relays: host plus two people who joined at its ceremony, no friendships, no group
   room: posts went both ways, live ones in about 2 seconds. Real phones: in the final
   multi-device test.
-- **Moves:** moving with your old phone needs only that phone and its screen lock. Friends see
-  "moved to a new phone: compare words", and the old phone can answer **"That's not me"** for 7
-  days, which undoes the move everywhere. (Stricter option, not chosen: friends must confirm.)
+- **Moves:** moving needs your old phone and its screen lock; friends and groups switch at once
+  (docs/MOVING_PHONES.md). A lost phone is replaced by meeting friends again.
 - **Links:** tapping a link shows "Leaving Campfire: you're opening a link to **site.com**"
   [Cancel] [Open]. Look-alike characters are shown encoded.
 
@@ -531,7 +489,7 @@ Not a popularity contest: Campfire is for the people you actually know.
 - **D3** Limits: group members **150** (contract); friends ~150 (local) with Embers.
 - **D4** App stores: **never.**
 - **D5** Scope: file transfer, photos and translations **out**. **In** V1: 1:1 carried by
-  friends, one you across devices, social recovery, hold the flame, reply, edit/unsend,
+  friends, one you across devices, moving phones, hold the flame, reply, edit/unsend,
   search, mentions (no notification), emoji faces, shared lists, polls and Find a time,
   introductions (one level), secret ballots.
 - **D6** Design goal: V1 is all there is. Durable standards, link out to people's own tools.

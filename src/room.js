@@ -142,13 +142,7 @@ export function joinChannel(
     onEnvSync,
     onEnvGive,
     onEnvPass,
-    onRecPiece,
-    onRecAck,
-    onRecDrop,
     onMoveHello,
-    onMoveSeen,
-    onMoveNo,
-    onMoveYes,
     onMoveCommit,
     onMbFresh,
     onGroupSlot,
@@ -172,23 +166,15 @@ export function joinChannel(
   env.sync.onMessage((data, { userId }) => onEnvSync?.(userId, data))
   env.pass.onMessage((data, { userId }) => onEnvPass?.(userId, data))
   env.give.onMessage((data, { userId }) => onEnvGive?.(userId, data))
-  // 1:1 only: recovery pieces you keep for each other (recovery.js), only from the friend.
+  // 1:1 only, and only from the friend (docs/MOVING_PHONES.md for moves).
   let direct = null
   if (!isGroup) {
     direct = {
-      piece: room.makeAction('rec:piece'),
-      ack: room.makeAction('rec:ack'),
-      drop: room.makeAction('rec:drop'), // "delete the piece you keep for me" (not chosen)
       // The friend's new phone says "I moved" (from a new id, so not the usual peer check).
       mvhello: room.makeAction('mv:hello'),
       mvok: room.makeAction('mv:ok'),
-      // "That's not me" (CAMPFIRE_V1.md 8b): a friend tells my old phone it saw me move; my old
-      // phone can answer that it wasn't me.
-      mvseen: room.makeAction('mv:seen'),
-      mvno: room.makeAction('mv:no'),
-      mvyes: room.makeAction('mv:yes'),
-      // My commitment to my current move secret, kept by the friend (recovery.js pairScope).
-      mvc: room.makeAction('mv:c'), // …or that it was them: the friend switches at once
+      // My commitment to my current move secret, kept by the friend (moving.js pairScope).
+      mvc: room.makeAction('mv:c'),
       // Groups over friend links (CAMPFIRE_V1.md 8b, the network plan): a friend hands over their
       // group record (`g:slot`) and carries group traffic (`g:act`) for groups we share.
       gslot: room.makeAction('g:slot'),
@@ -204,12 +190,6 @@ export function joinChannel(
       (data, { userId }) => {
         if (userId === channel.peerUserId) fn?.(userId, data)
       }
-    direct.piece.onMessage(fromFriend(onRecPiece))
-    direct.ack.onMessage(fromFriend(onRecAck))
-    direct.drop.onMessage(fromFriend(onRecDrop))
-    direct.mvseen.onMessage(fromFriend(onMoveSeen))
-    direct.mvno.onMessage(fromFriend(onMoveNo)) // their old phone, about a move I'm holding
-    direct.mvyes.onMessage(fromFriend(onMoveYes))
     direct.mvc.onMessage(fromFriend(onMoveCommit))
     direct.gslot.onMessage(fromFriend(onGroupSlot))
     direct.gact.onMessage(fromFriend(onGroupAct))
@@ -351,16 +331,7 @@ export async function sendMoveOk(channelId, newUserId) {
   return true
 }
 
-// My old phone answers a friend: "That's not me" (the move to `to` wasn't mine).
-export async function sendNotMe(channelId, to) {
-  const entry = rooms.get(channelId)
-  const target = entry?.room.getUsers()[entry.channel.peerUserId]?.peerIds
-  if (!entry?.direct || !target?.length) return false
-  await entry.direct.mvno.send({ to }, { target })
-  return true
-}
-
-// Recovery ('piece' | 'ack') to the friend in a 1:1 room.
+// A direct action ('mvc' | 'gslot' | 'gact' | 'mbfresh' …) to the friend in a 1:1 room.
 export async function sendDirect(channelId, kind, data) {
   const entry = rooms.get(channelId)
   const target = entry?.room.getUsers()[entry.channel.peerUserId]?.peerIds
@@ -598,61 +569,41 @@ export function startPairing(
   }
 }
 
-// ---- Recovery (CAMPFIRE_V1.md 5.4) -----------------------------------------------------------
-// The room behind a new phone's recovery code. The new phone (target = null) only listens;
-// a friend or your old phone (target = the new phone's id) sends to it once it's here.
-// Actions: 'rec:give' (a sealed piece), 'rec:move' (the whole backup, from your old phone).
-export function startRecoveryRoom(channel, { target = null, onGive, onMove, onArrive }) {
-  const room = joinRoom(roomConfig(channel.password, relayList, 8), channel.roomId)
-  const give = room.makeAction('rec:give')
+// ---- Moving to a new phone (docs/MOVING_PHONES.md) ---------------------------------------------
+// The room behind a new phone's move code. The new phone (target = null) listens; your old phone
+// (target = the new phone's id) sends to it once it's here.
+// Actions: 'rec:msgs' (sealed chats, a part at a time), then 'rec:move' (the sealed rest, with
+// how many parts came before); the new phone answers 'rec:got' when it has everything.
+export function startMoveRoom(channel, { target = null, onMove, onMsgs, onGot, onArrive }) {
+  const room = joinRoom(roomConfig(channel.password, relayList, 3), channel.roomId)
   const move = room.makeAction('rec:move')
-  give.onMessage((data, { userId }) => onGive?.(userId, data))
+  const msgs = room.makeAction('rec:msgs')
+  const got = room.makeAction('rec:got')
   move.onMessage((data, { userId }) => onMove?.(userId, data))
+  msgs.onMessage((data, { userId }) => onMsgs?.(userId, data))
+  got.onMessage((data, { userId }) => {
+    if (target && userId === target && data?.ok === true) onGot?.()
+  })
   room.onUserJoin(({ userId }) => {
     if (target && userId === target) onArrive?.()
   })
   room.onError((err) => recordError(err.code, channel.id))
-  const send = async (action, data) => {
-    const peers = room.getUsers()[target]?.peerIds
-    if (!target || !peers?.length) return false
+  const send = async (action, data, to = target) => {
+    const peers = room.getUsers()[to]?.peerIds
+    if (!to || !peers?.length) return false
     await action.send(data, { target: peers })
     return true
   }
   return {
-    sendGive: (data) => send(give, data),
     sendMove: (data) => send(move, data),
+    sendMsgs: (data) => send(msgs, data),
+    sendGot: (oldPhone) => send(got, { ok: true }, oldPhone),
     leave: () => room.leave().catch(() => {}),
   }
 }
 
-// A restored phone tells a friend "I moved", in the 1:1 room it shared with them under its old
+// A moved phone tells a friend "I moved", in the 1:1 room it shared with them under its old
 // id (`channel` = directChannel(oldId, friend)). Only the friend counts here.
-// After a friend moved: keep an ear in our old room with their old phone for a while. If that
-// phone shows up, tell it about the move (`seen`); if it answers "That's not me", undo it.
-// `channel.peerUserId` = the friend's old id; only that phone counts.
-export function joinWatchRoom(channel, { to, onNotMe }) {
-  const room = joinRoom(roomConfig(channel.password, relayList, 2), channel.roomId)
-  const seen = room.makeAction('mv:seen')
-  const no = room.makeAction('mv:no')
-  const tell = () => {
-    const peers = room.getUsers()[channel.peerUserId]?.peerIds
-    if (peers?.length) seen.send({ to }, { target: peers }).catch(() => {})
-  }
-  room.onUserJoin(({ userId }) => {
-    if (userId === channel.peerUserId) tell()
-  })
-  no.onMessage((data, { userId }) => {
-    if (userId === channel.peerUserId && data?.to === to) onNotMe()
-  })
-  const timer = setInterval(tell, 60_000)
-  return {
-    leave: () => {
-      clearInterval(timer)
-      room.leave().catch(() => {})
-    },
-  }
-}
-
 export function joinMoveRoom(channel, { onArrive, onOk }) {
   const room = joinRoom(roomConfig(channel.password, relayList, 3), channel.roomId)
   const hello = room.makeAction('mv:hello')

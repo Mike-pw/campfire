@@ -1,6 +1,8 @@
 # Changing keys for carried messages
 
-Status: approved by Mike 2026-12-04. Both built: changing keys (`src/mailchain.js`) and the move hold (`src/heldmoves.js`). Part of V1 (D11).
+Status: approved by Mike 2026-12-04. Changing keys (`src/mailchain.js`) is built and part of V1 (D11).
+The move hold was built, then removed on 2026-12-05 along with social recovery: with no backup held
+by friends, only your old phone can prove a move, so nothing needs holding (docs/MOVING_PHONES.md).
 
 ## The problem
 

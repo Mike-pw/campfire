@@ -43,7 +43,6 @@ export const KEYED_SINGLES = {
   skeys: (b) => (b ? `${b.for}.${b.kid}` : undefined), // a surprise space's key, sealed per member
   skey: (b) => (b ? `${b.for}.${b.kid}` : undefined), // that key, published after the day
   sealed: (b) => b?.tag, // a post inside a surprise space (one-per-person ones carry a tag)
-  notme: (b) => b?.to, // my old phone: "that move to <to> wasn't me"
   present: (b) => b?.sid, // who was at one of my ceremonies (I hosted it)
   pin: (b) => b?.on, // a post or note pinned to the top of a group (or unpinned)
   cpiece: (b) => b?.cap, // my piece of a time capsule's key, released after its date
@@ -324,8 +323,6 @@ const RULES = {
   // My name in a group, signed, so it reaches members who never see my group record directly
   // (groups over friend links).
   iam: (b) => onlyKeys(b, ['name']) && textOk(b.name, 60),
-  // My old phone disputes a move claimed in my name (CAMPFIRE_V1.md 8b), within 7 days.
-  notme: (b) => onlyKeys(b, ['to']) && USER_RE.test(b.to),
   skey: (b) =>
     onlyKeys(b, ['for', 'kid', 'key']) &&
     USER_RE.test(b.for) &&
@@ -1004,7 +1001,6 @@ export function surpriseSpaces(posts, { members = null } = {}) {
 
 export const makeSurpriseKeys = (fields, now) =>
   post('skeys', { for: fields.for, kid: fields.kid, until: fields.until, keys: fields.keys }, now)
-export const makeNotMe = (to, now) => post('notme', { to }, now)
 export const makeIam = (name, now) => post('iam', { name }, now)
 export const makePin = (on, what, pinned, now) => post('pin', { on, what, pinned }, now)
 export const makeCapsule = (fields, now) => post('capsule', fields, now)

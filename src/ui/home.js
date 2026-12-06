@@ -30,9 +30,6 @@ export function renderHome(
     groups,
     invites = [],
     intros = [],
-    moveAlerts = [], // someone says this phone's person moved: [{ key, where }]
-    onNotMe,
-    onItWasMe,
     onMeet,
     onDismissIntro,
     onAdd,
@@ -206,35 +203,6 @@ export function renderHome(
     ),
   )
 
-  // "That's not me": a friend's phone or a group says I moved to a new phone.
-  const moveCards = moveAlerts.map((a) =>
-    el(
-      'div',
-      { class: 'card invite' },
-      el('p', {}, el('strong', { text: `${a.where} says you moved to a new phone` })),
-      el('p', {
-        class: 'muted small',
-        text: 'If you didn’t, someone may be pretending to be you. Saying so undoes it.',
-      }),
-      el(
-        'div',
-        { class: 'invite-actions' },
-        el('button', {
-          class: 'btn btn-small',
-          type: 'button',
-          text: 'That’s not me',
-          onclick: () => onNotMe(a),
-        }),
-        el('button', {
-          class: 'link',
-          type: 'button',
-          text: 'It was me',
-          onclick: () => onItWasMe(a),
-        }),
-      ),
-    ),
-  )
-
   // Invites from friends you met in person: "Sam invited you to Hikers".
   const inviteCards = invites.map((inv) =>
     el(
@@ -385,7 +353,6 @@ export function renderHome(
   const chats = [
     nowStrip,
     justMe,
-    ...moveCards,
     ...introCards,
     ...inviteCards,
     hasAnything ? el('ul', { class: 'list' }, ...items.map((i) => i.node)) : empty,
