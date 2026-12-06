@@ -220,7 +220,6 @@ import {
   readSecure,
   writeSecure,
   useSecureStore,
-  secureSaved,
 } from './store.js'
 import { el, leavingCampfire, setFaceLookup, shortTime } from './ui/dom.js'
 import { renderFace } from './ui/face.js'
@@ -1252,11 +1251,6 @@ async function openSettings() {
       retentionDays: getRetentionDays(),
       recovery: recoveryStatus(),
       onChooseRecovery: openChooseRecovery,
-      privateNet: viaFriendsOnly(),
-      onPrivateNet: (on) => {
-        write(FRIENDS_ONLY_KEY, on ? '1' : '0')
-        secureSaved().then(() => location.reload()) // rooms are joined at start
-      },
       relay: agreedToRelay(),
       background: canBackground,
       onRelay: chooseRelay,
@@ -1495,7 +1489,7 @@ async function connectGroup(group) {
   }
   channel.reseed = () => seedGroupSlot(group.id)
   app.channels.set(channel.id, channel)
-  // Test switch for the network plan: groups only over friend links, never the group room.
+  // Groups only over friend links and private links, never the shared group room.
   if (!viaFriendsOnly()) joinChannel(channel, channel.handlers)
   else channel.joined = false
   channel.reseed()
@@ -1507,8 +1501,11 @@ async function connectGroup(group) {
 // "slot" the group room carries) and everything carried (signed posts and votes, ballots, vault
 // pieces). My phone checks what arrives exactly as if it came from the group room. Next step:
 // no group room at all, so only people I've met in person ever see my address.
+// The default since 2026-12-05: nobody in a group gets a line to your phone unless you met them
+// (or they're a friend), and a group's secret alone (it's in your backup) opens nothing anyone
+// uses. Preview builds can set the key to '0' to test the old shared room.
 const FRIENDS_ONLY_KEY = 'campfire.groups-via-friends.v1'
-const viaFriendsOnly = () => read(FRIENDS_ONLY_KEY) === '1'
+const viaFriendsOnly = () => isRealApp() || read(FRIENDS_ONLY_KEY) !== '0'
 
 // My friends in a group (the people my phone may talk to directly about it).
 function friendsIn(gid) {
@@ -1615,7 +1612,11 @@ async function connectLinks(gid) {
   linking.add(gid)
   try {
     const group = getGroup(gid)
-    const keys = ballotKeys([...seenFor(gchan(gid)).values()], group?.members ?? [])
+    // Keys from members' signed posts, else the ones swapped in person at the ceremony.
+    const keys = new Map([
+      ...Object.entries(group?.bkeys ?? {}),
+      ...ballotKeys([...seenFor(gchan(gid)).values()], group?.members ?? []),
+    ])
     const peers = linkPeers(gid).filter((id) => keys.has(id) && !app.channels.has(linkOf(gid, id)))
     if (!peers.length) return
     const { secret } = await myBallotKey()
@@ -4025,6 +4026,7 @@ function groupFeed(gid, userId, slot) {
     if (fresh.length) {
       app.vault?.save(channelId, fresh).catch(() => {})
       if (fresh.some((p) => p.kind === 'unsend')) purgeUnsent(channelId)
+      spreadSoon(gid)
     }
     setVotes(gid, id, s.votes, s.v === 2 ? { vt: s.vt, vsig: s.vsig } : null)
   }
@@ -4405,9 +4407,26 @@ function offerInventory(gid, userId) {
   groupSend(gid, 'have', userId, inv).catch(() => {})
 }
 
-// They told us what they hold: send what they lack (unless carrying is switched off).
+// Something new arrived in a group: tell the other members I'm linked with what I now hold,
+// so it travels on at once (groups have no shared room: members pass posts to each other).
+const spreadTimers = new Map()
+function spreadSoon(gid) {
+  if (spreadTimers.has(gid)) return
+  spreadTimers.set(
+    gid,
+    setTimeout(() => {
+      spreadTimers.delete(gid)
+      for (const id of new Set([...friendsIn(gid), ...linkPeers(gid)]))
+        if (reachable(gid, id)) offerInventory(gid, id)
+    }, 1500),
+  )
+}
+
+// They told us what they hold: send what they lack. Always within my own groups (that's how a
+// group travels: its members pass its signed posts to each other, nothing for strangers);
+// "Keep the fire going" is about sealed messages for anyone, not this.
 function answerInventory(gid, userId, inv) {
-  if (!agreedToRelay() || !validInventory(inv)) return
+  if (!validInventory(inv)) return
   if (!getGroup(gid)?.members.includes(userId)) return
   const give = missingFor(inv, userId, seenFor(gchan(gid)), gstate(gid).voteMeta, carryOpts(gid))
   if (give.p.length || give.v.length) groupSend(gid, 'give', userId, give).catch(() => {})
@@ -4439,6 +4458,7 @@ async function receiveCarried(gid, fromUserId, give) {
     app.vault?.save(channelId, fresh).catch(() => {})
     if (fresh.some((p) => p.kind === 'unsend')) purgeUnsent(channelId)
     checkEnded(gid) // a carried "ended" record counts too
+    spreadSoon(gid)
   }
   for (const { a, vt, votes, vsig } of give.v) {
     const key = group.keys?.[a]
@@ -4555,7 +4575,17 @@ function openCeremonyHost(gid) {
       me: { userId: app.me.userId, words: app.words },
       myName: getName(),
       getGroup: () => getGroup(gid),
-      admit: (userId, name) => {
+      // Every member's ballot key I know, mine included, for the newcomer's first links.
+      getBkeys: async () => {
+        const group = getGroup(gid)
+        const known = ballotKeys([...seenFor(gchan(gid)).values()], group.members)
+        return {
+          ...group.bkeys,
+          ...Object.fromEntries(known),
+          [app.me.userId]: (await myBallotKey()).pub,
+        }
+      },
+      admit: (userId, name, bkey) => {
         const group = getGroup(gid)
         if (!group.members.includes(userId) && group.members.length >= MAX_MEMBERS) {
           throw new Error('Group full')
@@ -4566,7 +4596,9 @@ function openCeremonyHost(gid) {
           members,
           names: { ...group.names, [userId]: name },
           inPerson: [...(group.inPerson ?? []), userId],
+          bkeys: { ...group.bkeys, ...(bkey ? { [userId]: bkey } : {}) },
         })
+        connectLinks(gid).catch(() => {})
         syncMembers(gid, saved)
         if (!here.includes(userId)) here.push(userId)
         putSingleIn(gchan(gid), makePresent(sid, [app.me.userId, ...here], Date.now())).catch(
@@ -4584,6 +4616,7 @@ function openCeremonyJoin(code) {
     renderCeremonyJoin(root, {
       me: { userId: app.me.userId, words: app.words },
       myName: getName(),
+      myBkey: async () => (await myBallotKey()).pub,
       code,
       onJoined: async (incoming) => {
         const existing = getGroup(incoming.id)
@@ -4592,6 +4625,7 @@ function openCeremonyJoin(code) {
           ...incoming,
           members,
           names: { ...incoming.names, ...existing?.names },
+          bkeys: { ...incoming.bkeys, ...existing?.bkeys },
           // Everyone already here met me now; the host can tell me about later arrivals.
           inPerson: [
             ...new Set([

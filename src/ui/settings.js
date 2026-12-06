@@ -21,8 +21,6 @@ export function renderSettings(
     relay, // carry for anyone (D11)
     background, // Android app: also while closed
     onRelay,
-    privateNet = false, // groups only through people you've met in person (beta)
-    onPrivateNet,
     canStore,
     onChangeName,
     onRetention,
@@ -39,15 +37,6 @@ export function renderSettings(
   )
   select.value = String(retentionDays)
   select.addEventListener('change', () => onRetention(Number(select.value)))
-
-  const privateBox = el('input', {
-    id: 'private-net',
-    type: 'checkbox',
-    class: 'switch',
-    role: 'switch',
-  })
-  privateBox.checked = privateNet
-  privateBox.addEventListener('change', () => onPrivateNet(privateBox.checked))
 
   const relayBox = el('input', { id: 'relay', type: 'checkbox', class: 'switch', role: 'switch' })
   relayBox.checked = relay
@@ -155,20 +144,6 @@ export function renderSettings(
       el('p', {
         class: 'section-note',
         text: `Pass sealed messages along for anyone on the network, including people you don’t know${background ? ', even after you swipe Campfire away' : ', while Campfire is open'}. You can’t read theirs, and they can’t read yours. Uses some battery and data. Off: only your own messages.`,
-      }),
-      el(
-        'div',
-        { class: 'card' },
-        el(
-          'label',
-          { class: 'row', for: 'private-net' },
-          el('span', { class: 'row-main row-title', text: 'Private network (beta)' }),
-          privateBox,
-        ),
-      ),
-      el('p', {
-        class: 'section-note',
-        text: 'Groups travel only through people you’ve met in person, so nobody else in a group ever gets a direct line to your phone. Needs friends on this version or newer. Campfire restarts when you change it.',
       }),
       el('p', { class: 'section-label', text: 'Blocked' }),
       blockedList,

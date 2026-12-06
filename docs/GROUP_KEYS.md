@@ -1,6 +1,8 @@
 # Groups only over private links
 
-Status: proposal, for Mike to decide. Part of V1 (the "who can read or impersonate what" audit).
+Status: approved by Mike 2026-12-05 and built: groups only over private links, by default.
+Group secrets stay in the backup after all: with no shared room in use, the secret alone opens
+nothing, and restoring still brings your groups back (once friends accept your move).
 
 ## The problem
 

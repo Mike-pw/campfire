@@ -553,7 +553,9 @@ function helloExtras(data) {
     data && Number.isSafeInteger(data.c) && typeof data.t === 'string' && data.t.length === 16
       ? { c: data.c, t: data.t }
       : null
-  return { frame, stale: data?.stale === true }
+  // A ceremony joiner's ballot key (groups.js cleanBkeys checks it before use).
+  const bkey = typeof data?.bkey === 'string' && /^[A-Za-z0-9_-]{43}$/.test(data.bkey)
+  return { frame, stale: data?.stale === true, bkey: bkey ? data.bkey : null }
 }
 
 export function startPairing(

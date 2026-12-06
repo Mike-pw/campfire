@@ -124,7 +124,7 @@ export function renderStartGroup(root, { friends = [], onCreate, onBack }) {
 
 // Host side. `getGroup()` returns the latest group record; `admit(userId, name)` adds a member
 // and returns the updated record. Returns a stop function.
-export function renderCeremonyHost(root, { me, myName, getGroup, admit, onDone }) {
+export function renderCeremonyHost(root, { me, myName, getGroup, admit, getBkeys, onDone }) {
   const code = randomBase64url(32)
   const startedAt = Date.now()
   let link = ''
@@ -198,8 +198,8 @@ export function renderCeremonyHost(root, { me, myName, getGroup, admit, onDone }
     if (!p || !p.verified || p.admitted || !p.hostOk || !p.theirOk) return
     p.admitted = true
     try {
-      const group = admit(userId, p.name)
-      await session.sendWelcome(userId, welcomeFor(group))
+      const group = admit(userId, p.name, p.bkey ?? null)
+      await session.sendWelcome(userId, welcomeFor(group, (await getBkeys?.()) ?? {}))
     } catch {
       p.admitted = false
     }
@@ -286,9 +286,10 @@ export function renderCeremonyHost(root, { me, myName, getGroup, admit, onDone }
           people.delete(userId)
         }
       },
-      onHello: async (userId, name, { frame }) => {
+      onHello: async (userId, name, { frame, bkey }) => {
         const p = people.get(userId)
         if (!p) return
+        if (bkey) p.bkey = bkey
         if (!p.verified) {
           if (!(await isFreshFrame(code, frame))) {
             people.delete(userId)
@@ -314,7 +315,7 @@ export function renderCeremonyHost(root, { me, myName, getGroup, admit, onDone }
 }
 
 // Scanner side: the code came from the camera (URL fragment). Returns a stop function.
-export function renderCeremonyJoin(root, { me, myName, code, onJoined, onBack }) {
+export function renderCeremonyJoin(root, { me, myName, myBkey, code, onJoined, onBack }) {
   const area = el('div', { class: 'stack' }, el('p', { class: 'muted', text: 'Finding the host…' }))
   let session = null
   let hostName = ''
@@ -376,7 +377,12 @@ export function renderCeremonyJoin(root, { me, myName, code, onJoined, onBack })
       hostUserId: code.inviterId,
       onJoin: () => {
         const frame = code.frame ? { c: code.frame.c, t: code.frame.t } : {}
-        session.sendHello(code.inviterId, myName, frame).catch(() => {})
+        Promise.resolve(myBkey?.())
+          .catch(() => null)
+          .then((bkey) =>
+            session.sendHello(code.inviterId, myName, { ...frame, ...(bkey ? { bkey } : {}) }),
+          )
+          .catch(() => {})
         showConfirm()
       },
       onLeave: () => {

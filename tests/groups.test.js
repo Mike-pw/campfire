@@ -57,6 +57,17 @@ describe('welcome', () => {
     expect(parsed).toMatchObject({ name: 'Hikers', secret: g.secret, createdBy: HOST, addedAt: 5 })
   })
 
+  it('hands over members’ ballot keys for first links, members only and well-formed', () => {
+    const g = group()
+    const key = randomBase64url(32)
+    const w = welcomeFor(g, { [HOST]: key, [OTHER]: key, [ME]: 'short' })
+    expect(w.bkeys).toEqual({ [HOST]: key }) // OTHER isn't a member; ME's is malformed
+    const parsed = parseWelcome(w, { hostUserId: HOST, myUserId: ME }, 5)
+    expect(parsed.bkeys).toEqual({ [HOST]: key })
+    expect(parseWelcome({ ...w, bkeys: 'x' }, { hostUserId: HOST, myUserId: ME }).bkeys).toEqual({})
+    expect(saveGroup({ ...g, bkeys: { [HOST]: key, [OTHER]: key } }).bkeys).toEqual({ [HOST]: key })
+  })
+
   it("rejects a welcome that doesn't include me or the host, or is malformed", () => {
     const g = welcomeFor(group())
     expect(() => parseWelcome(g, { hostUserId: OTHER, myUserId: ME })).toThrow()

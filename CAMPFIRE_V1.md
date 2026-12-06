@@ -508,6 +508,16 @@ Not a popularity contest: Campfire is for the people you actually know.
   joining. Members neither met nor befriended are reached through these links. Tested with a
   second switch (`campfire.links-only.v1`) that keeps group traffic off 1:1 rooms: a post went
   Ana → Ben and Cal through private links only.
+  **Default (2026-12-05):** groups never use the shared group room (the old room only in
+  preview builds, for tests). So a group's secret, which is in your backup, opens nothing
+  members use. New at the ceremony: the host hands the joiner the members' ballot keys
+  (`welcome.bkeys`) and the joiner gives the host theirs (`cer:hello` `bkey`), so first links
+  work without the room. A phone that takes in new group posts offers them at once to the other
+  members it's linked with, and carrying within your own groups no longer depends on "Keep the
+  fire going" (that switch is about sealed messages for anyone). Tested in three browsers over
+  the public relays: host plus two people who joined at its ceremony, no friendships, no group
+  room: posts went both ways, live ones in about 2 seconds. Real phones: in the final
+  multi-device test.
 - **Moves:** moving with your old phone needs only that phone and its screen lock. Friends see
   "moved to a new phone: compare words", and the old phone can answer **"That's not me"** for 7
   days, which undoes the move everywhere. (Stricter option, not chosen: friends must confirm.)
