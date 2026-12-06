@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { randomBase64url } from '../src/crypto.js'
-import { openPieces } from '../src/recovery.js'
+import { checkReveal, moveCommit, moveReveal, openPieces, pairScope } from '../src/recovery.js'
 import { createRecoveryNet } from '../src/recoverynet.js'
 
 const id = (n) => n.padEnd(22, 'x') // a well-formed user id per name
@@ -17,8 +17,10 @@ function world(names) {
     contactsOf.get(b).push({ userId: id(a), name: a, pairSecret, addedAt: clock, via })
   }
   const nameOf = (userId) => names.find((n) => id(n) === userId)
+  const stores = new Map()
   for (const n of names) {
     const store = new Map()
+    stores.set(n, store)
     const net = createRecoveryNet({
       load: async (k) => structuredClone(store.get(k) ?? null),
       save: async (k, v) => void store.set(k, structuredClone(v)),
@@ -31,13 +33,14 @@ function world(names) {
         const to = nameOf(userId)
         if (!online.has(to) || !online.has(n)) return false
         const peer = phones.get(to)
-        await (kind === 'piece' ? peer.onPiece(id(n), data) : peer.onAck(id(n), data))
+        const handle = { piece: peer.onPiece, ack: peer.onAck, drop: peer.onDrop }[kind]
+        await handle(id(n), data)
         return true
       },
     })
     phones.set(n, net)
   }
-  return { phones, online, befriend, contactsOf }
+  return { phones, online, befriend, contactsOf, stores }
 }
 
 describe('handing out and keeping recovery pieces', () => {
@@ -114,5 +117,91 @@ describe('handing out and keeping recovery pieces', () => {
     w.contactsOf.set('a', [])
     await a.tidy()
     expect(a.status().holding).toBe(0)
+  })
+})
+
+describe('choosing your recovery friends', () => {
+  const setup = async () => {
+    const w = world(['me', 'a', 'b', 'c', 'd', 'e'])
+    for (const f of ['a', 'b', 'c', 'd', 'e']) w.befriend('me', f)
+    await w.phones.get('me').refresh()
+    clock += 1000 // a later generation (newest piece wins)
+    return w
+  }
+  const holding = (w) => ['a', 'b', 'c', 'd', 'e'].filter((f) => w.phones.get(f).heldFor(id('me')))
+
+  it('only the friends you pick keep a piece; with 3 picked, any 2 open it', async () => {
+    const w = await setup()
+    expect(holding(w)).toEqual(['a', 'b', 'c', 'd', 'e'])
+    await w.phones.get('me').choose([id('a'), id('b'), id('c')])
+    expect(holding(w)).toEqual(['a', 'b', 'c'])
+    expect(w.phones.get('me').status()).toMatchObject({ picked: 3, k: 2, waitingToForget: 0 })
+    const [a, b] = ['a', 'b'].map((f) => w.phones.get(f).heldFor(id('me')))
+    expect(await openPieces([a])).toBeNull()
+    expect((await openPieces([a, b])).me.name).toBe('me')
+  })
+
+  it('friends taken off the list are asked to delete their piece, and the move secret changes', async () => {
+    const w = await setup()
+    const before = w.phones.get('me').moveSecret()
+    w.online.delete('e') // away: asked again when they're back
+    await w.phones.get('me').choose([id('a'), id('b'), id('c')])
+    expect(w.phones.get('d').heldFor(id('me'))).toBeNull()
+    expect(w.phones.get('e').heldFor(id('me'))).not.toBeNull()
+    expect(w.phones.get('me').status().waitingToForget).toBe(1)
+    const after = w.phones.get('me').moveSecret()
+    expect(after).not.toBe(before)
+    // The new backup carries the new move secret, so an old copy can't prove a move.
+    const [a, b] = ['a', 'b'].map((f) => w.phones.get(f).heldFor(id('me')))
+    expect((await openPieces([a, b])).moveSecret).toBe(after)
+    w.online.add('e')
+    await w.phones.get('me').offer(id('e'))
+    expect(w.phones.get('e').heldFor(id('me'))).toBeNull()
+    expect(w.phones.get('me').status().waitingToForget).toBe(0)
+  })
+
+  it('only the owner can ask for their piece to be deleted', async () => {
+    const w = await setup()
+    await w.phones.get('a').onDrop(id('b'), { drop: true }) // b asking about me's piece: no
+    expect(w.phones.get('a').heldFor(id('me'))).not.toBeNull()
+  })
+
+  it('needs 2 to 7 friends met in person; back to everyone with null', async () => {
+    const w = await setup()
+    await expect(w.phones.get('me').choose([id('a')])).rejects.toThrow()
+    await expect(w.phones.get('me').choose([id('a'), 'n'.repeat(22)])).rejects.toThrow() // not met
+    await w.phones.get('me').choose([id('a'), id('b')])
+    expect(holding(w)).toEqual(['a', 'b'])
+    await w.phones.get('me').choose(null)
+    expect(holding(w)).toEqual(['a', 'b', 'c', 'd', 'e'])
+    expect(w.phones.get('me').status()).toMatchObject({ chosen: null, k: 3 })
+  })
+
+  it('an old copy of the backup can no longer prove a 1:1 move once friends have the new commitment', async () => {
+    const w = await setup()
+    const oldSecret = w.phones.get('me').moveSecret()
+    const sam = id('a') // a friend checking a move claim for me
+    const oldCommit = await moveCommit(oldSecret, pairScope(sam), id('me'))
+    await w.phones.get('me').choose([id('a'), id('b'), id('c')])
+    const newSecret = w.phones.get('me').moveSecret()
+    const newCommit = await moveCommit(newSecret, pairScope(sam), id('me'))
+    // Dropped friends' copy has only the old secret: refused by a friend with the new commitment.
+    const fromOldCopy = await moveReveal(oldSecret, pairScope(sam), id('me'))
+    expect(await checkReveal(fromOldCopy, newCommit)).toBe(false)
+    // The newest backup reveals both, so a friend who missed the update still accepts it.
+    const [a, b] = ['a', 'b'].map((f) => w.phones.get(f).heldFor(id('me')))
+    const backup = await openPieces([a, b])
+    expect(backup.oldMoveSecrets).toEqual([oldSecret])
+    const reveals = await Promise.all(
+      [backup.moveSecret, ...backup.oldMoveSecrets].map((x) =>
+        moveReveal(x, pairScope(sam), id('me')),
+      ),
+    )
+    expect(await checkReveal(reveals[0], newCommit)).toBe(true)
+    expect(await checkReveal(reveals[1], oldCommit)).toBe(true)
+    // Scoped per friend: a reveal for one friend says nothing about another.
+    expect(
+      await checkReveal(reveals[0], await moveCommit(newSecret, pairScope(id('b')), id('me'))),
+    ).toBe(false)
   })
 })

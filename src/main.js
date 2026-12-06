@@ -250,9 +250,13 @@ import { createRecoveryNet } from './recoverynet.js'
 import {
   checkMoveProof,
   checkReveal,
+  cleanOldMoveSecrets,
   makeBackup,
   moveCommit,
+  MAX_CHOSEN,
   moveProof,
+  pairScope,
+  validCommit,
   moveReveal,
   openHandover,
   openPiece,
@@ -276,7 +280,7 @@ import { renderHome } from './ui/home.js'
 import { renderNetPanel } from './ui/netpanel.js'
 import { renderInvite, renderJoining } from './ui/pair.js'
 import { renderScan } from './ui/scan.js'
-import { renderSettings } from './ui/settings.js'
+import { renderChooseRecovery, renderSettings } from './ui/settings.js'
 import { renderWelcome } from './ui/welcome.js'
 import { newPostKey, postBytes, sign, verify, votesBytes } from './signing.js'
 import {
@@ -684,17 +688,20 @@ const channelHandlers = (channelId) => ({
     if (here) shareGroupsWith(channelId.slice(7))
     if (here) fresh.start(channelId.slice(7)).catch(() => {})
     if (here) tellOldPhone(channelId.slice(7))
+    if (here) (sentCommits.delete(channelId.slice(7)), shareMoveCommits())
     app.refresh()
   },
   onGroupSlot: (userId, data) => receiveFriendSlot(userId, data),
   onGroupAct: (userId, data) => receiveFriendAct(userId, data),
   onRecPiece: (userId, piece) => app.recovery?.onPiece(userId, piece).catch(() => {}),
   onRecAck: (userId, data) => app.recovery?.onAck(userId, data).catch(() => {}),
+  onRecDrop: (userId, data) => app.recovery?.onDrop(userId, data).catch(() => {}),
   onMoveHello: (userId, data) => acceptMove(channelId, userId, data).catch(() => {}),
   onMoveSeen: (userId, data) => noteMoveSeen(`friend:${userId}`, data?.to, userId),
   onMoveNo: (userId, data) => heldMoveDisputed(userId, data?.to),
   // Their old phone (their real identity, which no backup holds) confirms the move.
   onMoveYes: (userId, data) => switchMove(userId, data?.to, true).catch(() => {}),
+  onMoveCommit: (userId, data) => keepMoveCommit(userId, data?.c),
   onMbFresh: (userId, data) => fresh.receive(userId, data).catch(() => {}),
   onEnvHave: (userId, ids) => relayPool.onHave(channelId, userId, ids),
   onEnvSync: (userId, ids) => relayPool.onSync(channelId, userId, ids),
@@ -1243,7 +1250,8 @@ async function openSettings() {
       blocked,
       version: VERSION,
       retentionDays: getRetentionDays(),
-      recovery: app.recovery?.status() ?? null,
+      recovery: recoveryStatus(),
+      onChooseRecovery: openChooseRecovery,
       privateNet: viaFriendsOnly(),
       onPrivateNet: (on) => {
         write(FRIENDS_ONLY_KEY, on ? '1' : '0')
@@ -2765,6 +2773,32 @@ let pollNet = null
 // Every friend met in person keeps a sealed copy of your friends and groups plus one piece of its
 // key; enough of them together restore you on a new phone. Checked every few minutes (cheap: a
 // new generation is only made when friends, groups or your name changed).
+// Settings: how recovery stands, with the names of the people you picked.
+function recoveryStatus() {
+  const st = app.recovery?.status()
+  if (!st) return null
+  const names = (st.chosen ?? []).map((id) => getContact(id)?.name).filter(Boolean)
+  return { ...st, names }
+}
+
+function openChooseRecovery() {
+  const st = app.recovery?.status()
+  if (!st) return
+  show((root) =>
+    renderChooseRecovery(root, {
+      friends: listContacts().filter(metInPerson),
+      chosen: st.chosen,
+      max: MAX_CHOSEN,
+      onSave: (ids) =>
+        app.recovery
+          .choose(ids)
+          .catch(() => {})
+          .then(openSettings),
+      onBack: openSettings,
+    }),
+  )
+}
+
 function startRecovery() {
   if (!app.vault) return // nothing can be kept safely on this device
   app.recovery = createRecoveryNet({
@@ -2786,6 +2820,7 @@ function startRecovery() {
     app.recovery
       .load()
       .then(publishCommits)
+      .then(shareMoveCommits)
       .then(publishGroupMoves)
       .catch(() => {})
   }
@@ -2911,6 +2946,9 @@ async function restoreFrom(backup) {
     }
   }
   await app.vault?.saveShare('move-secret-v1', backup.moveSecret).catch(() => {})
+  await app.vault
+    ?.saveShare('move-secrets-old-v1', cleanOldMoveSecrets(backup.oldMoveSecrets))
+    .catch(() => {})
   if (from !== to) {
     writeSecure(
       MOVING_KEY,
@@ -2936,7 +2974,15 @@ async function announceMove() {
     if (!contact) continue
     const old = await directChannel(moving.from, contact)
     const proof = await moveProof(contact.pairSecret, moving.from, app.me.userId)
-    const hello = () => room.sendHello({ from: moving.from, to: app.me.userId, proof })
+    await app.recovery?.load()
+    // What's behind my commitment at this friend: the current move secret, or (if they missed
+    // the newest) one of the last few.
+    const secrets = [app.recovery?.moveSecret(), ...(app.recovery?.oldMoveSecrets() ?? [])]
+    const reveals = await Promise.all(
+      secrets.filter(Boolean).map((x) => moveReveal(x, pairScope(friendId), moving.from)),
+    )
+    const hello = () =>
+      room.sendHello({ from: moving.from, to: app.me.userId, proof, reveal: reveals[0], reveals })
     let retry = null
     const room = joinMoveRoom(old, {
       onArrive: () => {
@@ -2959,6 +3005,36 @@ async function announceMove() {
 
 // A friend's new phone says "I moved". Only someone with our pair secret can say so, and the
 // pair secret is in their backup: so the move is held (heldmoves.js), not applied at once.
+// Friends' commitments to their current move secret: { friendId: c } (recovery.js pairScope).
+const MOVE_COMMITS_KEY = 'campfire.movecommits.v1'
+function readMoveCommits() {
+  try {
+    const all = JSON.parse(readSecure(MOVE_COMMITS_KEY) ?? '{}')
+    return all !== null && typeof all === 'object' && !Array.isArray(all) ? all : {}
+  } catch {
+    return {}
+  }
+}
+function keepMoveCommit(friendId, c) {
+  if (!getContact(friendId) || !validCommit(c)) return
+  const all = readMoveCommits()
+  if (all[friendId] === c) return
+  writeSecure(MOVE_COMMITS_KEY, JSON.stringify({ ...all, [friendId]: c }))
+}
+// Mine, to each friend who's here (again whenever my move secret changes).
+const sentCommits = new Map() // friendId -> c
+async function shareMoveCommits() {
+  await app.recovery?.load()
+  const secret = app.recovery?.moveSecret()
+  if (!secret) return
+  for (const [channelId, userId] of everyoneHere()) {
+    if (!channelId.startsWith('direct:')) continue
+    const c = await moveCommit(secret, pairScope(userId), app.me.userId)
+    if (sentCommits.get(userId) === c) continue
+    if (await sendDirect(channelId, 'mvc', { c }).catch(() => false)) sentCommits.set(userId, c)
+  }
+}
+
 const HELD_KEY = 'campfire.heldmoves.v1'
 const readHeld = () => {
   try {
@@ -2975,6 +3051,13 @@ async function acceptMove(channelId, newId, data) {
   if (data?.from !== contact.userId || data?.to !== newId) return
   if (contact.refused?.includes(newId) || isBlocked(newId)) return // disputed before
   if (!(await checkMoveProof(contact.pairSecret, contact.userId, newId, data.proof))) return
+  // And it must come from a copy of their backup that's still current (not one they retired).
+  const commit = readMoveCommits()[contact.userId]
+  if (commit) {
+    const reveals = [data.reveal, ...(Array.isArray(data.reveals) ? data.reveals.slice(0, 4) : [])]
+    const ok = await Promise.all(reveals.map((r) => checkReveal(r, commit)))
+    if (!ok.includes(true)) return
+  }
   saveHeld(holdMove(readHeld(), contact.userId, newId, Date.now()))
   await sendMoveOk(channelId, newId).catch(() => {}) // "noted": their new phone can stop asking
   app.wordsById.set(newId, await fingerprint(newId))
@@ -3018,6 +3101,9 @@ async function switchMove(friendId, newId, sure = false) {
   }
   saveHeld(held)
   const channelId = `direct:${friendId}`
+  const commits = readMoveCommits()
+  delete commits[friendId] // their new phone sends its own
+  writeSecure(MOVE_COMMITS_KEY, JSON.stringify(commits))
   const moved = moveContact(contact.userId, newId)
   if (sure) clearMoved(newId)
   // Their new phone has no chain with us, and the fixed key is in their backup: no carried

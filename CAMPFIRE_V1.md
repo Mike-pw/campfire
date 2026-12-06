@@ -297,6 +297,16 @@ carry them. Shared conventions:
     the piece sealed under `derive('campfire/recovery-session/v1', session)` with associated
     data `<newUserId>:<giverUserId>`. Your own old phone scanning it instead hands over the whole
     backup (`campfire/move-handover/v1`).
+  - *Choosing who* (Mike, 2026-12-05): you can pick 2 to 7 friends met in person, like a
+    recovery contact (2 or 3 → any 2 restore; 4 or more → any 3). Until you pick, everyone met
+    in person holds a piece (any 3). Anyone who stops being a holder is asked to delete their
+    piece (`rec:drop`, repeated until they answer `rec:ack { dropped: true }`), and the move
+    secret is replaced; the backup keeps the last 3 replaced ones (`oldMoveSecrets`).
+  - *Move commitments in 1:1* (2026-12-05): each phone sends each friend `mv:c { c }`,
+    `c = SHA-256(derive('campfire/move-reveal/v1', moveSecret, '1:1:<friendId>', myUserId))`,
+    and friends keep the newest. A move to them must then also carry `reveal`/`reveals` matching
+    it, so a copy of the backup from before the move secret was replaced can't prove a move to
+    any friend who has heard the new commitment.
   - *Telling a friend* (1:1): the new phone joins the old 1:1 room and sends
     `mv:hello { from, to, proof }`, `proof = derive('campfire/move/v1', pairSecret, from, to)`;
     the friend's phone answers `mv:ok` and **holds** the move (`heldmoves.js`, decided

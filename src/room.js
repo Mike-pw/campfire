@@ -144,10 +144,12 @@ export function joinChannel(
     onEnvPass,
     onRecPiece,
     onRecAck,
+    onRecDrop,
     onMoveHello,
     onMoveSeen,
     onMoveNo,
     onMoveYes,
+    onMoveCommit,
     onMbFresh,
     onGroupSlot,
     onGroupAct,
@@ -176,6 +178,7 @@ export function joinChannel(
     direct = {
       piece: room.makeAction('rec:piece'),
       ack: room.makeAction('rec:ack'),
+      drop: room.makeAction('rec:drop'), // "delete the piece you keep for me" (not chosen)
       // The friend's new phone says "I moved" (from a new id, so not the usual peer check).
       mvhello: room.makeAction('mv:hello'),
       mvok: room.makeAction('mv:ok'),
@@ -183,7 +186,9 @@ export function joinChannel(
       // phone can answer that it wasn't me.
       mvseen: room.makeAction('mv:seen'),
       mvno: room.makeAction('mv:no'),
-      mvyes: room.makeAction('mv:yes'), // …or that it was them: the friend switches at once
+      mvyes: room.makeAction('mv:yes'),
+      // My commitment to my current move secret, kept by the friend (recovery.js pairScope).
+      mvc: room.makeAction('mv:c'), // …or that it was them: the friend switches at once
       // Groups over friend links (CAMPFIRE_V1.md 8b, the network plan): a friend hands over their
       // group record (`g:slot`) and carries group traffic (`g:act`) for groups we share.
       gslot: room.makeAction('g:slot'),
@@ -201,9 +206,11 @@ export function joinChannel(
       }
     direct.piece.onMessage(fromFriend(onRecPiece))
     direct.ack.onMessage(fromFriend(onRecAck))
+    direct.drop.onMessage(fromFriend(onRecDrop))
     direct.mvseen.onMessage(fromFriend(onMoveSeen))
     direct.mvno.onMessage(fromFriend(onMoveNo)) // their old phone, about a move I'm holding
     direct.mvyes.onMessage(fromFriend(onMoveYes))
+    direct.mvc.onMessage(fromFriend(onMoveCommit))
     direct.gslot.onMessage(fromFriend(onGroupSlot))
     direct.gact.onMessage(fromFriend(onGroupAct))
     direct.mbfresh.onMessage(fromFriend(onMbFresh))

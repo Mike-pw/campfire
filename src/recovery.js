@@ -29,15 +29,29 @@ export function thresholdFor(n) {
   return n === 2 ? 2 : 3
 }
 
+// When you choose your recovery friends yourself (Mike, 2026-12-05), like a recovery contact:
+// 2 or 3 chosen → any 2; 4 or more → any 3. Never 1.
+export const MAX_CHOSEN = 7
+export function thresholdForChosen(n) {
+  if (!Number.isSafeInteger(n) || n < MIN_FRIENDS || n > MAX_CHOSEN) return null
+  return n <= 3 ? 2 : 3
+}
+
 // ---- What's in a backup --------------------------------------------------------------------
 
 // Members' public post keys are left out (they're relearned from the group room).
-export function makeBackup({ me, contacts, groups, moveSecret }, now) {
+// `oldMoveSecrets`: the last few replaced ones, so a friend who hasn't heard the newest
+// commitment yet (recovery.js pairScope) still accepts the move. Older apps ignore the field.
+export const MAX_OLD_MOVE_SECRETS = 3
+export function makeBackup({ me, contacts, groups, moveSecret, oldMoveSecrets = [] }, now) {
   return {
     v: 1,
     ts: now,
     me: { userId: me.userId, name: me.name, ...(me.face ? { face: me.face } : {}) },
     moveSecret,
+    ...(oldMoveSecrets.length
+      ? { oldMoveSecrets: oldMoveSecrets.slice(-MAX_OLD_MOVE_SECRETS) }
+      : {}),
     contacts: contacts.map((c) => ({
       userId: c.userId,
       name: c.name,
@@ -98,10 +112,9 @@ const aesKey = (raw) =>
 // One "generation": a fresh recovery key, the backup sealed with it, and one piece per friend.
 // Returns { bid, ts, k, n, iv, ct, pieces: Map userId -> piece } where each piece is exactly
 // what that friend keeps for you (see validPiece).
-export async function newGeneration(backup, friendIds, now) {
+export async function newGeneration(backup, friendIds, now, k = thresholdFor(friendIds.length)) {
   const n = friendIds.length
-  const k = thresholdFor(n)
-  if (!k) throw new Error('Not enough friends')
+  if (!k || k < 2 || k > n) throw new Error('Not enough friends')
   const key = crypto.getRandomValues(new Uint8Array(32))
   const bid = randomBase64url(9)
   const iv = crypto.getRandomValues(new Uint8Array(12))
@@ -286,3 +299,15 @@ export async function checkReveal(reveal, commit) {
 }
 
 export const newMoveSecret = () => randomBase64url(32)
+
+// 1:1 too (2026-12-05): the pair secret is in every copy of your backup, old ones included, so a
+// move proof from it alone can come from an old copy. Each friend also keeps a commitment to your
+// current move secret (sent over your 1:1 link, `mv:c`), and a move must reveal what's behind
+// it. Replacing the move secret (when you take someone off your recovery list) retires every
+// older copy of the backup for moves, at each friend once they've heard the new commitment.
+export const pairScope = (friendId) => `1:1:${friendId}`
+export const validCommit = (c) => typeof c === 'string' && KEY_B64_RE.test(c)
+export const cleanOldMoveSecrets = (list) =>
+  Array.isArray(list)
+    ? list.filter((x) => typeof x === 'string' && KEY_B64_RE.test(x)).slice(-MAX_OLD_MOVE_SECRETS)
+    : []
