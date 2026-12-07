@@ -414,7 +414,7 @@ Not a popularity contest: Campfire is for the people you actually know.
 16. ~~**Rides on plans** (decided 2026-11-30, D8)~~ done 2026-12-04 (`rides`, 5.4): "Getting
     there / back" with seats, "need a seat", "can't make it" frees the car or seat, and on
     repeating plans a gentle "up next" suggestion. Still to do: a real multi-phone test.
-17. **Field test** with real friends for weeks; fix only bugs. Then **lock V1**: tag it, freeze
+17. **Final multi-device test** (docs/FINAL_TEST.md), then a **field test** with real friends for weeks; fix only bugs. Then **lock V1**: tag it, freeze
     the formats, publish this spec.
 
 ## 8b. Open design questions for the remaining work (2026-11-22)

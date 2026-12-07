@@ -1,0 +1,89 @@
+# Final multi-device test
+
+Everything below is built on branch `carry-for-all` (PR #119) and checked in test browsers or
+the emulator. This is the test on real devices that comes before the field test and locking V1.
+
+**Devices:** Mike's phone, a second Android phone (on mobile data for the network tests), a
+laptop browser, and an iPhone if one is around.
+
+**The build:** Android 0.12.0, release-signed:
+`android/app/build/outputs/apk/release/app-release.apk` (rebuild per README if it's gone).
+Install over the existing app with `adb install -r …`. **Never uninstall** (that would lose
+the phone's identity and everything on it). The website is still on the old code until PR #119
+is merged and deployed, so the laptop and iPhone use a preview build of the branch.
+
+**After updating, once:** friendships made before 0.12.0 aren't sealed yet (see
+docs/WHO_CAN_READ.md). Messages to such a friend wait on the phone until both phones are open
+at the same time; then they seal themselves within seconds and everything waiting goes out.
+Open Campfire on both phones together once, right after updating.
+
+Tick each line; note anything odd next to it.
+
+## 1. Friends
+
+- [ ] **Pair two phones** (scan, compare words). Settings → Connection details shows the friend
+      as "here". Send a message each way: "Delivered".
+- [ ] **An old friendship seals:** with both updated phones open, a message that showed
+      "Waiting here until you and … are online at the same time once" goes out by itself.
+- [ ] **Introduce** two friends who don't know each other. Each accepts. One writes first while
+      the other hasn't accepted: the chat says it's waiting. Once both have accepted and are
+      online, the message arrives and replies come back "Delivered".
+- [ ] **Carried messages:** close the friend's app, send a message, keep a third phone or the
+      laptop open with "Keep the fire going" on, then open the friend's app away from you. The
+      message arrives through the carrier.
+- [ ] **Fresh keys** (`mb:fresh`): after the phones have been online together, a carried
+      message still works the next day.
+
+## 2. Moving phones
+
+- [ ] **Move with the old phone:** on the "new" phone (any phone with a fresh Campfire), tap
+      "Moving from another phone?". Scan its code with the old phone, compare words, confirm
+      with the screen lock. Friends, groups and chats appear on the new phone; the old phone
+      clears itself.
+- [ ] **Friends switch at once:** a friend's chat shows "… moved to a new phone", and messages
+      go to the new phone.
+- [ ] **Groups switch:** a group post from the new phone shows under the same name for others.
+- [ ] **Lost phone:** start fresh on a phone, pair with a friend again under the same name: the
+      friend sees "Is this Sam's new phone?". Yes keeps the old chat; the old phone (if still
+      on) gets nothing new.
+
+## 3. Groups
+
+- [ ] **Ceremony:** start a group with "show a code for people here"; two people scan. Posts go
+      each way within a few seconds, with no friendships between the joiners.
+- [ ] **Through a third member:** two members who only reach each other through a third (no
+      friendship, not at the same ceremony) still see each other's posts, under the right
+      names. This is the signed-key path (`pkey`, docs/WHO_CAN_READ.md #4).
+- [ ] **Secret ballot:** a poll with three voters; the result counts all three.
+- [ ] **Rides on a plan:** offer a ride, someone takes the seat, "can't make it" frees it.
+
+## 4. Getting the app
+
+- [ ] **Give Campfire to a friend:** + → "Give Campfire to a friend" → Send Campfire → Quick
+      Share to the second phone with Wi-Fi and mobile data off on both. The second phone
+      installs it (allow installs from Quick Share / Files) and opens Campfire.
+- [ ] **Updating a phone that got the app this way** later from the website works (same
+      signing key).
+
+## 5. The network (decides whether TURN goes, D12)
+
+Settings → Connection details → "Test: direct connections only" on **both** phones (it turns
+the relay fallback off; the same button turns it back on).
+
+- [ ] Phone A on home Wi-Fi, phone B on **mobile data**: does B show as "here · direct"?
+- [ ] Both on mobile data (different carriers if possible).
+- [ ] At a café or other public Wi-Fi, if handy.
+- [ ] Laptop browser ↔ phone on mobile data.
+
+If direct works in most of these, TURN can be switched off for V1 (carried messages cover the
+rest: they don't need both phones connected at once). If it fails often, keep TURN as the
+fallback, and "doors" (phones that accept connections) become a post-V1 piece: they change how
+phones find each other, not any message format, so they can come later.
+
+## 6. Afterwards
+
+- [ ] Turn the relay fallback back on (unless we decide to remove it).
+- [ ] Settings → Connection details: "Unexpected peers seen" is 0 on every phone.
+- [ ] Battery: an unplugged overnight with "Keep the fire going" on, % used.
+- [ ] Then: merge PR #119, publish APK 0.12.0 (`public/campfire.apk`, `LATEST_APK_CODE` 12),
+      field test with real friends for a few weeks, lock V1.
