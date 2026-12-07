@@ -80,7 +80,29 @@ rest: they don't need both phones connected at once). If it fails often, keep TU
 fallback, and "doors" (phones that accept connections) become a post-V1 piece: they change how
 phones find each other, not any message format, so they can come later.
 
-## 6. Afterwards
+## 6. Browsers
+
+Checked automatically on 2026-12-07 (Playwright, two separate browsers on one Mac, public
+relays, preview build of this branch): pair → both sealed, secret ≠ the code's → a message each
+way, "Delivered".
+
+| Pair                        | Result                                                                                                                         |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Chrome ↔ Chrome             | Pass (2 s)                                                                                                                     |
+| Chrome ↔ WebKit (Safari's)  | Pass (3 s)                                                                                                                     |
+| WebKit ↔ WebKit, on one Mac | Can't test here: both hide local addresses and the preview has no relay fallback. Needs two real devices.                      |
+| Firefox ↔ anything          | Can't test here: Playwright's Firefox makes no WebRTC connections on this Mac at all (not even to itself). Needs real Firefox. |
+
+The strict content policy holds in WebKit (one "refused stylesheet" warning came from
+Playwright's screenshot tool, not from Campfire).
+
+By hand:
+
+- [ ] **iPhone Safari** ↔ Android app: pair, chat, "Add to Home Screen", reopen, still there.
+- [ ] **Firefox** (desktop) ↔ phone: pair and chat.
+- [ ] **Safari on a Mac** ↔ iPhone Safari (WebKit ↔ WebKit on two devices).
+
+## 7. Afterwards
 
 - [ ] Turn the relay fallback back on (unless we decide to remove it).
 - [ ] Settings → Connection details: "Unexpected peers seen" is 0 on every phone.
