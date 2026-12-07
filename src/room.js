@@ -258,9 +258,20 @@ export function joinChannel(
   room.onError((err) => recordError(err.code, channel.id))
 }
 
+// A 1:1 room whose secret someone else may know (a friendship not sealed yet: contacts.js) gets
+// nothing written to it: `keep(channelId, post)` keeps the post on this phone instead, and it's
+// published once the friendship is sealed (its new room's reseed).
+let held = () => false
+let keepHeld = () => {}
+export function holdWrites(isHeld, keep) {
+  held = isHeld
+  keepHeld = keep
+}
+
 // Append a post to our own slot. Builds from what our slot currently holds (never from an
 // empty default once something is there), prunes, and lets Trystero sign + sync it.
 export async function postToChannel(channelId, name, post, keepMs) {
+  if (held(channelId)) return keepHeld(channelId, post)
   const entry = rooms.get(channelId)
   if (!entry) throw new Error('Not connected')
   const now = Date.now()
@@ -275,6 +286,7 @@ export async function postToChannel(channelId, name, post, keepMs) {
 // still receives them (Trystero never hands our old slot back). Only with something to say:
 // an empty slot is never written. Spec v3 D1.
 export async function seedOwnSlot(channelId, name, posts, keepMs) {
+  if (held(channelId)) return
   const entry = rooms.get(channelId)
   const kept = prune(posts, Date.now(), keepMs)
   if (!entry || !kept.length) return
@@ -289,6 +301,7 @@ export async function seedOwnSlot(channelId, name, posts, keepMs) {
 
 // 1:1: publish a one-per-person post ('got', 'reacts', 'profile'), replacing our previous one.
 export async function setSingle(channelId, name, post, keepMs) {
+  if (held(channelId)) return keepHeld(channelId, post)
   const entry = rooms.get(channelId)
   if (!entry) throw new Error('Not connected')
   await entry.feed.set((prev) => ({
@@ -301,6 +314,7 @@ export const setGot = setSingle
 
 // 1:1 unsend: drop the post from our slot (so it stops reaching anyone) and say so.
 export async function unsendFromChannel(channelId, name, targetId, unsend, keepMs) {
+  if (held(channelId)) return keepHeld(channelId, unsend)
   const entry = rooms.get(channelId)
   if (!entry) throw new Error('Not connected')
   await entry.feed.set((prev) => ({
@@ -526,7 +540,14 @@ function helloExtras(data) {
       : null
   // A ceremony joiner's ballot key (groups.js cleanBkeys checks it before use).
   const bkey = typeof data?.bkey === 'string' && /^[A-Za-z0-9_-]{43}$/.test(data.bkey)
-  return { frame, stale: data?.stale === true, bkey: bkey ? data.bkey : null }
+  // Pairing: a one-time ECDH key (pairkeys.js), so the friendship's secret isn't the code's.
+  const dh = typeof data?.dh === 'string' && /^[A-Za-z0-9_-]{87}$/.test(data.dh)
+  return {
+    frame,
+    stale: data?.stale === true,
+    bkey: bkey ? data.bkey : null,
+    dh: dh ? data.dh : null,
+  }
 }
 
 export function startPairing(

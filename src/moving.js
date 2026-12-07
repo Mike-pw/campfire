@@ -32,6 +32,8 @@ export function makeBackup({ me, contacts, groups, moveSecret, chains = {}, oldI
       pairSecret: c.pairSecret,
       addedAt: c.addedAt,
       ...(c.via ? { via: c.via } : {}),
+      ...(c.sealed ? { sealed: true } : {}),
+      ...(c.next && !c.sealed ? { next: c.next } : {}),
     })),
     groups,
   }

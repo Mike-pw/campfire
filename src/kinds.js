@@ -20,6 +20,7 @@ export const SINGLE_KINDS = [
   'mvc',
   'moved',
   'iam',
+  'pkey',
 ]
 export const REACTIONS = ['❤️', '😂', '👍', '😮', '😢', '🔥'] // offered in the app; any emoji is accepted
 export const MAX_REACTS = 40
@@ -422,6 +423,15 @@ const RULES = {
   // Signalling relays that work for this friend (D6): bare wss:// origins only.
   // Moving to a new phone in a group (CAMPFIRE_V1.md 5.4): my commitment, and the reveal.
   mvc: (b) => onlyKeys(b, ['c']) && BKEY_RE.test(b.c),
+  // My group post key, signed by my identity key (idproof.js): proves the key is mine.
+  pkey: (b) =>
+    onlyKeys(b, ['k', 'j', 's']) &&
+    typeof b.k === 'string' &&
+    /^[A-Za-z0-9_-]{87}$/.test(b.k) &&
+    typeof b.j === 'string' &&
+    /^[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/.test(b.j) &&
+    typeof b.s === 'string' &&
+    /^[A-Za-z0-9_-]{86}$/.test(b.s),
   moved: (b) =>
     onlyKeys(b, ['from', 'reveal', 'c']) &&
     typeof b.from === 'string' &&
@@ -1118,6 +1128,7 @@ export const makeRelays = (urls, now) =>
 // Moving phones in a group: publish a commitment ahead of time; after a restore, the reveal
 // (and the new phone's own fresh commitment).
 export const makeMoveCommit = (c, now) => post('mvc', { c }, now)
+export const makePostKey = (k, proof, now) => post('pkey', { k, j: proof.j, s: proof.s }, now)
 export const makeMoved = (from, reveal, c, now) => post('moved', { from, reveal, c }, now)
 
 // Members' newest move commitments from what we've seen: Map userId -> c.

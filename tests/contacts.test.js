@@ -10,6 +10,8 @@ import {
   moveContact,
   removeContact,
   renameContact,
+  sealContact,
+  setNextSecret,
   unblock,
 } from '../src/contacts.js'
 import { randomBase64url } from '../src/crypto.js'
@@ -158,5 +160,40 @@ describe('met again on a friend\u2019s new phone (they lost the old one)', () =>
     expect(moved.pairSecret).not.toBe(old.pairSecret)
     expect(moved.via).toBeUndefined()
     expect(listContacts().map((c) => c.userId)).toEqual([userId(9)]) // one Alex, not two
+  })
+})
+
+describe('sealing a friendship (docs/WHO_CAN_READ.md)', () => {
+  it('a pairing with a key exchange is sealed; an introduction is not', () => {
+    expect(addContact({ ...friend(1), sealed: true }).sealed).toBe(true)
+    expect(addContact({ ...friend(2), via: userId(1) }).sealed).toBeUndefined()
+  })
+  it('waits under the next secret, then takes it for good', () => {
+    const c = addContact(friend(1))
+    const next = randomBase64url(32)
+    expect(setNextSecret(c.userId, next).next).toBe(next)
+    const sealed = sealContact(c.userId)
+    expect(sealed).toMatchObject({ pairSecret: next, sealed: true })
+    expect(sealed.next).toBeUndefined()
+    // Once sealed, no new "next" can replace the secret.
+    setNextSecret(c.userId, randomBase64url(32))
+    expect(getContact(c.userId).next).toBeUndefined()
+    expect(sealContact(c.userId).pairSecret).toBe(next)
+  })
+  it('meeting again on a new phone: the new secret and its sealing replace the old', () => {
+    const c = addContact(friend(1))
+    setNextSecret(c.userId, randomBase64url(32))
+    const fresh = randomBase64url(32)
+    const moved = moveContact(c.userId, userId(2), {
+      pairSecret: fresh,
+      sealed: true,
+      notice: 'newphone',
+    })
+    expect(moved).toMatchObject({ pairSecret: fresh, sealed: true })
+    expect(moved.next).toBeUndefined()
+  })
+  it('a move keeps whatever the friendship had', () => {
+    const c = addContact({ ...friend(1), sealed: true })
+    expect(moveContact(c.userId, userId(2)).sealed).toBe(true)
   })
 })

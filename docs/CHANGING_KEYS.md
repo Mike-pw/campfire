@@ -109,8 +109,8 @@ group. Fixing that needs group keys kept out of the backup (a separate design).
 ## Not covered (said plainly in the docs)
 
 An unlocked phone in someone else's hands, malware on the phone, and the timing of who talks to
-whom. Before V1 is locked: one pass answering "who can read or impersonate what" for every
-path, each rule with a test.
+whom. The pass answering "who can read or impersonate what" for every path is done:
+docs/WHO_CAN_READ.md (2026-12-06).
 
 ## Questions for Mike
 

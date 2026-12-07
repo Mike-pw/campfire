@@ -20,6 +20,8 @@ import {
   moveContact,
   removeContact,
   renameContact,
+  sealContact,
+  setNextSecret,
   unblock,
 } from './contacts.js'
 import { inventory, learnKeys, missingFor, validGive, validInventory } from './carry.js'
@@ -73,6 +75,7 @@ import {
   makeNoteOrder,
   makeNoteType,
   makeMoveCommit,
+  makePostKey,
   makeMoved,
   moveCommits,
   applyChanges,
@@ -159,6 +162,7 @@ import {
   isOnline,
   joinChannel,
   leaveAll,
+  holdWrites,
   leaveChannel,
   loadIdentity,
   onError,
@@ -272,6 +276,8 @@ import { renderScan } from './ui/scan.js'
 import { renderSettings } from './ui/settings.js'
 import { renderWelcome } from './ui/welcome.js'
 import { newPostKey, postBytes, sign, verify, votesBytes } from './signing.js'
+import { keyFromPost, proveKey } from './idproof.js'
+import { resealedSecret } from './pairkeys.js'
 import {
   appVersionCode,
   clearNotifications,
@@ -503,6 +509,8 @@ async function afterName(code) {
   await loadEnvPool()
   // This device's post-signing key (kept in the vault; a fresh one each session without it).
   app.postKey = app.vault?.postKey ?? (await newPostKey())
+  app.keyProof = await proveKey(app.postKey.pub).catch(() => null)
+  forgetUnprovenKeys()
   await startMoveSecret()
   // Preview builds only (never the real site or app): a handle for testing.
   if (!isRealApp()) {
@@ -516,6 +524,21 @@ async function afterName(code) {
         return connectLinks(gid)
       },
       links: () => [...app.channels.keys()].filter((id) => id.startsWith('link:')),
+      // Friendships: sealed or not (no secrets), and whether one is the given test code's secret.
+      friends: (codeSecret = '') =>
+        listContacts().map((c) => ({
+          name: c.name,
+          sealed: Boolean(c.sealed),
+          waiting: Boolean(c.next),
+          introduced: Boolean(c.via),
+          isCodeSecret: c.pairSecret === codeSecret,
+        })),
+      groupKeys: () =>
+        listGroups().map((g) => ({
+          group: g.name,
+          keys: Object.keys(g.keys ?? {}).length,
+          members: g.members.length,
+        })),
       // Seal a test capsule in a group that opens in `seconds` (the form only allows future days).
       capsuleSoon: (gid, title, text, seconds = 20) =>
         createCapsule(gchan(gid), { title, text, opens: Date.now() + seconds * 1000 }),
@@ -530,6 +553,8 @@ async function afterName(code) {
     }
   }
   await Promise.all([...listContacts().map(connect), ...listGroups().map(connectGroup)])
+  // Friendships waiting to be sealed: wait under the next secret too.
+  for (const c of listContacts()) if (c.next && !c.sealed) waitUnder(c).catch(() => {})
   announceMove()
   // Time capsules whose day has come: release my pieces (also checked as group news arrives).
   setInterval(() => {
@@ -656,7 +681,10 @@ const channelHandlers = (channelId) => ({
   onPresence: (here) => {
     if (here) offerEnvelopes(channelId, channelId.slice(7))
     if (here) shareGroupsWith(channelId.slice(7))
-    if (here) fresh.start(channelId.slice(7)).catch(() => {})
+    if (here) {
+      const friend = getContact(channelId.slice(7))
+      fresh.start(channelId.slice(7), Boolean(friend && !friend.sealed)).catch(() => {})
+    }
     if (here) (sentCommits.delete(channelId.slice(7)), shareMoveCommits())
     app.refresh()
   },
@@ -835,7 +863,7 @@ async function myTags() {
 // After posting in a 1:1 chat while the friend is away: seal a copy and hand it to everyone here.
 // With today's key of our chain; the old fixed key only for a friend who never had a chain.
 async function alsoCarry(channelId, post) {
-  if (!channelId.startsWith('direct:') || isOnline(channelId)) return
+  if (!channelId.startsWith('direct:') || isOnline(channelId) || isHeld(channelId)) return
   const contact = getContact(channelId.slice(7))
   if (!contact) return
   try {
@@ -857,7 +885,68 @@ const fresh = mailchain.freshExchange({
   write: (friendId, entry) => saveChains({ ...readChains(), [friendId]: entry }),
   send: (friendId, data) => sendDirect(`direct:${friendId}`, 'mbfresh', data),
   secretOf: (friendId) => getContact(friendId)?.pairSecret ?? null,
+  onEpoch: (friendId, epoch) => reseal(friendId, epoch).catch(() => {}),
 })
+
+// ---- Sealing a friendship (docs/WHO_CAN_READ.md, "Friends") ----------------------------------
+// A friendship whose secret someone else could know (paired with an older app, or introduced by
+// a friend, who made the secret) posts nothing to its room. The first time our phones are online
+// together they make a fresh key chain (above); its first key gives the next secret, we each
+// wait for the other in that secret's room, and the moment we meet there it's ours for good.
+
+const nextChan = (friendId) => `next:${friendId}`
+const isHeld = (channelId) => {
+  if (!channelId.startsWith('direct:')) return false
+  const c = getContact(channelId.slice(7))
+  return Boolean(c) && !c.sealed
+}
+// A post written while held: kept here (as our own slot's echo would have), published on sealing.
+function keepHeld(channelId, post) {
+  if (post.kind === 'got') return
+  const fresh = absorb(seenFor(channelId), app.me.userId, { posts: [post] }, 0)
+  if (!fresh.length) return
+  app.vault?.save(channelId, fresh).catch(() => {})
+  if (post.kind === 'unsend') purgeUnsent(channelId)
+  app.refresh()
+}
+holdWrites(isHeld, keepHeld)
+
+async function reseal(friendId, epoch) {
+  const c = getContact(friendId)
+  if (!c || c.sealed) return
+  const next = await resealedSecret(epoch, c.pairSecret)
+  if (c.next === next) return
+  await waitUnder(setNextSecret(friendId, next))
+}
+
+// Join the room of the next secret and wait for the friend there.
+async function waitUnder(contact) {
+  if (!contact?.next || contact.sealed) return
+  const id = nextChan(contact.userId)
+  await leaveChannel(id).catch(() => {}) // a newer secret replaces one we were waiting under
+  const channel = await directChannel(app.me.userId, { ...contact, pairSecret: contact.next })
+  channel.id = id
+  channel.handlers = {
+    onPresence: (here) => here && sealWith(contact.userId).catch(() => {}),
+    onFeed: () => {}, // nothing is posted here: once we meet, it becomes our 1:1 room
+  }
+  channel.reseed = () => {}
+  app.channels.set(id, channel)
+  joinChannel(channel, channel.handlers)
+}
+
+async function sealWith(friendId) {
+  const before = getContact(friendId)
+  if (!before?.next) return
+  const sealed = sealContact(friendId)
+  const channelId = `direct:${friendId}`
+  await leaveChannel(nextChan(friendId)).catch(() => {})
+  app.channels.delete(nextChan(friendId))
+  await leaveChannel(channelId).catch(() => {})
+  app.channels.delete(channelId)
+  await connect(sealed) // its reseed publishes what was kept while held
+  app.refresh()
+}
 
 // Someone arrived in a room: tell them which envelopes I have (they send what I lack, and v.v.).
 const offerEnvelopes = (channelId, userId) => relayPool.offer(channelId, userId)
@@ -1307,6 +1396,7 @@ function openChat(contact) {
         return items
       },
       getDelivered: () => getDelivered(channelId),
+      getHeld: () => isHeld(channelId),
       moved: contact.notice ?? '', // 'moved' | 'repaired' | ''
       onMovedSeen: () => {
         clearMoved(contact.userId)
@@ -1707,6 +1797,7 @@ function seedGroupSlot(gid) {
   })
     .then(() => shareFace(channelId))
     .then(() => shareBallotKey(gid))
+    .then(() => publishPostKey(gid))
     .then(() => shareName(gid))
     .catch(() => {})
 }
@@ -2889,7 +2980,14 @@ async function restoreFrom(backup, chatParts = []) {
   if (backup.me.face) setFace(backup.me.face)
   for (const c of backup.contacts) {
     try {
-      addContact({ userId: c.userId, name: c.name, pairSecret: c.pairSecret, via: c.via })
+      addContact({
+        userId: c.userId,
+        name: c.name,
+        pairSecret: c.pairSecret,
+        via: c.via,
+        sealed: c.sealed === true,
+      })
+      if (c.next && c.sealed !== true) setNextSecret(c.userId, c.next)
     } catch {
       // blocked or invalid: skip
     }
@@ -3019,17 +3117,22 @@ async function acceptMove(channelId, newId, data) {
   if (data?.from !== contact.userId || data?.to !== newId || isBlocked(newId)) return
   if (!(await checkMoveProof(contact.pairSecret, contact.userId, newId, data.proof))) return
   const commit = readMoveCommits()[contact.userId]
-  if (commit && !(await checkReveal(data.reveal, commit))) return
+  // Both proofs, always: the pair secret alone was once seen by others (QR, introducer).
+  if (!commit || !(await checkReveal(data.reveal, commit))) return
   await sendMoveOk(channelId, newId).catch(() => {}) // "noted": their new phone can stop asking
   await switchFriend(contact.userId, newId)
 }
 
 // A friend is on a new phone: same chat, new id. `pairSecret` (met again after a lost phone):
 // the one from scanning; otherwise it stays.
-async function switchFriend(friendId, newId, { pairSecret = null, notice = 'moved' } = {}) {
+async function switchFriend(
+  friendId,
+  newId,
+  { pairSecret = null, sealed = false, notice = 'moved' } = {},
+) {
   const contact = getContact(friendId)
   if (!contact) return
-  const moved = moveContact(friendId, newId, { pairSecret, notice })
+  const moved = moveContact(friendId, newId, { pairSecret, sealed, notice })
   forgetMoveCommit(friendId) // their new phone sends its own
   // Same pair secret: our key chain goes on. A new one: fresh keys when we're next online.
   const chains = readChains()
@@ -3055,6 +3158,10 @@ async function switchFriend(friendId, newId, { pairSecret = null, notice = 'move
   app.channels.delete(channelId)
   app.wordsById.delete(friendId)
   if (!app.channels.has(newChannelId)) await connect(moved)
+  // Waiting to seal our friendship: the room of the next secret is made from our ids too.
+  await leaveChannel(nextChan(friendId)).catch(() => {})
+  app.channels.delete(nextChan(friendId))
+  if (moved.next && !moved.sealed) waitUnder(moved).catch(() => {})
   if (app.openChannel === channelId) openChat(getContact(newId) ?? moved)
   else app.refresh()
 }
@@ -3066,6 +3173,7 @@ async function takeOverFriend(oldId, newContact) {
   // The old record (with the name I gave them) takes the place of the one just saved.
   await switchFriend(oldId, newContact.userId, {
     pairSecret: newContact.pairSecret,
+    sealed: newContact.sealed === true,
     notice: 'newphone',
   })
 }
@@ -3150,6 +3258,29 @@ async function publishCommits() {
     if (mine?.body.c === c && now - mine.ts < RESHARE_MS) continue
     await putSingleIn(channelId, makeMoveCommit(c, now)).catch(() => {})
   }
+}
+
+// My post key in each group, signed by my identity key (idproof.js): members who never see my
+// own record learn my key from this, and nobody else can vouch a key in my name.
+async function publishPostKey(gid) {
+  const g = getGroup(gid)
+  if (!g || g.endedAt || !app.keyProof) return
+  const channelId = gchan(gid)
+  const mine = myLatest(channelId, 'pkey')
+  if (mine?.body.k === app.postKey.pub && Date.now() - mine.ts < RESHARE_MS) return
+  await putSingleIn(channelId, makePostKey(app.postKey.pub, app.keyProof, Date.now()))
+}
+
+// Once, on update: keys learned only because another member vouched for them can't be trusted
+// (that member could have made them up). Each comes back from its owner's record or `pkey`.
+const PROVEN_KEYS_FLAG = 'campfire.keys-proven.v1'
+function forgetUnprovenKeys() {
+  if (read(PROVEN_KEYS_FLAG) === '1') return
+  for (const g of listGroups()) {
+    const mine = g.keys?.[app.me.userId]
+    saveGroup({ ...g, keys: mine ? { [app.me.userId]: mine } : {} })
+  }
+  write(PROVEN_KEYS_FLAG, '1')
 }
 
 // A restored phone: "I moved" in each group, for a month (re-shared like plans).
@@ -3776,7 +3907,8 @@ function groupFeed(gid, userId, slot) {
   for (const id of members) {
     const s = st.slots.get(id)
     if (s?.name) names[id] = s.name
-    if (s?.keys) keys = learnKeys(keys, id, s.keys, members).keys
+    // Only their own record counts for their key (others' vouches aren't proof: idproof.js).
+    if (s?.keys) keys = learnKeys(keys, id, s.keys, []).keys
   }
   const grew = members.length !== group.members.length
   const changed =
@@ -4208,7 +4340,7 @@ function answerInventory(gid, userId, inv) {
 
 // Carried posts and votes: verify every signature with the author's vouched post key.
 async function receiveCarried(gid, fromUserId, give) {
-  const group = getGroup(gid)
+  let group = getGroup(gid)
   if (!group?.members.includes(fromUserId) || !validGive(give)) return
   const channelId = gchan(gid)
   const seen = seenFor(channelId)
@@ -4218,6 +4350,18 @@ async function receiveCarried(gid, fromUserId, give) {
     give = { p: give.p.filter((p) => ENDED_KINDS.includes(p.kind)), v: [] }
   }
   const cutoff = forgetCutoff(channelId)
+  // Members' signed post keys first, so their other posts in this batch can be checked.
+  const learned = {}
+  for (const { a, ...post } of give.p) {
+    if (post.kind !== 'pkey' || !group.members.includes(a) || group.keys?.[a] === post.body?.k)
+      continue
+    const k = await keyFromPost(gid, a, post)
+    if (k) learned[a] = k
+  }
+  if (Object.keys(learned).length) {
+    const g = getGroup(gid)
+    if (g) group = saveGroup({ ...g, keys: { ...g.keys, ...learned } })
+  }
   const fresh = []
   for (const { a, ...post } of give.p) {
     const key = group.keys?.[a]

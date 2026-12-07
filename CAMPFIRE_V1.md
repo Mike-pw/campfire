@@ -242,7 +242,8 @@ carry them. Shared conventions:
 | `poll` | group | `{ pid, q, opts: [text], multi, open, closes, ring: [bkey], when? }` | ≤ 10 options; `multi` = several choices; `open` = members may add options; `closes` epoch ms (creator closes early with a newer version); `when: true` = "Find a time" (options are epoch-ms times; the winner can become a plan); `ring` = the members' ballot keys when the poll was made (only they can vote). Groups only: in a 1:1 chat the other person could always tell your vote. |
 | `popts` ① per poll | group | `{ poll: pollRef, opts: [[oid, text]] }` | Options added by members when `open` (≤ 20 in all). |
 | `bkey` ① | group | `{ pub }` | My ballot key's public half (ristretto255). The secret half never leaves my phone. |
-| `intro` | 1:1 | `{ iid, who, name, secret }` | "Meet Alex": sent by the introducer to both people; `secret` seeds their new private room. Both must accept. Contacts made this way are marked "introduced by …" and **can't be introduced onward** (one level). |
+| `pkey` ① | group | `{ k, j, s }` | My post-signing key `k`, signed (`s`) by my identity key `j` (the key my userId is made from). A member's key counts only from their own record or this post, never from someone else's vouch (docs/WHO_CAN_READ.md #4). |
+| `intro` | 1:1 | `{ iid, who, name, secret }` | "Meet Alex": sent by the introducer to both people; `secret` only opens their first room: nothing is posted there, and the first time both are online their phones replace it with a secret of their own (docs/WHO_CAN_READ.md #2). Both must accept. Contacts made this way are marked "introduced by …" and **can't be introduced onward** (one level). |
 | `link` | 1:1 | `{ devices: [userId] }` | "These are all my devices" (one you, many devices). Friends' apps accept the listed devices into the same conversation and show them as one person. |
 | `relays` ① | 1:1 | `{ urls: [wss URL] }` | Signalling relays that work for you, shared friend to friend (D6). ≤ 10. |
 
@@ -316,6 +317,15 @@ carry them. Shared conventions:
   group). Real decisions use **polls**, which are secret ballots (5.5).
 - **Q2. The security policy allows any secure websocket (`wss:`)**, so friends can share relay
   addresses that work (D6). Messages are end-to-end encrypted either way.
+
+- **Pairing and sealed friendships** (docs/WHO_CAN_READ.md): each `pair:hello` carries `dh`, a
+  one-time P-256 public key; the friendship's secret is
+  `derive('campfire/pair-dh/v1', ECDH, codeSecret, sorted pubs)`, so the QR's secret isn't kept.
+  A friendship without one (an older app, an introduction) is *not sealed*: nothing is posted to
+  its room until the two phones, online together, make a fresh key chain (`mb:fresh`) and move
+  to `derive('campfire/pair-reseal/v1', first chain key, start day, old secret)`, meeting under
+  it before switching. A move (`mv:hello`) always needs both the pair-secret proof and the
+  commitment reveal.
 
 ### 5.5 Secret ballots (polls and group votes) **[build]**
 

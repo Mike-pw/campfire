@@ -137,7 +137,8 @@ export const wantsFresh = (entry, today) => {
 }
 
 // The exchange, for one phone. deps: today() · read(friendId) entry · write(friendId, entry) ·
-// send(friendId, message) · secretOf(friendId) pair secret or null. One-time key pairs live in
+// send(friendId, message) · secretOf(friendId) pair secret or null · onEpoch(friendId, epoch)
+// optional, told of each new chain (main.js reseals older friendships from it). One-time key pairs live in
 // memory only. Rule: answer every message unless it already answers mine, so both sides end up
 // with both halves even if they start at once or the first message is lost.
 export function freshExchange(deps) {
@@ -150,9 +151,10 @@ export function freshExchange(deps) {
     return made
   }
   return {
-    async start(friendId) {
+    // `force`: even if we already made a chain today (a friendship waiting to be sealed).
+    async start(friendId, force = false) {
       const today = deps.today()
-      if (!wantsFresh(deps.read(friendId), today)) return
+      if (!force && !wantsFresh(deps.read(friendId), today)) return
       const { mine, day } = await mineFor(friendId, today)
       await deps.send(friendId, { pub: mine.pub, day, re: null })
     },
@@ -169,6 +171,7 @@ export function freshExchange(deps) {
         pairSecret,
       })
       deps.write(friendId, addEpoch(deps.read(friendId), epoch, today))
+      deps.onEpoch?.(friendId, epoch)
       if (data.re !== mine.pub) await deps.send(friendId, { pub: mine.pub, day, re: data.pub })
     },
   }

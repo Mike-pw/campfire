@@ -30,6 +30,9 @@ export function renderChat(
     friend,
     getTimeline,
     getDelivered,
+    // A friendship not sealed yet (main.js): what I write waits on this phone until our phones
+    // have been online together once.
+    getHeld = () => false,
     onSend,
     onReply,
     onEdit,
@@ -280,9 +283,11 @@ export function renderChat(
     const last = items.at(-1)
     const state =
       last && last.userId === me.userId
-        ? last.ts <= getDelivered()
-          ? 'Delivered'
-          : 'Sending…'
+        ? getHeld()
+          ? `Waiting here until you and ${friend.name} are online at the same time once`
+          : last.ts <= getDelivered()
+            ? 'Delivered'
+            : 'Sending…'
         : ''
     const sig = JSON.stringify([items.map((i) => [i.key, i.text, i.edited, i.reactions]), state])
     if (sig === shownSig) return
