@@ -37,6 +37,7 @@ export function renderHome(
     onSettings,
     onOpen,
     onStartGroup,
+    onGiveApp = null, // Android app: send Campfire to a friend's phone
     onNew, // (what, kind): + on Plans / Notes / Polls
     canPoll = false, // in at least one group
     onOpenGroup,
@@ -93,6 +94,15 @@ export function renderHome(
       { text: 'Add a friend', hint: 'Show your code to someone next to you', onclick: onAdd },
       { text: 'Scan a code', hint: "Join a friend or a group you're with", onclick: onScan },
       { text: 'Start a group', hint: 'Everyone scans one code, together', onclick: onStartGroup },
+      ...(onGiveApp
+        ? [
+            {
+              text: 'Give Campfire to a friend',
+              hint: 'Send the app straight to their phone, no internet needed',
+              onclick: onGiveApp,
+            },
+          ]
+        : []),
     ])
 
   // + does what the tab is about.

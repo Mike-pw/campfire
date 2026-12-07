@@ -280,6 +280,7 @@ import { keyFromPost, proveKey } from './idproof.js'
 import { resealedSecret } from './pairkeys.js'
 import {
   appVersionCode,
+  canShareApp,
   clearNotifications,
   confirmOwner,
   holdFlame,
@@ -289,9 +290,10 @@ import {
   addToCalendarNative,
   latestAppCode,
   openUpdate,
+  shareApp,
 } from './native.js'
 import { needsTheApp, platform } from './platform.js'
-import { renderGetApp } from './ui/getapp.js'
+import { renderGetApp, renderGiveApp } from './ui/getapp.js'
 import { startUptimeLog } from './uptime.js'
 import { openVault } from './vault.js'
 
@@ -1257,6 +1259,7 @@ function goHome() {
             onBack: goHome,
           }),
         ),
+      onGiveApp: canShareApp() ? openGiveApp : null,
       onOpenGroup: openGroup,
       onSearch: openSearch,
       onNew: newFromHome,
@@ -1417,6 +1420,11 @@ function openChat(contact) {
       onBack: goHome,
     })
   })
+}
+
+// Give Campfire to a friend who doesn't have it: the app itself, phone to phone.
+function openGiveApp() {
+  show((root) => renderGiveApp(root, { onShare: shareApp, onBack: goHome }))
 }
 
 function openJoining(code) {

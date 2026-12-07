@@ -351,7 +351,7 @@ group members' keys. A ballot proves "signed by *some* member" without saying wh
 
 | Platform | V1 app | How people get it |
 |---|---|---|
-| Android | Native app (Capacitor), release-signed, code bundled inside | Download from the website ("get the app" page); updates via the in-app card, later phone to phone |
+| Android | Native app (Capacitor), release-signed, code bundled inside | **Phone to phone:** + → "Give Campfire to a friend" sends the installed app through the share sheet (Quick Share, Bluetooth; no internet). Or the website ("get the app" page). Updates via the in-app card |
 | iPhone | Web app added to the Home Screen | Website → Share → Add to Home Screen |
 | Computers | Web app | Website |
 
