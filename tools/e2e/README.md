@@ -1,0 +1,17 @@
+# Cross-browser acceptance runs
+
+Real browsers (Playwright), real public relays, a preview build of the app. Each browser is a
+separate person with its own identity.
+
+```sh
+npm run build && npx vite preview --port 4179 --strictPort   # in the repo root
+cd tools/e2e && npm install --ignore-scripts=false && npx playwright install chromium webkit
+node pair.mjs chromium webkit            # pair, sealed, a message each way, "Delivered"
+node trio.mjs chromium webkit chromium   # + introduction (waits, then seals) and a group
+```
+
+`URL=… node pair.mjs …` points at another build. Screenshots land in `out/`.
+
+Limits on one machine with no relay fallback (the local preview has no `/api/turn`): Chromium
+is started with local addresses visible; two WebKits can't reach each other; Playwright's
+Firefox makes no WebRTC connections on macOS. Those pairs need real devices (docs/FINAL_TEST.md).
