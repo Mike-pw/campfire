@@ -93,6 +93,10 @@ way, "Delivered".
 | WebKit ↔ WebKit, on one Mac | Can't test here: both hide local addresses and the preview has no relay fallback. Needs two real devices.                      |
 | Firefox ↔ anything          | Can't test here: Playwright's Firefox makes no WebRTC connections on this Mac at all (not even to itself). Needs real Firefox. |
 
+Three people (`tools/e2e/trio.mjs`), with Ben in WebKit and, in another run, Ana in WebKit:
+pair, introduce → Ben's message waits while unsealed → both seal (about 1.5 s) → delivered →
+group "Band" by invites → posts reach everyone, 3 of 3 keys. Five runs out of five passed, with no page errors.
+
 The strict content policy holds in WebKit (one "refused stylesheet" warning came from
 Playwright's screenshot tool, not from Campfire).
 
