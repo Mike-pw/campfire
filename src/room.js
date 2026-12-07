@@ -6,7 +6,7 @@ import { randomBase64url } from './crypto.js'
 import { cleanSlot, prune, validate, withSingle } from './feed.js'
 import { cleanGroupSlot, validateGroupSlot } from './forum.js'
 import { nativeTurn } from './native.js'
-import { read } from './store.js'
+import { read, write } from './store.js'
 
 const MAX_ERRORS = 10
 const rooms = new Map() // channel.id -> { room, channel }
@@ -45,6 +45,11 @@ export async function ensureTurn() {
 // Hidden test switch: localStorage 'campfire.debug.relayOnly' = '1' forces every connection
 // through TURN (proves the relay works; also hides your IP from the other device).
 const relayOnly = () => read('campfire.debug.relayOnly') === '1'
+// Test switch for the final multi-phone test (D12, "TURN goes"): never use the TURN relay, so
+// the net panel shows whether phones on different networks still connect directly.
+const NO_TURN_KEY = 'campfire.test.noTurn'
+export const noTurn = () => read(NO_TURN_KEY) === '1'
+export const setNoTurn = (on) => write(NO_TURN_KEY, on ? '1' : '0')
 
 // The relays in use: the built-in list plus up to MAX_EXTRA_RELAYS that friends recommended (D6),
 // set once at startup before any room is joined.
@@ -66,7 +71,7 @@ function roomConfig(password, relays = relayList, maxUsers = 2, relayThroughPeer
   // Groups: members who can't connect directly reach each other through members who can
   // (Trystero scale(): multi-hop, still signed + encrypted end to end). Spec v4 D1.
   if (relayThroughPeers) config.use = [scale()]
-  if (turn.servers.length) config.turnConfig = turn.servers
+  if (turn.servers.length && !noTurn()) config.turnConfig = turn.servers
   if (relayOnly()) config.rtcConfig = { iceTransportPolicy: 'relay' }
   return config
 }
@@ -475,7 +480,11 @@ export async function getNetInfo() {
     const state = !socket ? 'not connected' : socket.readyState === 1 ? 'connected' : 'connecting'
     return { url, state }
   })
-  const turnStatus = relayOnly() ? `${turn.status} (relay-only test mode)` : turn.status
+  const turnStatus = relayOnly()
+    ? `${turn.status} (relay-only test mode)`
+    : noTurn()
+      ? 'off (test: direct connections only)'
+      : turn.status
   return { self, relays, turn: turnStatus, channels, errors: [...errors], unexpectedPeers }
 }
 
