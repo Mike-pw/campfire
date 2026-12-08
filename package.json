@@ -7,10 +7,10 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
+    "dev": "patch-package --error-on-fail && vite",
+    "build": "patch-package --error-on-fail && vite build",
     "preview": "vite preview",
-    "test": "vitest",
+    "test": "patch-package --error-on-fail && vitest",
     "lint": "eslint .",
     "format": "prettier --write .",
     "icons": "pwa-assets-generator",
