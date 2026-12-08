@@ -1,75 +1,193 @@
-# Campfire
+<p align="center">
+  <img src="public/logo.svg" alt="" width="84" height="84" />
+</p>
 
-Peer-to-peer messenger where identity is verified in person by friends. Devices create the distributed network. No servers, accounts or bots.
+<h1 align="center">Campfire</h1>
 
-A messenger for people who have **met in person**. You add someone by scanning a code on their
-phone while you're together. Messages go phone to phone, end-to-end encrypted, and live only on
-the devices of the people in the conversation. There are no accounts, no phone numbers and no
-servers that hold messages: the people using Campfire are its network.
+<p align="center">
+  <strong>A messenger you can only join in person.</strong><br />
+  No accounts, no phone numbers, no servers holding your messages.<br />
+  The people using it are the network.
+</p>
 
-- **Web app (PWA):** https://campfire.mknoel88.workers.dev
-- **Android app:** opening the site in an Android browser offers the download
-  (`/campfire.apk`). The app runs the same code, bundled inside it.
+<p align="center">
+  <a href="https://campfire.mknoel88.workers.dev"><strong>Try the web app</strong></a> ·
+  <a href="#android-app">Android app</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="docs/WHO_CAN_READ.md">Who can read what</a>
+</p>
 
-> **Status:** V1 is being built against a locked spec, [CAMPFIRE_V1.md](CAMPFIRE_V1.md) (guiding
-> principles, message formats, limits, and what's left). There has been no outside security
-> audit. Our own privacy check is in [docs/PRIVACY_AUDIT.md](docs/PRIVACY_AUDIT.md). Ideas for
-> after V1 are in [docs/FUTURE.md](docs/FUTURE.md). `CAMPFIRE_HANDOFF.md` and
-> `CAMPFIRE_CHANGES_v2–v4.md` are earlier specs, kept as history.
+<p align="center">
+  <img src="docs/screenshots/compare-words.png" alt="Pairing: both phones show the same three words, read aloud to check" width="200" />
+  &nbsp;
+  <img src="docs/screenshots/chat.png" alt="A 1:1 chat between Maya and Sam, Delivered" width="200" />
+  &nbsp;
+  <img src="docs/screenshots/group.png" alt="A group called Friday fire with three posts" width="200" />
+  &nbsp;
+  <img src="docs/screenshots/network.png" alt="We are the network: phones carry sealed messages for each other" width="200" />
+</p>
 
-## What it does
+You add a friend by **scanning a code on their phone while you're together**, and reading three
+words aloud to check nobody is in between. From then on, messages go **phone to phone**,
+end-to-end encrypted, and live only on the devices of the people in the conversation. When your
+friend is offline, **other people's phones carry a sealed copy** until they're back, without
+being able to read it.
 
-- **Chats:** 1:1 with friends you paired with in person, and groups (up to 150, Dunbar's number)
-  formed in person or by a friend vouching for someone. Replies, reactions, link previews shown as
-  the site's name, unsend. Messages are kept 1, 7 or 30 days, then they fade.
-- **Plans:** times and places, repeating plans, "Going", who's bringing what, special days
-  (birthdays, anniversaries) with memories, "come by", and "Find a day".
-- **Notes:** Text and List types (drag to reorder, swipe to remove), wish lists where claims are
-  hidden from the person they're for, and "Up for grabs / Looking for" lists.
-- **Polls and decisions:** secret ballots (nobody, not even the poll's creator, can see who voted
-  what).
-- **Small building blocks:** chip in, draws (raffles, Secret Santa, who makes supper),
-  "Surprise for…" (a hidden space for everyone except one person), pins, and time capsules
-  (sealed until a date, then opened together).
-- **Personal:** your own plans, notes and lists, only on your phone.
-- **Search everything:** groups, names, titles, notes and lists, all searched on the phone.
-- **Calm by design:** no read receipts, no online status, no typing indicators, no
-  notifications, no feeds or streaks. Group posts can be marked "Helpful", and a calm sort lets
-  helpful posts rise a little, not win a popularity contest.
-- **Recovery and moving phones:** your backup is split into pieces held by 2 or 3 friends.
-  Moving to a new phone tells friends and groups, with 7 days to say "That's not me".
+Nobody can message you unless you've met them. No read receipts, no typing indicators, no "last
+seen". There's no company in the middle to sell your data, because there's no company in
+the middle.
 
-## How it works (in short)
+---
 
-- **Finding each other:** phones meet through Nostr relays (public servers), which only see
-  scrambled room names and encrypted connection offers. Then they connect directly with WebRTC.
-  When a network blocks direct connections, a Cloudflare TURN server forwards the encrypted
-  traffic. Replacing the public relays with friends' phones is the next big step
-  (CAMPFIRE_V1.md 8b).
-- **Friends carry for friends:** your friends' phones pass along group posts and sealed 1:1
-  envelopes for people who are away, so messages arrive even if you're never online at the same
-  time. Everything is signed by its author, so nothing can be forged or changed on the way.
-- **On the phone:** messages, contacts, groups, and all bookkeeping that names a friend or group
-  are encrypted in IndexedDB. The key is one the browser won't let anyone export. See
-  [docs/PRIVACY_AUDIT.md](docs/PRIVACY_AUDIT.md) for exactly what is stored and what leaves the
-  phone.
-- **Stack:** Vite + vanilla JS PWA, [Trystero](https://github.com/dmotz/trystero) for WebRTC
-  rooms, WebCrypto (AES-GCM, ECDSA, HKDF), ristretto255 for secret ballots, Shamir secret sharing
-  for recovery and time capsules, Capacitor for Android, and a small Cloudflare Worker for TURN
-  credentials.
+## Why it's different
 
-## Dev setup
+|                         | Typical messenger                        | Campfire                                                           |
+| ----------------------- | ---------------------------------------- | ------------------------------------------------------------------ |
+| **Who can reach you**   | Anyone with your number or username      | Only people you've met and scanned, in person                      |
+| **Where messages live** | The company's servers                    | Only on the phones in the conversation                             |
+| **Who delivers them**   | The company's data centers               | Your phones, and sealed copies carried by other users' phones      |
+| **Proving who's who**   | The company vouches                      | Three words you compare face to face                               |
+| **What others learn**   | Read receipts, online, typing, last seen | Only "Delivered" (it reached their phone, not that they read it)   |
+| **Lose your phone**     | Recover from the cloud                   | Your friends know your face: meet, scan, carry on in the same chat |
+
+## How it works
+
+### Meeting
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant M as Maya's phone
+    participant R as Public relays
+    participant S as Sam's phone
+    M->>M: Show a live QR code (changes every 5 s)
+    S->>M: Scan it, in person
+    M-->>R: "Looking for room a7f3…" (scrambled name)
+    S-->>R: "Looking for room a7f3…"
+    R-->>M: Encrypted connection offer
+    M->>S: Direct, encrypted link (WebRTC)
+    M->>S: One-time keys (ECDH)
+    Note over M,S: Both show the same three words.<br/>Read aloud, tap "They match".
+    Note over M,S: Friendship sealed with a secret<br/>made by these two phones only
+```
+
+The relays only help two phones find each other. They see scrambled room names and encrypted
+connection offers, never a message. A photo of the QR code is useless: it goes stale in seconds,
+and the friendship's real secret comes from a key exchange between the two phones.
+
+### Talking
+
+```mermaid
+flowchart LR
+    M(["📱 Maya"])
+    S(["📱 Sam"])
+    J(["📱 Jo<br/>(anyone online)"])
+    M == "both online: direct, end-to-end encrypted" ==> S
+    M -. "Sam away: a sealed envelope" .-> J
+    J -. "passed on when Sam is back<br/>(Jo can't read it)" .-> S
+```
+
+When both phones are online, messages go straight across. When they aren't, phones that are
+online carry **sealed envelopes**: encrypted with a key only the two friends hold, a key that
+changes every day (so an old leak can't open new messages), and signed, so a carrier can't change
+or forge anything. It's a bit like a VPN tunnel where the tunnel is made of other people's
+phones, and a bit like BitTorrent in that the more people use it, the better it works.
+
+Groups (up to 150 people, Dunbar's number) work the same way: there's no shared group room.
+Every post is signed by its author and travels only over private links between members.
+
+## Problems worth solving
+
+Some of the parts that took the most thought:
+
+- **A QR code that can't be screenshotted.** The pairing code re-draws every 5 seconds with a
+  tag only the live screen can make. A forwarded photo is rejected, and the person showing the
+  code is told someone tried an old copy.
+- **Seeing the code isn't enough.** The code's secret only gets two phones talking. The
+  friendship's secret is mixed from a fresh key exchange between them, so a shoulder-surfer gets
+  nothing. Friends _introduced_ by a mutual friend start "unsealed": nothing is sent until their
+  two phones meet online once and make a new secret the introducer never saw.
+- **Secret ballots with no trusted counter.** Polls use linkable ring signatures (LSAG over
+  ristretto255, the idea behind Monero's private transactions): a vote proves "one of the members"
+  without saying which, and each member counts once. Not even the poll's creator can see who
+  voted what.
+- **Time capsules.** A group seals a message until a date. The key is split among the members
+  (Shamir secret sharing), so no single phone, not even the author's, can open it early.
+- **Nobody can post as you.** Your phone's identity key, which the browser won't let anyone
+  export, signs the key you post with. A group member can't slip in a fake key under your name.
+- **Moving phones without a backdoor.** No cloud backup and no recovery service means nobody
+  else can take over your account. Moving to a new phone is a hand-off between the two phones
+  (scan, compare words, confirm with your screen lock), then friends switch on proofs only the
+  old phone could hand over. Lost phone? Meet your friends again; each one decides, in person.
+- **Handing someone the app.** On Android, Campfire can send itself to a friend's phone over
+  Quick Share or Bluetooth, no internet or app store needed. In-person, all the way down.
+- **Calm by design.** No read receipts, typing indicators, "last seen", notifications, feeds,
+  streaks or likes. Group posts can be marked "Helpful" or "Not sure", about the information,
+  never a ranking of people.
+
+Every claim here is checked in [docs/WHO_CAN_READ.md](docs/WHO_CAN_READ.md) (who can read and who
+can impersonate, path by path) and [docs/PRIVACY_AUDIT.md](docs/PRIVACY_AUDIT.md) (what is
+stored, and what leaves the phone).
+
+## What you can do with it
+
+- **Chat** 1:1 and in groups. Replies, reactions, unsend. Messages fade after 1, 7 or 30 days.
+- **Plans:** times and places, repeating plans, "Going", rides, who's bringing what, "come by",
+  "find a day", birthdays and anniversaries.
+- **Notes and lists:** text notes, checklists (drag to reorder), wish lists where claims are
+  hidden from the person they're for, "up for grabs / looking for".
+- **Decide together:** secret-ballot polls, chip in, draws (raffles, Secret Santa), surprises
+  hidden from one person, time capsules.
+- **Personal space** for your own plans and notes, and search across everything, on the phone.
+
+## Status
+
+Campfire V1 is feature-complete against a locked spec ([CAMPFIRE_V1.md](CAMPFIRE_V1.md)) and in
+final multi-device testing ([docs/FINAL_TEST.md](docs/FINAL_TEST.md)). It's a portfolio project:
+there has been no outside security audit, and the honest limits are below.
+
+**Numbers:** about 18,000 lines of vanilla JavaScript with no UI framework, 368 unit tests,
+cross-browser acceptance runs with Playwright (Chrome and WebKit), a strict Content Security
+Policy, and a native Android app.
+
+---
+
+## Technical details
+
+### Stack
+
+- **App:** Vite + vanilla JS, installable as a PWA. Text only ever reaches the page through
+  `textContent`; ESLint bans `innerHTML`, `Math.random` and `console` in `src/`.
+- **Network:** [Trystero](https://github.com/dmotz/trystero) for WebRTC rooms, with Nostr relays
+  for finding each other (patched in `patches/` so each room gets its own peer id at the relays).
+  A Cloudflare TURN server forwards encrypted traffic when a network blocks direct connections.
+- **Crypto:** WebCrypto (AES-GCM, ECDSA and ECDH P-256, HKDF), LSAG ring signatures over
+  ristretto255 ([@noble/curves](https://github.com/paulmillr/noble-curves)), Shamir secret
+  sharing.
+- **On the phone:** messages, contacts and groups are encrypted in IndexedDB with a key the
+  browser won't export.
+- **Android:** Capacitor, with the app's code bundled inside, plus a small native plugin.
+- **Hosting:** a Cloudflare Worker that serves the static build, with one endpoint
+  (`/api/turn`) that hands out short-lived TURN credentials.
+
+### Dev setup
 
 Requires Node 22+ (see `.nvmrc`).
 
 ```bash
-npm ci            # install scripts are disabled (.npmrc ignore-scripts=true) on purpose
-npm run dev       # http://localhost:5173/  (no CSP in dev; Vite injects styles via JS)
-npm test -- --run # unit tests (vitest, ~320 tests)
-npm run lint      # ESLint, incl. bans on innerHTML, Math.random, console in src/
-npm run build && npx vite preview   # production build WITH the CSP — check the console is clean
+npm ci            # dependency install scripts are off (.npmrc), on purpose
+npm run dev       # http://localhost:5173/  (no CSP in dev)
+npm test -- --run # 368 unit tests (vitest)
+npm run lint      # ESLint
+npm run build && npx vite preview   # production build WITH the CSP: check the console is clean
 npm run icons     # regenerate PWA icons from public/logo.svg (PNGs are committed)
 ```
+
+`dev`, `test` and `build` apply our Trystero patch (`patch-package`) themselves, since install
+scripts never run.
+
+**Cross-browser runs** (real browsers, real relays): see [tools/e2e/](tools/e2e/README.md).
+`shots.mjs` there also makes the screenshots above.
 
 **On an Android phone** (a LAN IP is not a secure context, so WebCrypto and the service worker
 would fail): enable USB debugging, plug in, then
@@ -82,15 +200,15 @@ adb reverse tcp:5173 tcp:5173
 and open `http://localhost:5173/` in the phone's Chrome. Debug from desktop Chrome at
 `chrome://inspect`. To simulate a second person on one laptop, use a Private/Incognito window.
 
-## Hosting: Cloudflare (Workers static assets)
+### Hosting: Cloudflare (Workers static assets)
 
 Production: **https://campfire.mknoel88.workers.dev/** (`CANONICAL_ORIGIN` in
-[src/config.js](src/config.js)). The site is static and served from the origin root.
+[src/config.js](src/config.js)).
 
-It's a Git-connected Cloudflare **Worker** named `campfire` (Workers Builds) that serves `dist/`
-as static assets. The configuration lives in [wrangler.jsonc](wrangler.jsonc): no Worker code,
-just the assets directory, `workers.dev` on, per-branch preview URLs on, and Wrangler telemetry
-off. Cloudflare applies `dist/_headers` natively.
+A Git-connected Cloudflare **Worker** named `campfire` (Workers Builds) serves `dist/` as static
+assets. Worker code ([worker/](worker/)) runs only for `/api/*`. The configuration is in
+[wrangler.jsonc](wrangler.jsonc): `workers.dev` on, per-branch preview URLs on, Wrangler
+telemetry off, dashboard secrets kept on deploy.
 
 | Setting           | Value                                                 |
 | ----------------- | ----------------------------------------------------- |
@@ -102,62 +220,52 @@ off. Cloudflare applies `dist/_headers` natively.
 
 - Pushing to `main` deploys production. Merging a PR = deploying it.
 - `wrangler` is pinned exactly in `devDependencies`, so builds never fetch an unpinned deploy
-  tool. Install scripts stay disabled: an assets-only deploy needs neither `esbuild` nor
-  `workerd` binaries (verified with `npx wrangler deploy --dry-run`).
-- Branch previews: Worker → Settings → Build → Branch control.
-- GitHub Actions (`.github/workflows/ci.yml`) only runs tests, lint and a build on PRs; it never
+  tool.
+- GitHub Actions (`.github/workflows/ci.yml`) runs tests, lint and a build on PRs; it never
   deploys.
 
-### Security headers
+#### Security headers
 
-The build writes `dist/_headers` (Cloudflare `_headers` format) for all routes:
-Content-Security-Policy (with `frame-ancestors 'none'`), `X-Content-Type-Options: nosniff`,
-`Referrer-Policy: no-referrer`, `Permissions-Policy`, and `Cross-Origin-Opener-Policy`. The same
-CSP (minus `frame-ancestors`, which meta tags ignore) is also injected into `index.html` as a
-fallback, and the app refuses to run inside a frame.
+The build writes `dist/_headers` for all routes: Content-Security-Policy (with
+`frame-ancestors 'none'`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
+`Permissions-Policy`, and `Cross-Origin-Opener-Policy`. The same CSP (minus `frame-ancestors`,
+which meta tags ignore) is also in `index.html`, and the app refuses to run inside a frame.
 
-Both are generated from the single `RELAYS` list in [src/config.js](src/config.js): the relays
-the app connects to are exactly the ones the CSP allows. Changing relays means a new build.
-Note that WebRTC/STUN traffic is not governed by CSP `connect-src`.
+Both come from the single `RELAYS` list in [src/config.js](src/config.js): the relays the app
+connects to are exactly the ones the CSP allows. WebRTC/STUN traffic is not governed by CSP
+`connect-src`.
 
-### TURN relay fallback (one-time setup)
+#### TURN relay fallback (one-time setup)
 
 Some networks (mobile carriers, some home routers) can't make a direct device-to-device
 connection. Then the encrypted connection goes through a Cloudflare TURN relay, which only
-forwards encrypted packets. The Worker's `POST /api/turn` (code in [worker/](worker/)) hands the
-app short-lived credentials; the long-lived key never leaves Cloudflare.
+forwards encrypted packets. `POST /api/turn` hands the app short-lived credentials; the
+long-lived key never leaves Cloudflare.
 
 1. Cloudflare dashboard → **Realtime → TURN Server → Create**. Note the **Key ID** and **API token**.
-2. Add two **secrets** — easiest from a terminal, which always creates real secrets:
-   `npx wrangler secret put TURN_TOKEN_ID` and `npx wrangler secret put TURN_API_TOKEN`.
-   Or Workers & Pages → **campfire → Settings → Variables and Secrets** → add two **secrets**:
-   `TURN_TOKEN_ID` (the TURN **Key ID**) and `TURN_API_TOKEN` (its **API token**). Use type
-   **Secret**, not plain text: `wrangler deploy` removes plain-text dashboard variables on every
-   deploy, while secrets persist (and are encrypted). Never put them in code or chat.
-3. Redeploy (or wait for the next push). **Settings → Connection details** should say
-   `TURN relay fallback: available`.
+2. Add them as **secrets**: `npx wrangler secret put TURN_TOKEN_ID` and
+   `npx wrangler secret put TURN_API_TOKEN`. (Plain-text dashboard variables are removed on
+   deploy; secrets persist.) Never put them in code or chat.
+3. Redeploy. **Settings → Connection details** should say `TURN relay fallback: available`.
 
-Without the secrets the app still works, with direct connections only (`not configured`).
-To prove the relay works, set `localStorage['campfire.debug.relayOnly'] = '1'` in DevTools on both
-sides and reload: Connection details should show `relayed (TURN)`. Remove the key to go back.
+Without the secrets the app still works, with direct connections only. To prove the relay works,
+set `localStorage['campfire.debug.relayOnly'] = '1'` on both sides and reload: Connection details
+shows `relayed (TURN)`. **Settings → Connection details → "Test: direct connections only"** does
+the opposite, to see how often phones connect without it.
 
-## Your identity is tied to the web address
+### Your identity is tied to the web address
 
 Campfire keeps your identity key and your contacts in the browser's storage for one web address
-(`CANONICAL_ORIGIN` in [src/config.js](src/config.js)). That has two consequences:
+(`CANONICAL_ORIGIN`). So:
 
 - **Previews and localhost are separate identities.** Any build not served from the real address
-  shows a "Preview build" banner. Don't pair with real friends there: those contacts exist only
-  on that preview address.
-- **Changing the address means everyone re-pairs.** Moving to a new domain (or renaming
-  the `workers.dev` subdomain) starts everyone with a fresh identity and an empty contact list. Pick the
-  address once.
+  shows a "Preview build" banner. Don't pair with real friends there.
+- **Changing the address means everyone re-pairs.** Pick the address once.
 
-To move to a new phone, use Settings → Recovery: the new phone gets your friends and groups back
-from friends who hold pieces of your backup (or from the old phone), and tells everyone you
-moved.
+Moving to a new phone: **"Moving from another phone?"** on the new one, then scan its code with
+the old one ([docs/MOVING_PHONES.md](docs/MOVING_PHONES.md)).
 
-## Android app
+### Android app
 
 A Capacitor app with the web app's code **bundled inside** (`webDir: dist`), so it doesn't depend
 on the website to run. It serves that code from the same address (`server.hostname` = the
@@ -165,10 +273,11 @@ Workers host), so the app keeps one identity across updates. Native parts are in
 `android/app/src/main/java/app/campfire/poc/`:
 
 - `KeepFireService.java`: a small foreground service, so the phone keeps carrying for friends
-  with the screen off. With **Hold the flame** on, it also keeps Campfire itself running in the
+  with the screen off. With **Hold the flame** on, it also keeps Campfire running in the
   background.
-- `CampfirePlugin.java`: confirming it's you with the screen lock (for recovery), and adding
-  plans to the phone's calendar (including repeating ones).
+- `CampfirePlugin.java`: confirming it's you with the screen lock (moving phones), adding plans
+  to the calendar, sending the app itself to a friend (FileProvider + share sheet), the pairing
+  code over NFC, and updates.
 
 App data is never backed up to the cloud (`allowBackup=false`, and the data extraction rules
 exclude everything). When a newer APK is published (`LATEST_APK_CODE` in `src/config.js`), the
@@ -184,24 +293,19 @@ cd android && ./gradlew assembleDebug
 # → android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Install on a phone with USB debugging on: `adb install -r android/app/build/outputs/apk/debug/app-debug.apk`.
-The app is a separate install from the browser PWA: it has its own identity, so pair again.
+Install with USB debugging on: `adb install -r <apk>`. **Never uninstall** a phone you use: that
+deletes its identity. The app is a separate install from the browser PWA, with its own identity.
 
-**Overnight test:** pair the phone app with Campfire in a browser on the Mac, leave both
-running, phone screen off, Mac awake. In the morning, Settings → Connection details → Uptime
-shows how much of the night the phone app stayed alive and reachable; Android Settings →
-Battery shows its battery use.
-
-## Android release key (backup and restore)
+#### Release key (backup and restore)
 
 Release builds are signed with a key that lives only in `~/.campfire-release/` on the
 maintainer's Mac (`campfire-release.jks` + `keystore.properties`, never in this repo). Android
 only accepts updates signed with the same key, so **losing it means everyone has to uninstall
-and reinstall**. A text backup is kept in the maintainer's password manager (Secure Note).
+and reinstall**. A text backup is kept in the maintainer's password manager.
 
 To restore on a new machine: create `~/.campfire-release/`, paste the `keystore.properties`
-section into `~/.campfire-release/keystore.properties` (fix `storeFile` to the new home
-folder path), and decode the key:
+section into `~/.campfire-release/keystore.properties` (fix `storeFile` to the new home folder
+path), and decode the key:
 
 ```sh
 mkdir -p ~/.campfire-release && chmod 700 ~/.campfire-release
@@ -215,52 +319,60 @@ Release build: bump `versionCode` / `versionName` in `android/app/build.gradle`,
 `android/app/build/outputs/apk/release/app-release.apk` to `public/campfire.apk`, and raise
 `LATEST_APK_CODE` in `src/config.js` to the new `versionCode`, all in the same PR.
 
-## Known limitations
+### Honest limits
 
-- **Moving messages needs someone online.** A message goes directly when both phones are
-  online. Otherwise friends' phones carry it (group posts, and sealed 1:1 envelopes kept for
-  7 days). If nobody who could carry it is online, it waits until someone is.
-- **Forget / Remove only affect your device.** Your friend keeps their own copy until their
-  setting deletes it.
-- **Encryption on the phone** protects against copying the phone's storage, **not** against
-  someone using your unlocked phone with Campfire open (same as other messengers).
-- **Clearing the browser's site data** deletes identity, friends and messages, unless you set up
-  recovery with friends.
-- **Leaving a group** only removes it from your device. There is no "kick": a new group is a new
+- **Delivery needs someone online.** Directly when both phones are online; otherwise through
+  carriers (group posts, and sealed 1:1 envelopes kept for 7 days). If nobody is online, it waits.
+- **Who talks to whom** can be guessed by carriers and relays from timing and envelope tags.
+  Hiding that is future work.
+- **The web version** loads its code from the website each time, so whoever controls the site
+  controls that code. The Android app has its code built in.
+- **Connected right now** is visible to friends in a diagnostics panel (Settings → Connection
+  details), since their phone is talking to yours. The chats themselves show no presence.
+- **Encryption on the phone** protects against copying the phone's storage, not against someone
+  using your unlocked phone.
+- **Clearing the browser's site data** deletes identity, friends and messages. There's no cloud
+  copy, by design.
+- **Forget / Remove / Leave** only affect your device. There is no "kick": a new group is a new
   ceremony.
-- **The Nostr relays can link a session's rooms:** one device uses the same random session id in
-  every room it joins. They still can't tell who you are or what the rooms are. Fixing this is
-  part of the plan to replace the relays (docs/PRIVACY_AUDIT.md).
 - More in [CAMPFIRE_V1.md](CAMPFIRE_V1.md) sections 3 and 8.
 
-## Outside services
+### Outside services
 
 - **Cloudflare (Workers static assets):** serves the static files.
-- **Nostr relays** (`RELAYS` in `src/config.js`): used by Trystero only to exchange encrypted
-  connection offers; message content never passes through them.
+- **Nostr relays** (`RELAYS` in `src/config.js`): used only to exchange encrypted connection
+  offers; message content never passes through them.
 - **STUN** (Trystero defaults: Google and Cloudflare): helps devices find a direct route.
 - **Cloudflare TURN** (via `/api/turn`): relays encrypted traffic only when no direct route exists.
 
-What each one can and can't see, with evidence: [docs/PRIVACY_AUDIT.md](docs/PRIVACY_AUDIT.md).
+What each one can and can't see: [docs/PRIVACY_AUDIT.md](docs/PRIVACY_AUDIT.md).
 
-## Going public later
+### Docs
 
-1. Scan the history for secrets, then make the GitHub repo public.
-2. Either keep Cloudflare (recommended: it can send the real security headers), or move to
-   GitHub Pages. GitHub Pages can't send headers, so you'd lose `_headers` and rely on the meta
-   CSP + the frame-busting check only. You'd also need to set `base` to `/<repo>/` if not
-   served from a domain root.
+| Doc                                            | What's in it                                                  |
+| ---------------------------------------------- | ------------------------------------------------------------- |
+| [CAMPFIRE_V1.md](CAMPFIRE_V1.md)               | The locked V1 spec: principles, message formats, limits       |
+| [docs/WHO_CAN_READ.md](docs/WHO_CAN_READ.md)   | Who can read and who can impersonate, path by path            |
+| [docs/PRIVACY_AUDIT.md](docs/PRIVACY_AUDIT.md) | What is stored on the phone and what leaves it                |
+| [docs/MOVING_PHONES.md](docs/MOVING_PHONES.md) | Moving phones, and losing one (why there's no cloud recovery) |
+| [docs/CHANGING_KEYS.md](docs/CHANGING_KEYS.md) | The daily key chain for carried messages                      |
+| [docs/GROUP_KEYS.md](docs/GROUP_KEYS.md)       | How group members' keys are learned and trusted               |
+| [docs/FINAL_TEST.md](docs/FINAL_TEST.md)       | The multi-device acceptance checklist                         |
+| [docs/FUTURE.md](docs/FUTURE.md)               | Ideas for after V1                                            |
 
-## Field notes
+`CAMPFIRE_HANDOFF.md` and `CAMPFIRE_CHANGES_v2–v4.md` are earlier specs, kept as history.
 
-Real-device results (spec §12). Path = what Connection details reports.
+### Field notes
 
-| Date       | Devices                                  | Networks                                   | Result                                                                                                    |
-| ---------- | ---------------------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| 2026-11-20 | Android phone ↔ desktop Chrome (2 sites) | different networks                         | Paired; words shown both sides                                                                            |
-| 2026-11-20 | Android phone ↔ MacBook (Chrome)         | same home Wi-Fi                            | **Fail before TURN**: found each other, `peer-connect-failed` (no direct path)                            |
-| 2026-11-20 | Android phone ↔ MacBook (Chrome)         | phone on mobile data, laptop on home Wi-Fi | **Fail before TURN**: same `peer-connect-failed` (carrier NAT)                                            |
-| 2026-11-20 | Android phone ↔ MacBook (Chrome)         | phone on mobile data, laptop on home Wi-Fi | **Pass with Cloudflare TURN**: paired, both see here/away; contacts persist and reconnect after reopening |
+Real-device results. Path = what Connection details reports.
+
+| Date       | Devices                                    | Networks                                   | Result                                                                                                    |
+| ---------- | ------------------------------------------ | ------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| 2026-11-20 | Android phone ↔ desktop Chrome (2 sites)   | different networks                         | Paired; words shown both sides                                                                            |
+| 2026-11-20 | Android phone ↔ MacBook (Chrome)           | same home Wi-Fi                            | **Fail before TURN**: found each other, `peer-connect-failed` (no direct path)                            |
+| 2026-11-20 | Android phone ↔ MacBook (Chrome)           | phone on mobile data, laptop on home Wi-Fi | **Fail before TURN**: same `peer-connect-failed` (carrier NAT)                                            |
+| 2026-11-20 | Android phone ↔ MacBook (Chrome)           | phone on mobile data, laptop on home Wi-Fi | **Pass with Cloudflare TURN**: paired, both see here/away; contacts persist and reconnect after reopening |
+| 2026-12-07 | Chrome ↔ WebKit, three people (Playwright) | one Mac, public relays                     | **Pass**: pairing sealed, introduction waits then seals, group posts reach everyone (5 runs out of 5)     |
 
 Lessons:
 

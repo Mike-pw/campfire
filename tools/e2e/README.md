@@ -15,3 +15,6 @@ node trio.mjs chromium webkit chromium   # + introduction (waits, then seals) an
 Limits on one machine with no relay fallback (the local preview has no `/api/turn`): Chromium
 is started with local addresses visible; two WebKits can't reach each other; Playwright's
 Firefox makes no WebRTC connections on macOS. Those pairs need real devices (docs/FINAL_TEST.md).
+
+`node shots.mjs` remakes the README screenshots in `docs/screenshots/` (Maya, Sam and Jo pair,
+chat and start a group; the preview banner and install button are left out of the shots).
