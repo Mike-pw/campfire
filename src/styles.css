@@ -1490,6 +1490,12 @@ a.btn {
   flex: none;
   accent-color: var(--accent);
 }
+/* A library's lines are the point: show them whole, long links broken anywhere. */
+.library .list-item .row-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .list-item.done .row-title {
   text-decoration: line-through;
   opacity: 0.6;

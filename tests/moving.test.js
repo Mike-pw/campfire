@@ -10,6 +10,7 @@ import {
   moveReveal,
   newMoveSecret,
   openMove,
+  validBackup,
   openHandover,
   sealMove,
   sealHandover,
@@ -50,6 +51,15 @@ const backup = makeBackup(
 )
 
 describe('handing everything over to a new phone', () => {
+  it('libraries this phone keeps go along (and nothing when there are none)', () => {
+    expect(backup.kept).toBeUndefined()
+    const snap = { title: 'Welding', lines: [[ME, 'abcdefghijkl', 'tack jig', NOW]], gone: [] }
+    const id = `group:${'g'.repeat(16)}|${ME}:abcdefghijkl`
+    const withKept = makeBackup({ ...backup, contacts: [], kept: { [id]: snap } }, NOW)
+    expect(withKept.kept).toEqual({ [id]: snap })
+    expect(validBackup(withKept)).toBe(true)
+  })
+
   it('only the phone showing the code can open it', async () => {
     const session = randomBase64url(32)
     const sealed = await sealHandover(session, backup)

@@ -8,6 +8,7 @@ npm run build && npx vite preview --port 4179 --strictPort   # in the repo root
 cd tools/e2e && npm install --ignore-scripts=false && npx playwright install chromium webkit
 node pair.mjs chromium webkit            # pair, sealed, a message each way, "Delivered"
 node trio.mjs chromium webkit chromium   # + introduction (waits, then seals) and a group
+node library.mjs                         # a library: keepers, tappable links, search
 ```
 
 `URL=… node pair.mjs …` points at another build. Screenshots land in `out/`.

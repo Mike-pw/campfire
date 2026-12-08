@@ -3,7 +3,7 @@
 // the chat or group adds lines, drags them into order (grip on the left) or swipes one left to
 // remove it (with Undo). You can edit your own lines; the note's maker picks Text or List.
 import { HEADING_PREFIX, TODO_PREFIX, dayKey } from '../kinds.js'
-import { appBar, el, page, row, sheet } from './dom.js'
+import { appBar, el, page, richText, row, sheet } from './dom.js'
 
 // "today", "tomorrow", or "Fri 15 Jan" for a "YYYY-MM-DD" day.
 export function dueLabel(day, now = Date.now()) {
@@ -34,6 +34,21 @@ export function listRow(l, onOpen, where = '') {
         .filter(Boolean)
         .join(' · '),
       label: `Asks and offers: ${l.title}`,
+      onclick: () => onOpen(l.key),
+    })
+  }
+  if (l.kept) {
+    return row({
+      lead: el('span', { class: 'plan-icon', 'aria-hidden': 'true', text: '📚' }),
+      title: l.title,
+      subtitle: [
+        where,
+        `${l.items.length} ${l.items.length === 1 ? 'line' : 'lines'}`,
+        `kept on ${l.keepers.length} ${l.keepers.length === 1 ? 'phone' : 'phones'}`,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      label: `Library: ${l.title}`,
       onclick: () => onOpen(l.key),
     })
   }
@@ -75,6 +90,7 @@ export function renderListForm(
     asList = false,
     wish = false,
     asks = false,
+    kept = false, // a library: the group keeps it, even after people leave
     onCreate,
     onBack,
   },
@@ -83,7 +99,11 @@ export function renderListForm(
     id: 'list-title',
     maxlength: '120',
     autocomplete: 'off',
-    placeholder: asList ? 'Groceries, set list, to-dos…' : 'Trip ideas, band notes…',
+    placeholder: kept
+      ? 'Welding hacks, recipes, how-tos…'
+      : asList
+        ? 'Groceries, set list, to-dos…'
+        : 'Trip ideas, band notes…',
   })
   title.value = initial
   const error = el('p', { class: 'error', role: 'alert' })
@@ -107,13 +127,15 @@ export function renderListForm(
     appBar({
       title: editing
         ? 'Rename'
-        : asks
-          ? 'Asks & offers'
-          : wish
-            ? 'New wish list'
-            : asList
-              ? 'New list'
-              : 'New note',
+        : kept
+          ? 'New library'
+          : asks
+            ? 'Asks & offers'
+            : wish
+              ? 'New wish list'
+              : asList
+                ? 'New list'
+                : 'New note',
       onBack,
       actions: [create],
     }),
@@ -124,13 +146,15 @@ export function renderListForm(
         el('label', { class: 'field' }, el('span', { text: 'Name' }), title),
         el('p', {
           class: 'section-note',
-          text: asks
-            ? 'Ask for a hand or a loan, or offer what you can lend or give away. Others reply “I can help” or “I’ll take it”. No points, no keeping score.'
-            : wish
-              ? 'Add things you’d love (links are fine). Others can mark what they’re getting; you won’t see who until after the day, so it stays a surprise.'
-              : asList
-                ? 'Everyone here can add lines and tick them off. Drag to reorder; swipe left to remove.'
-                : 'Everyone here can add lines. Drag to reorder; swipe left to remove.',
+          text: kept
+            ? 'A library the group keeps: links, tips and how-tos, one per line, searchable. Everyone who adds to it agrees the group keeps their lines, even after they leave. Phones that help keep it store it past your message setting.'
+            : asks
+              ? 'Ask for a hand or a loan, or offer what you can lend or give away. Others reply “I can help” or “I’ll take it”. No points, no keeping score.'
+              : wish
+                ? 'Add things you’d love (links are fine). Others can mark what they’re getting; you won’t see who until after the day, so it stays a surprise.'
+                : asList
+                  ? 'Everyone here can add lines and tick them off. Drag to reorder; swipe left to remove.'
+                  : 'Everyone here can add lines. Drag to reorder; swipe left to remove.',
         }),
         error,
       ),
@@ -156,6 +180,7 @@ export function renderList(
     onClose,
     onBack,
     pin = null, // in a group: { isPinned(), onPin(pinned) }
+    keep = null, // a library: { isKeeping(), onKeep(on) }
     linePrefix = '', // added in front of each new line (Memories: "2026: ")
     placeholder = 'Add a line',
   },
@@ -520,13 +545,33 @@ export function renderList(
       lines.replaceChildren(el('li', { class: 'row-empty', text: 'This note is no longer here.' }))
       return
     }
-    const sig = JSON.stringify([l.title, l.type, l.items])
+    const keeping = Boolean(keep?.isKeeping())
+    const sig = JSON.stringify([l.title, l.type, l.items, l.keepers, keeping])
     if (sig === shown) return
     shown = sig
+    keptNote.hidden = !l.kept
+    lines.classList.toggle('library', Boolean(l.kept))
+    if (l.kept) {
+      const n = l.keepers.length
+      keptNote.replaceChildren(
+        el('p', {
+          text: `📚 Kept by the group, even after people leave. On ${n} ${n === 1 ? 'phone' : 'phones'}${keeping ? ', this one too' : ''}. Adding a line means yours helps keep it.`,
+        }),
+        keep
+          ? el('button', {
+              class: keeping ? 'link' : 'btn btn-small',
+              type: 'button',
+              text: keeping ? 'Stop keeping it on this phone' : 'Help keep it on this phone',
+              onclick: () => keep.onKeep(!keeping).then(refresh, () => {}),
+            })
+          : '',
+      )
+    }
     titleEl.textContent = l.title
     more.hidden = l.author !== me
-    bar.querySelector('h1').textContent =
-      l.type === 'asks'
+    bar.querySelector('h1').textContent = l.kept
+      ? 'Library'
+      : l.type === 'asks'
         ? 'Asks & offers'
         : l.type === 'wish'
           ? 'Wish list'
@@ -540,7 +585,8 @@ export function renderList(
         ? l.items.map((it) => {
             // Who added it (if not me), and who's taken it on ("🙋 Ben, you").
             const subText = [
-              it.by !== me ? nameOf(it.by) : '',
+              // A library line someone else carries for its author: the keeper's say-so.
+              it.keptCopy ? 'kept by the group' : it.by !== me ? nameOf(it.by) : '',
               it.claimedBy.length
                 ? l.type === 'asks'
                   ? `${it.body.startsWith(ASK) ? '🙋' : '🤝 with'} ${who(it.claimedBy)} since ${new Date(it.claimedAt).toLocaleDateString([], { day: 'numeric', month: 'short' })}`
@@ -563,10 +609,11 @@ export function renderList(
             const body = el(
               'div',
               { class: 'row-main swipe' },
-              el('p', {
-                class: it.heading ? 'row-title list-heading-text' : 'row-title',
-                text: it.star ? `⭐ ${it.body}` : it.body,
-              }),
+              richText(
+                'p',
+                { class: it.heading ? 'row-title list-heading-text' : 'row-title' },
+                it.star ? `⭐ ${it.body}` : it.body,
+              ),
               it.heading ? '' : by,
             )
             const grip = el('button', {
@@ -600,6 +647,7 @@ export function renderList(
         : [el('li', { class: 'row-empty', text: 'Nothing here yet. Add the first line.' })]),
     )
   }
+  const keptNote = el('div', { class: 'section-note kept-note', hidden: '' })
   const wishNote = el('p', {
     class: 'section-note',
     hidden: '',
@@ -610,6 +658,7 @@ export function renderList(
     bar,
     page(
       el('div', { class: 'plan-full' }, titleEl, more, pinBtn),
+      keptNote,
       wishNote,
       sideChips,
       form,

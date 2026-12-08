@@ -92,6 +92,9 @@ import {
   ballotKeys,
   polls,
   makeItems,
+  keepPlan,
+  makeKeep,
+  makeKeepStop,
   makeList,
   lists,
   makeRsvps,
@@ -319,6 +322,7 @@ const app = {
   // and saved to the encrypted on-device vault; keeps messages on screen while a friend is away.
   seen: new Map(),
   vault: null, // vault.js, or null if this browser can't store (then memory only)
+  keeping: new Map(), // libraries this phone helps keep: `${channelId}|${listKey}` -> snapshot
   postKey: null, // { privateKey (non-extractable), pub } for signing group posts (spec v4 D2)
   // group id -> { slots: Map userId -> latest slot, votes: Map userId -> {topicKey: ±1} }
   groups: new Map(),
@@ -507,6 +511,7 @@ async function afterName(code) {
   }
   app.words = await fingerprint(app.me.userId)
   await loadStoredMessages()
+  await loadKeeping()
   app.startedAt = Date.now()
   startPollNet() // before groups connect: their rooms hand ballots to it
   useExtraRelays(getExtraRelays(MAX_EXTRA_RELAYS)) // before any room is joined
@@ -669,11 +674,24 @@ function applyRetention() {
   const keepFrom = Date.now() - keepMs
   for (const [channelId, seen] of app.seen) {
     if (channelId.startsWith('self:')) continue // "Just me" stays until you remove it
-    for (const [key, p] of seen) if (p.ts < keepFrom) seen.delete(key)
+    // Libraries are kept by agreement: their posts stay on screen past retention (each post
+    // still expires after 30 days; keepers re-issue what's needed).
+    const libraries = isGroupChannel(channelId) ? libraryRefs(channelId) : null
+    for (const [key, p] of seen) {
+      if (p.ts < keepFrom && !libraries?.has(p.body?.list ?? `${p.userId}:${p.body?.lid}`))
+        seen.delete(key)
+    }
   }
   app.vault?.pruneBefore(keepFrom).catch(() => {})
   pruneOwnSlots(keepMs)
 }
+
+const libraryRefs = (channelId) =>
+  new Set(
+    listsIn(channelId)
+      .filter((l) => l.kept)
+      .map((l) => l.key),
+  )
 
 const seenFor = (channelId) => {
   if (!app.seen.has(channelId)) app.seen.set(channelId, new Map())
@@ -2752,6 +2770,7 @@ function openListForm(
   asList = false,
   wish = false,
   asks = false,
+  kept = false,
 ) {
   show((root) =>
     renderListForm(root, {
@@ -2760,11 +2779,13 @@ function openListForm(
       asList,
       wish,
       asks,
+      kept,
       onCreate: async (title) => {
         const lid = existing ? existing.key.slice(23) : undefined
-        const post = makeList(title, Date.now(), lid)
+        const post = makeList(title, Date.now(), lid, false, kept || existing?.kept === true)
         await postIn(channelId, post)
         const key = `${app.me.userId}:${post.body.lid}`
+        if (!existing && kept) await startKeeping(channelId, key) // making it = agreeing to keep it
         if (!existing && (asList || wish || asks)) {
           const type = asks ? 'asks' : wish ? 'wish' : 'list'
           await putSingleIn(channelId, makeNoteType(key, type, Date.now()))
@@ -2777,8 +2798,13 @@ function openListForm(
 }
 
 function openList(channelId, key, back, { linePrefix = '', placeholder } = {}) {
-  const change = (c) =>
-    putSingleIn(channelId, makeItems(key, myItems(channelId, key)?.body, c, Date.now()))
+  const isLibrary = () => listsIn(channelId).find((x) => x.key === key)?.kept === true
+  const change = async (c) => {
+    await putSingleIn(channelId, makeItems(key, myItems(channelId, key)?.body, c, Date.now()))
+    // A library: adding a line means agreeing to help keep it; removals are remembered.
+    if (isLibrary() && (c.add !== undefined || keeps(channelId, key)))
+      await startKeeping(channelId, key)
+  }
   show((root) => {
     app.refresh = renderList(root, {
       me: app.me.userId,
@@ -2790,6 +2816,12 @@ function openList(channelId, key, back, { linePrefix = '', placeholder } = {}) {
         ? {
             isPinned: () => pinsIn(groupOf(channelId)).some((p) => p.on === key),
             onPin: (pinned) => putSingleIn(channelId, makePin(key, 'note', pinned, Date.now())),
+          }
+        : null,
+      keep: isGroupChannel(channelId)
+        ? {
+            isKeeping: () => keeps(channelId, key),
+            onKeep: (on) => (on ? startKeeping(channelId, key) : stopKeeping(channelId, key)),
           }
         : null,
       onAdd: (text) => change({ add: text }),
@@ -2807,9 +2839,10 @@ function openList(channelId, key, back, { linePrefix = '', placeholder } = {}) {
       onType: (type) =>
         putSingleIn(channelId, makeNoteType(key, type, Date.now())).then(() => app.refresh()),
       onRename: (l) => openListForm(channelId, back, l),
-      onClose: () => {
+      onClose: async () => {
         const l = listsIn(channelId).find((x) => x.key === key)
-        return postIn(channelId, makeList(l.title, Date.now(), key.slice(23), true))
+        await postIn(channelId, makeList(l.title, Date.now(), key.slice(23), true, l.kept))
+        if (keeps(channelId, key)) await stopKeeping(channelId, key)
       },
       onBack: back,
     })
@@ -3025,6 +3058,15 @@ async function restoreFrom(backup, chatParts = []) {
   }
   app.moveSecret = backup.moveSecret
   await app.vault?.saveShare(MOVE_SECRET, backup.moveSecret).catch(() => {})
+  // Libraries the old phone kept: this one keeps them now (in groups that came across).
+  const keptGroups = new Set(listGroups().map((g) => gchan(g.id)))
+  for (const [id, snap] of Object.entries(backup.kept ?? {})) {
+    if (typeof id !== 'string' || !keptGroups.has(id.slice(0, id.indexOf('|')))) continue
+    if (!snap || !Array.isArray(snap.lines) || typeof snap.title !== 'string') continue
+    app.keeping.set(id, snap)
+    await app.vault?.saveShare(`kept:${id}`, snap).catch(() => {})
+  }
+  await saveKeptIndex()
   // Chats: 1:1 with friends that came across, groups that came across, and "Just me". Posts
   // keep their author (replies, reactions and list items point at them); my own from before
   // show as mine (myOldIds).
@@ -3351,6 +3393,7 @@ async function openMoveFrom(code) {
         moveSecret: app.moveSecret,
         chains: readChains(),
         oldIds: [...myOldIds()],
+        kept: Object.fromEntries([...app.keeping].filter(([, snap]) => snap)),
       },
       Date.now(),
     )
@@ -3518,7 +3561,7 @@ function resharePlans() {
         .filter((p) => p.kind === 'list' && `${p.userId}:${p.body?.lid}` === l.key)
         .sort((a, b) => b.ts - a.ts)[0]
       if (l.author === app.me.userId && header && now - header.ts > RESHARE_MS) {
-        postIn(channelId, makeList(l.title, now, l.key.slice(23))).catch(() => {})
+        postIn(channelId, makeList(l.title, now, l.key.slice(23), false, l.kept)).catch(() => {})
       }
       const mine = myItems(channelId, l.key)
       if (mine && now - mine.ts > RESHARE_MS) {
@@ -3552,6 +3595,88 @@ function resharePlans() {
       if (Object.keys(on).length)
         putSingleIn(channelId, makeRsvps(on, null, '', now)).catch(() => {})
     }
+  }
+  tendLibraries()
+}
+
+// ---- Libraries: notes this phone helps keep alive (kinds.js keepPlan) -------------------------
+//
+// What this phone keeps lives in the vault's key store (encrypted, never pruned by retention):
+// an index of libraries, and per library a snapshot of every line. Every few days (and after a
+// change) it re-issues the lines of people who aren't around in its own `keep` post.
+const KEPT_INDEX = 'kept-index-v1'
+const keptId = (channelId, key) => `${channelId}|${key}`
+const keeps = (channelId, key) => app.keeping.has(keptId(channelId, key))
+
+async function loadKeeping() {
+  app.keeping = new Map()
+  const ids = (await app.vault?.getShare(KEPT_INDEX).catch(() => null)) ?? []
+  for (const id of Array.isArray(ids) ? ids : []) {
+    app.keeping.set(id, (await app.vault.getShare(`kept:${id}`).catch(() => null)) ?? null)
+  }
+}
+const saveKeptIndex = () =>
+  app.vault?.saveShare(KEPT_INDEX, [...app.keeping.keys()]).catch(() => {})
+
+async function startKeeping(channelId, key) {
+  if (!keeps(channelId, key)) {
+    app.keeping.set(keptId(channelId, key), null)
+    await saveKeptIndex()
+  }
+  await tendLibrary(channelId, key)
+}
+
+function forgetKeeping(id) {
+  app.keeping.delete(id)
+  saveKeptIndex()
+  app.vault?.forgetShare(`kept:${id}`).catch(() => {})
+}
+
+async function stopKeeping(channelId, key) {
+  const title =
+    listsIn(channelId).find((x) => x.key === key)?.title ??
+    app.keeping.get(keptId(channelId, key))?.title ??
+    'Library'
+  forgetKeeping(keptId(channelId, key))
+  await putSingleIn(channelId, makeKeepStop(key, title, Date.now()))
+}
+
+async function tendLibrary(channelId, key) {
+  const id = keptId(channelId, key)
+  if (!app.keeping.has(id)) return
+  if (!listGroups().some((g) => gchan(g.id) === channelId)) return forgetKeeping(id) // left
+  // Closed by its maker: nothing left to keep.
+  const header = [...seenFor(channelId).values()]
+    .filter((p) => p.kind === 'list' && `${p.userId}:${p.body?.lid}` === key)
+    .sort((a, b) => b.ts - a.ts)[0]
+  if (header?.body.closed) return stopKeeping(channelId, key)
+  const prev = app.keeping.get(id)
+  const list = listsIn(channelId).find((x) => x.key === key) ?? {
+    key,
+    title: prev?.title,
+    items: [],
+    fresh: {},
+    gone: [],
+  }
+  if (!list.title) return
+  const now = Date.now()
+  const { snap, body } = keepPlan(list, prev, app.me.userId, now)
+  if (JSON.stringify(snap) !== JSON.stringify(prev)) {
+    app.keeping.set(id, snap)
+    await app.vault?.saveShare(`kept:${id}`, snap).catch(() => {})
+  }
+  const mine = [...seenFor(channelId).values()]
+    .filter((p) => p.userId === app.me.userId && p.kind === 'keep' && p.body?.list === key)
+    .sort((a, b) => b.ts - a.ts)[0]
+  const same = mine && !mine.body.stop && JSON.stringify(mine.body) === JSON.stringify(body)
+  if (same && now - mine.ts < RESHARE_MS) return
+  await putSingleIn(channelId, makeKeep(body, now))
+}
+
+function tendLibraries() {
+  for (const id of [...app.keeping.keys()]) {
+    const i = id.indexOf('|')
+    tendLibrary(id.slice(0, i), id.slice(i + 1)).catch(() => {})
   }
 }
 
@@ -3720,7 +3845,7 @@ function searchAll(query) {
         if (!hit(l.title) && !line) return []
         return [
           {
-            icon: l.type === 'list' ? '☑️' : '📝',
+            icon: l.kept ? '📚' : l.type === 'list' ? '☑️' : '📝',
             title: l.title,
             subtitle: [pl.where, line ? clip(line.body) : ''].filter(Boolean).join(' · '),
             ts: l.ts,
@@ -4654,6 +4779,7 @@ function openGroup(gid) {
               asList === true,
               asList === 'wish',
               asList === 'asks',
+              asList === 'library',
             ),
       getCapsules: () => capsulesIn(gchan(gid)),
       onOpenCapsule: (key) => openCapsuleScreen(gchan(gid), key, () => openGroup(gid)),

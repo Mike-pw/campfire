@@ -144,7 +144,7 @@ export function renderGroup(
       },
       {
         text: 'Note…',
-        hint: 'Note, list, wish list, asks & offers',
+        hint: 'Note, list, wish list, asks & offers, library',
         onclick: () =>
           sheet([
             {
@@ -166,6 +166,11 @@ export function renderGroup(
               text: 'Asks & offers',
               hint: 'Borrow, lend, give away, lend a hand',
               onclick: () => onNewList('asks'),
+            },
+            {
+              text: 'Library',
+              hint: 'Links and how-tos the group keeps, even when people leave',
+              onclick: () => onNewList('library'),
             },
             {
               text: 'Time capsule',

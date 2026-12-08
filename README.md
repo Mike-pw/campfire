@@ -113,6 +113,12 @@ Some of the parts that took the most thought:
   voted what.
 - **Time capsules.** A group seals a message until a date. The key is split among the members
   (Shamir secret sharing), so no single phone, not even the author's, can open it early.
+- **Keeping things without a server.** <img src="docs/screenshots/library.png" alt="A library called Welding: two how-to links, kept on 3 phones" width="170" align="right" />
+  Messages fade by design, but some things should last. A crew of welders and mechanics
+  wanted a shared catalogue of how-to videos, by task. A **Library** is a group note everyone
+  agrees to keep: phones that keep it store it outside the fade-away setting and re-issue the
+  lines of people who've left or gone quiet, each taking a different share when it's big. It
+  lives as long as any keeper does, with no server and no single phone it depends on.
 - **Nobody can post as you.** Your phone's identity key, which the browser won't let anyone
   export, signs the key you post with. A group member can't slip in a fake key under your name.
 - **Moving phones without a backdoor.** No cloud backup and no recovery service means nobody
@@ -135,7 +141,8 @@ stored, and what leaves the phone).
 - **Plans:** times and places, repeating plans, "Going", rides, who's bringing what, "come by",
   "find a day", birthdays and anniversaries.
 - **Notes and lists:** text notes, checklists (drag to reorder), wish lists where claims are
-  hidden from the person they're for, "up for grabs / looking for".
+  hidden from the person they're for, "up for grabs / looking for", and libraries the group
+  keeps alive (links and how-tos, searchable).
 - **Decide together:** secret-ballot polls, chip in, draws (raffles, Secret Santa), surprises
   hidden from one person, time capsules.
 - **Personal space** for your own plans and notes, and search across everything, on the phone.

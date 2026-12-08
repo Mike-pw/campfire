@@ -57,6 +57,13 @@ Tick each line; note anything odd next to it.
 - [ ] **Secret ballot:** a poll with three voters; the result counts all three.
 - [ ] **Rides on a plan:** offer a ride, someone takes the seat, "can't make it" frees it.
 
+- [ ] **Library:** in a group, + → Note… → Library ("Shop hacks"). Add a few video links with
+      a few words each. Others see them, links open through "Leaving Campfire", search finds a
+      line by a word in it, and the note says "On N phones". A second member adds a line (now
+      a keeper too); a third taps "Help keep it on this phone".
+- [ ] **Library outlives retention:** set one keeper's message setting to 1 day, close and
+      reopen Campfire the next day: the library is all still there.
+
 ## 4. Getting the app
 
 - [ ] **Give Campfire to a friend:** + → "Give Campfire to a friend" → Send Campfire → Quick
@@ -96,6 +103,12 @@ way, "Delivered".
 Three people (`tools/e2e/trio.mjs`), with Ben in WebKit and, in another run, Ana in WebKit:
 pair, introduce → Ben's message waits while unsealed → both seal (about 1.5 s) → delivered →
 group "Band" by invites → posts reach everyone, 3 of 3 keys. Five runs out of five passed, with no page errors.
+
+2026-12-08: Chrome ↔ WebKit sometimes can't connect directly on one Mac with no relay fallback
+("Found your friend, but your devices couldn't connect directly"): about 1 run in 4, the same
+with the 2026-12-07 build, so it's this setup, not the code. Rerun; real phones have the relay.
+`tools/e2e/library.mjs` (Chrome, three people): a library made, added to, kept on 3 phones,
+links open through "Leaving Campfire", search finds a line.
 
 The strict content policy holds in WebKit (one "refused stylesheet" warning came from
 Playwright's screenshot tool, not from Campfire).

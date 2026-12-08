@@ -18,7 +18,12 @@ const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 // Groups travel whole (each is checked again by saveGroup on the new phone). `chains`: the
 // friendships' mailbox key chains (mailchain.js), so carried copies keep working.
 // `oldIds`: my ids on phones I moved from before (my messages from there stay mine).
-export function makeBackup({ me, contacts, groups, moveSecret, chains = {}, oldIds = [] }, now) {
+// `kept`: libraries this phone keeps (`${channelId}|${listKey}` -> snapshot), so the new phone
+// goes on keeping them.
+export function makeBackup(
+  { me, contacts, groups, moveSecret, chains = {}, oldIds = [], kept = {} },
+  now,
+) {
   return {
     v: 1,
     ts: now,
@@ -26,6 +31,7 @@ export function makeBackup({ me, contacts, groups, moveSecret, chains = {}, oldI
     moveSecret,
     chains,
     oldIds,
+    ...(Object.keys(kept).length ? { kept } : {}),
     contacts: contacts.map((c) => ({
       userId: c.userId,
       name: c.name,

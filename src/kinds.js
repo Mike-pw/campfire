@@ -50,9 +50,15 @@ export const KEYED_SINGLES = {
   norder: (b) => b?.list, // a note's line order (anyone's newest counts)
   rides: (b) => (b ? `${b.plan}@${b.at}` : undefined), // my ride for one date of a plan (D8)
   iflags: (b) => b?.list, // ⭐ and due dates I've set on a note's lines (D7)
+  keep: (b) => b?.list, // my copy of a library's lines, kept for the group (2026-12-08)
 }
 export const NOTE_TYPES = ['text', 'list', 'wish', 'asks'] // wish: claims hidden from its owner; asks: asks & offers
 export const MAX_ORDER = 500
+// Libraries (kept notes, 2026-12-08): what one phone carries for the group.
+export const MAX_KEEP_LINES = 60 // others' lines in one keep post (the group slot is shared)
+export const MAX_KEEP_GONE = 200 // removed lines remembered, so a stale copy can't bring them back
+// A library line's author counts as "around" while their own copy is this fresh.
+export const KEEP_FRESH_MS = 7 * 24 * 60 * 60 * 1000
 export const MAX_POLL_OPTS = 10
 export const MAX_FIND_OPTS = 21
 export const MAX_MONEY = 100_000_000 // in cents: a million
@@ -194,10 +200,33 @@ const RULES = {
     ),
   // Shared lists: the list itself (title; `closed` hides it), and each person's items + ticks.
   list: (b) =>
-    onlyKeys(b, ['lid', 'title'], ['closed']) &&
+    onlyKeys(b, ['lid', 'title'], ['closed', 'kept']) &&
     EID_RE.test(b.lid) &&
     textOk(b.title, 120) &&
-    (b.closed === undefined || typeof b.closed === 'boolean'),
+    (b.closed === undefined || typeof b.closed === 'boolean') &&
+    (b.kept === undefined || b.kept === true),
+  // A library's keeper: lines it carries for people who aren't around, and lines removed.
+  // `stop`: this phone no longer keeps it (no lines).
+  keep: (b) =>
+    onlyKeys(b, ['list', 'title', 'lines'], ['gone', 'stop']) &&
+    REF_RE.test(b.list) &&
+    textOk(b.title, 120) &&
+    Array.isArray(b.lines) &&
+    b.lines.length <= MAX_KEEP_LINES &&
+    b.lines.every(
+      (x) =>
+        Array.isArray(x) &&
+        x.length === 4 &&
+        USER_RE.test(x[0]) &&
+        EID_RE.test(x[1]) &&
+        textOk(x[2], 200) &&
+        Number.isSafeInteger(x[3]),
+    ) &&
+    (b.gone === undefined ||
+      (Array.isArray(b.gone) &&
+        b.gone.length <= MAX_KEEP_GONE &&
+        b.gone.every((k) => typeof k === 'string' && MARK_KEY_RE.test(k)))) &&
+    (b.stop === undefined || (b.stop === true && b.lines.length === 0)),
   // "Find a day" (2026-11-22): days or times to choose from, answered openly by everyone.
   fday: (b) =>
     onlyKeys(b, ['fid', 'title', 'opts', 'allDay', 'tz'], ['closed', 'chosen']) &&
@@ -547,10 +576,12 @@ export function makeRides(planRef, at, mine, change, now) {
   return post('rides', body, now)
 }
 
-// A shared list (pass `lid` to rename or close an existing one).
-export function makeList(title, now, lid = randomBase64url(9), closed = false) {
+// A shared list (pass `lid` to rename or close an existing one). `kept`: a library, which the
+// group keeps alive (set when it's made; renames keep it).
+export function makeList(title, now, lid = randomBase64url(9), closed = false, kept = false) {
   const body = { lid, title: typeof title === 'string' ? title.trim() : '' }
   if (closed) body.closed = true
+  if (kept) body.kept = true
   if (!validBody('list', body)) throw new Error('Title needed')
   return post('list', body, now)
 }
@@ -662,6 +693,27 @@ export function lists(posts, { members = null } = {}) {
   for (const p of posts) {
     if (p.kind === 'iflags' && ok(p.userId) && validBody('iflags', p.body)) flagPosts.push(p)
   }
+  // Libraries: each keeper's newest copy. A library whose maker isn't here any more (or whose
+  // header this phone no longer has) lives on under the title its keepers carry.
+  const keepPosts = new Map() // `${keeper}|${list}` -> newest keep post
+  for (const p of posts) {
+    if (p.kind !== 'keep' || !ok(p.userId) || !validBody('keep', p.body)) continue
+    const k = `${p.userId}|${p.body.list}`
+    if (!keepPosts.has(k) || p.ts > keepPosts.get(k).ts) keepPosts.set(k, p)
+  }
+  for (const p of keepPosts.values()) {
+    if (p.body.stop) continue
+    const prev = headers.get(p.body.list)
+    if (prev && !prev.synthetic) continue
+    if (!prev || p.ts > prev.ts) {
+      headers.set(p.body.list, {
+        synthetic: true,
+        userId: refAuthor(p.body.list),
+        ts: p.ts,
+        body: { lid: p.body.list.slice(23), title: p.body.title, kept: true },
+      })
+    }
+  }
   // A note's type (only its maker's counts) and its line order (anyone's newest counts).
   const types = new Map()
   const orders = new Map()
@@ -685,6 +737,26 @@ export function lists(posts, { members = null } = {}) {
           if (!marks.has(k) || ts > marks.get(k)[1]) marks.set(k, [state, ts])
         }
       }
+      const kept = h.body.kept === true
+      // A library: lines whose author's own copy isn't here come from its keepers; lines any
+      // keeper saw removed stay removed.
+      const keepers = []
+      const gone = new Set()
+      const copies = new Map()
+      if (kept) {
+        const own = new Set(mine.map((p) => p.userId))
+        const theirs = [...keepPosts.values()]
+          .filter((p) => p.body.list === key)
+          .sort((a, b) => a.ts - b.ts)
+        for (const p of theirs) {
+          if (!p.body.stop) keepers.push(p.userId)
+          for (const g of p.body.gone ?? []) gone.add(g)
+          for (const [by, iid, text, at] of p.body.lines) {
+            if (own.has(by)) continue
+            copies.set(`${by}.${iid}`, { key: `${by}.${iid}`, by, text, at, keptCopy: true })
+          }
+        }
+      }
       const items = mine
         .flatMap((p) =>
           p.body.add.map(([iid, text, at]) => ({
@@ -694,8 +766,9 @@ export function lists(posts, { members = null } = {}) {
             at, // when it was added: the list keeps that order
           })),
         )
+        .concat([...copies.values()])
         .map((it) => ({ ...it, state: marks.get(it.key)?.[0] ?? 'open' }))
-        .filter((it) => it.state !== 'gone')
+        .filter((it) => it.state !== 'gone' && !gone.has(it.key))
         .sort((a, b) => a.at - b.at || (a.key < b.key ? -1 : 1))
       const takers = new Map() // itemKey -> [userId] in the order they claimed it
       for (const p of claimPosts.values()) {
@@ -750,11 +823,78 @@ export function lists(posts, { members = null } = {}) {
         closed: Boolean(h.body.closed),
         type,
         items: ordered,
+        ...(kept
+          ? {
+              kept: true,
+              keepers,
+              // When each author last refreshed their own lines here (who's still around).
+              fresh: Object.fromEntries(mine.map((p) => [p.userId, p.ts])),
+              // Lines removed: marked gone by someone, or remembered by a keeper.
+              gone: [
+                ...new Set([
+                  ...gone,
+                  ...[...marks].filter(([, [st]]) => st === 'gone').map(([k]) => k),
+                ]),
+              ],
+            }
+          : {}),
       }
     })
     .filter((l) => !l.closed)
     .sort((a, b) => b.ts - a.ts)
 }
+
+// ---- Libraries: notes a group keeps alive (2026-12-08) ------------------------------------------
+//
+// Everyone who makes or adds to a library agrees the group keeps their lines, even after they
+// leave. Phones that keep it ("keepers") store it outside message retention and, every few days,
+// re-issue the lines of people who aren't around (left, or quiet for a week) in a `keep` post of
+// their own. So a library lives as long as any keeper does.
+
+const MAX_SNAPSHOT_LINES = 2000
+
+// A small, stable number per keeper and line, so different keepers pick different lines.
+function spread(me, line) {
+  let h = 0x811c9dc5
+  for (const ch of `${me}|${line[0]}.${line[1]}`) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193)
+  return h >>> 0
+}
+
+// What a keeper keeps and carries. `list`: lists() output for one library; `snap`: what this
+// phone kept before ({ title, lines: [[by, iid, text, at]], gone: [keys] }) or null.
+// → { snap, body }: the new snapshot, and the body of this phone's keep post.
+export function keepPlan(list, snap, me, now) {
+  const gone = [...new Set([...(snap?.gone ?? []), ...(list.gone ?? [])])].slice(-MAX_KEEP_GONE)
+  const lines = new Map()
+  for (const line of snap?.lines ?? []) lines.set(`${line[0]}.${line[1]}`, line)
+  for (const it of list.items) {
+    const [by, iid] = it.key.split('.')
+    lines.set(it.key, [by, iid, it.text, it.at])
+  }
+  for (const k of gone) lines.delete(k)
+  const all = [...lines.values()].sort((a, b) => a[3] - b[3]).slice(-MAX_SNAPSHOT_LINES)
+  const around = (by) => list.fresh?.[by] !== undefined && now - list.fresh[by] < KEEP_FRESH_MS
+  const carry = all.filter(([by]) => !around(by))
+  const pick =
+    carry.length <= MAX_KEEP_LINES
+      ? carry
+      : [...carry]
+          .sort((a, b) => spread(me, a) - spread(me, b))
+          .slice(0, MAX_KEEP_LINES)
+          .sort((a, b) => a[3] - b[3])
+  const body = { list: list.key, title: list.title, lines: pick }
+  if (gone.length) body.gone = gone
+  return { snap: { title: list.title, lines: all, gone }, body }
+}
+
+export function makeKeep(body, now) {
+  if (!validBody('keep', body)) throw new Error('Bad keep')
+  return post('keep', body, now)
+}
+
+// This phone stops keeping a library.
+export const makeKeepStop = (listRef, title, now) =>
+  makeKeep({ list: listRef, title, lines: [], stop: true }, now)
 
 // "Find a day": `opts` = start times (all-day: each day's midnight in `tz`). Pass `fid` to update
 // (close it, or record the day chosen).
