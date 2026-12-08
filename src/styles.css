@@ -1130,8 +1130,12 @@ textarea:focus {
   background: var(--surface);
 }
 
+/* Offered on the home screen only, clear of the + button. */
 #install {
-  margin: 0.5rem 1rem;
+  margin: 0.5rem calc(58px + 2.5rem) 0.5rem 1rem;
+}
+body:not([data-screen='home']) #install {
+  display: none;
 }
 
 .banner {

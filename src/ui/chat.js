@@ -1,6 +1,6 @@
-import { MAX_TEXT, SEND_INTERVAL_MS } from '../config.js'
+import { MAX_TEXT } from '../config.js'
 import { REACTIONS } from '../kinds.js'
-import { appBar, avatar, composerBar, el, iconButton, richText, sheet } from './dom.js'
+import { appBar, avatar, composerBar, el, iconButton, paced, richText, sheet } from './dom.js'
 import { planRow } from './plans.js'
 import { chipRow } from './chipin.js'
 import { findRow } from './findday.js'
@@ -310,18 +310,20 @@ export function renderChat(
     if (stick) scroller.scrollTop = scroller.scrollHeight
   }
 
+  let sending = false
   const send = async () => {
     box.note.textContent = ''
-    if (Date.now() - lastSent < SEND_INTERVAL_MS) return
-    const text = box.input.value
-    if (!text.trim()) return
-    if (chars(text.trim()) > MAX_TEXT) {
+    if (sending || !box.input.value.trim()) return
+    if (chars(box.input.value.trim()) > MAX_TEXT) {
       box.note.textContent = `Max ${MAX_TEXT} characters.`
       return
     }
-    lastSent = Date.now()
+    sending = true
     box.send.disabled = true
     try {
+      await paced(lastSent)
+      const text = box.input.value
+      lastSent = Date.now()
       if (mode?.edit) await onEdit(mode.edit.key, text)
       else if (mode?.reply) await onReply(mode.reply.key, text)
       else await onSend(text) // allowed while the friend is away: it syncs when they come back
@@ -335,6 +337,7 @@ export function renderChat(
         ? "Couldn't light that message. Try again in a moment."
         : "You're offline. Try again when you're back online."
     } finally {
+      sending = false
       box.send.disabled = false
       box.input.focus()
     }

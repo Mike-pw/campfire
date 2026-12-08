@@ -333,9 +333,11 @@ const app = {
 }
 const screen = () => document.getElementById('screen')
 
-function show(render) {
+// `name` marks the screen on <body> (data-screen) for the few styles that depend on it.
+function show(render, name = '') {
   app.cleanup()
   app.refresh = () => {}
+  document.body.dataset.screen = name
   app.cleanup = render(screen()) || (() => {})
 }
 
@@ -1279,7 +1281,7 @@ function goHome() {
       onSettings: openSettings,
       onOpen: openChat,
     })
-  })
+  }, 'home')
 }
 
 let canBackground = false // can Campfire run when closed? (Android app 0.7.0+)

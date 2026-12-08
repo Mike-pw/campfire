@@ -1,7 +1,7 @@
 // Group screens, like a noticeboard: posts newest first, each with "🙏 Helpful" / "⚠️ Not sure"
 // (about the information, never a ranking), a post page with comments, a new post page.
 // All user text goes through textContent (el()).
-import { MAX_COMMENT, MAX_TITLE, MAX_TOPIC_TEXT, SEND_INTERVAL_MS } from '../config.js'
+import { MAX_COMMENT, MAX_TITLE, MAX_TOPIC_TEXT } from '../config.js'
 import {
   appBar,
   avatar,
@@ -10,6 +10,7 @@ import {
   fab,
   icon,
   iconButton,
+  paced,
   page,
   richText,
   row,
@@ -804,15 +805,18 @@ export function renderTopic(
     )
   }
 
+  let sending = false
   const send = async () => {
     box.note.textContent = ''
-    if (Date.now() - lastSent < SEND_INTERVAL_MS) return
-    const text = box.input.value
-    // Only people whose "@Name" is still in the text are mentioned.
-    const who = mentioned.filter((m) => text.includes(`@${m.name}`)).map((m) => m.userId)
-    lastSent = Date.now()
+    if (sending) return
+    sending = true
     box.send.disabled = true
     try {
+      await paced(lastSent)
+      const text = box.input.value
+      // Only people whose "@Name" is still in the text are mentioned.
+      const who = mentioned.filter((m) => text.includes(`@${m.name}`)).map((m) => m.userId)
+      lastSent = Date.now()
       if (mode?.edit) await onEdit(mode.edit.key, text)
       else if (mode?.reply) await onReply(mode.reply.key, text, who)
       else await onComment(text, who)
@@ -831,6 +835,7 @@ export function renderTopic(
             ? "Couldn't post that just now. Try again in a moment."
             : "You're offline. Try again when you're back online."
     } finally {
+      sending = false
       box.send.disabled = false
     }
   }

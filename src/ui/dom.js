@@ -1,6 +1,7 @@
 // Minimal element builder. Text is only ever set via textContent / text nodes, never as HTML,
 // so user data can't become markup. Attribute names come from our own code, never from data.
 import { splitLinks } from '../links.js'
+import { SEND_INTERVAL_MS } from '../config.js'
 
 export function el(tag, props = {}, ...children) {
   const node = document.createElement(tag)
@@ -253,6 +254,13 @@ export function sheet(choices, { title = '', cancel = 'Cancel' } = {}) {
 }
 
 // Message box pinned to the bottom: auto-growing text + round send button.
+// At most one message a second (SEND_INTERVAL_MS): a quick second tap waits out the rest of the
+// second instead of being dropped.
+export async function paced(lastSent) {
+  const wait = lastSent + SEND_INTERVAL_MS - Date.now()
+  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
+}
+
 export function composerBar({ id, placeholder, label, onSend }) {
   const input = el('textarea', { id, rows: '1', placeholder, 'aria-label': label })
   const send = el(
