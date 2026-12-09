@@ -356,16 +356,17 @@ What each one can and can't see: [docs/PRIVACY_AUDIT.md](docs/PRIVACY_AUDIT.md).
 
 ### Docs
 
-| Doc                                            | What's in it                                                  |
-| ---------------------------------------------- | ------------------------------------------------------------- |
-| [CAMPFIRE_V1.md](CAMPFIRE_V1.md)               | The locked V1 spec: principles, message formats, limits       |
-| [docs/WHO_CAN_READ.md](docs/WHO_CAN_READ.md)   | Who can read and who can impersonate, path by path            |
-| [docs/PRIVACY_AUDIT.md](docs/PRIVACY_AUDIT.md) | What is stored on the phone and what leaves it                |
-| [docs/MOVING_PHONES.md](docs/MOVING_PHONES.md) | Moving phones, and losing one (why there's no cloud recovery) |
-| [docs/CHANGING_KEYS.md](docs/CHANGING_KEYS.md) | The daily key chain for carried messages                      |
-| [docs/GROUP_KEYS.md](docs/GROUP_KEYS.md)       | How group members' keys are learned and trusted               |
-| [docs/FINAL_TEST.md](docs/FINAL_TEST.md)       | The multi-device acceptance checklist                         |
-| [docs/FUTURE.md](docs/FUTURE.md)               | Ideas for after V1                                            |
+| Doc                                                | What's in it                                                              |
+| -------------------------------------------------- | ------------------------------------------------------------------------- |
+| [CAMPFIRE_V1.md](CAMPFIRE_V1.md)                   | The locked V1 spec: principles, message formats, limits                   |
+| [docs/WHO_CAN_READ.md](docs/WHO_CAN_READ.md)       | Who can read and who can impersonate, path by path                        |
+| [docs/PRIVACY_AUDIT.md](docs/PRIVACY_AUDIT.md)     | What is stored on the phone and what leaves it                            |
+| [docs/MOVING_PHONES.md](docs/MOVING_PHONES.md)     | Moving phones, and losing one (why there's no cloud recovery)             |
+| [docs/CHANGING_KEYS.md](docs/CHANGING_KEYS.md)     | The daily key chain for carried messages                                  |
+| [docs/GROUP_KEYS.md](docs/GROUP_KEYS.md)           | How group members' keys are learned and trusted                           |
+| [docs/BROWSER_TESTING.md](docs/BROWSER_TESTING.md) | How testing in real browsers is done (DevTools MCP, Playwright, emulator) |
+| [docs/FINAL_TEST.md](docs/FINAL_TEST.md)           | The multi-device acceptance checklist                                     |
+| [docs/FUTURE.md](docs/FUTURE.md)                   | Ideas for after V1                                                        |
 
 `CAMPFIRE_HANDOFF.md` and `CAMPFIRE_CHANGES_v2–v4.md` are earlier specs, kept as history.
 

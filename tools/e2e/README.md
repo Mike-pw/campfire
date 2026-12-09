@@ -19,3 +19,5 @@ Firefox makes no WebRTC connections on macOS. Those pairs need real devices (doc
 
 `node shots.mjs` remakes the README screenshots in `docs/screenshots/` (Maya, Sam and Jo pair,
 chat and start a group; the preview banner and install button are left out of the shots).
+
+How these were built, and how to explore with the Chrome DevTools MCP first: [docs/BROWSER_TESTING.md](../../docs/BROWSER_TESTING.md).
