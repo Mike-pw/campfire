@@ -1,7 +1,7 @@
 // "Your face": one emoji and a colour, shown to friends instead of your initial (CAMPFIRE_V1.md
 // 5.4 `profile`). An emoji is text: tiny, private, nothing ever uploaded or downloaded.
 import { PALETTE_SIZE } from '../kinds.js'
-import { appBar, avatar, el, page } from './dom.js'
+import { appBar, avatar, bottomBar, el, page } from './dom.js'
 
 const CHOICES = [
   '🦊',
@@ -93,9 +93,7 @@ export function renderFace(root, { name, face, onSave, onClear, onBack }) {
       el('p', { class: 'section-label', text: 'Colour' }),
       colorGrid,
       el('p', { class: 'section-note', text: 'Friends see this instead of your initial.' }),
-      el(
-        'div',
-        { class: 'stack' },
+      bottomBar(
         el('button', {
           class: 'btn',
           type: 'button',

@@ -1,6 +1,8 @@
 // Minimal element builder. Text is only ever set via textContent / text nodes, never as HTML,
 // so user data can't become markup. Attribute names come from our own code, never from data.
 import { splitLinks } from '../links.js'
+import { SEND_INTERVAL_MS } from '../config.js'
+import { TAG_RE } from '../kinds.js'
 
 export function el(tag, props = {}, ...children) {
   const node = document.createElement(tag)
@@ -16,11 +18,13 @@ export function el(tag, props = {}, ...children) {
 
 // Message text with tappable links (see links.js for the rules). Built from text nodes and
 // <a> elements only, never HTML. Links open in the browser and send no referrer.
-export function richText(tag, props, text) {
+// `onTag(tag)`: also make #tags tappable (notes), as small buttons.
+export function richText(tag, props, text, { onTag = null } = {}) {
   const node = el(tag, props)
   for (const part of splitLinks(text)) {
     if (!part.href) {
-      node.append(part.text)
+      if (onTag) appendTags(node, part.text, onTag)
+      else node.append(part.text)
       continue
     }
     const a = el('a', {
@@ -41,6 +45,23 @@ export function richText(tag, props, text) {
   return node
 }
 
+function appendTags(node, text, onTag) {
+  let at = 0
+  for (const m of text.matchAll(TAG_RE)) {
+    const start = m.index + m[1].length
+    node.append(text.slice(at, start))
+    const name = m[2].toLowerCase()
+    const b = el('button', { class: 'tag-chip', type: 'button', text: `#${m[2]}` })
+    b.addEventListener('click', (event) => {
+      event.stopPropagation() // not the row's own click
+      onTag(name)
+    })
+    node.append(b)
+    at = start + 1 + m[2].length
+  }
+  node.append(text.slice(at))
+}
+
 // "Leaving Campfire": before any link opens, show where it really goes (the site in bold; any
 // look-alike characters already appear encoded, e.g. xn--…), then Cancel or Open.
 export function leavingCampfire(href) {
@@ -50,7 +71,7 @@ export function leavingCampfire(href) {
   } catch {
     return
   }
-  const close = () => overlay.remove()
+  const close = () => dismiss(overlay)
   const open = el('a', {
     class: 'btn',
     href: url.href,
@@ -137,13 +158,16 @@ export function appBar({ title, subtitle = '', onBack, lead = null, actions = []
   const sub =
     typeof subtitle === 'string' ? el('p', { class: 'appbar-sub', text: subtitle }) : subtitle
   if (sub) sub.classList.add('appbar-sub')
+  // Main buttons (Create, Save, Share…) live at the bottom, in reach of a thumb; icons stay up top.
+  const main = actions.filter((a) => a?.classList?.contains('btn'))
   return el(
     'header',
-    { class: 'appbar' },
+    { class: main.length ? 'appbar has-bottom' : 'appbar' },
     onBack ? iconButton('back', 'Back', onBack) : '',
     lead ?? '',
     el('div', { class: 'appbar-titles' }, el('h1', { class: 'appbar-title', text: title }), sub),
-    ...actions,
+    ...actions.filter((a) => !main.includes(a)),
+    main.length ? el('div', { class: 'bottom-bar' }, ...main) : '',
   )
 }
 
@@ -227,14 +251,40 @@ export const fab = (label, onclick) =>
   el('button', { class: 'fab', type: 'button', 'aria-label': label, onclick }, icon('plus'))
 
 // Bottom sheet with a list of choices; tap outside or Cancel to close.
-export function sheet(choices) {
-  const close = () => overlay.remove()
+// `title`: a question above the choices; `cancel`: what the last button says.
+// A screen's main buttons, pinned to the bottom (inside a form they still submit it).
+export const bottomBar = (...buttons) =>
+  el(
+    'div',
+    { class: `bottom-bar${buttons.filter(Boolean).length > 1 ? ' stacked' : ''}` },
+    ...buttons,
+  )
+
+// A gentle fade for what just changed (screens, tabs). Nothing when the phone asks for less
+// motion.
+export function fadeIn(node, ms = 160) {
+  if (!node?.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: 'ease-out' })
+}
+
+// Closing an overlay: out of reach at once (inert, hidden from screen readers), faded, then gone.
+export function dismiss(overlay) {
+  if (!overlay.isConnected || overlay.classList.contains('closing')) return
+  overlay.inert = true
+  overlay.setAttribute('aria-hidden', 'true')
+  overlay.classList.add('closing')
+  setTimeout(() => overlay.remove(), 160)
+}
+
+export function sheet(choices, { title = '', cancel = 'Cancel' } = {}) {
+  const close = () => dismiss(overlay)
   const overlay = el(
     'div',
     { class: 'sheet-overlay', onclick: (e) => e.target === overlay && close() },
     el(
       'div',
       { class: 'sheet', role: 'dialog', 'aria-modal': 'true' },
+      title ? el('p', { class: 'sheet-title', text: title }) : '',
       ...choices.map(({ text, hint, onclick }) =>
         el(
           'button',
@@ -243,7 +293,7 @@ export function sheet(choices) {
           hint ? el('span', { class: 'sheet-hint', text: hint }) : '',
         ),
       ),
-      el('button', { class: 'sheet-item cancel', type: 'button', text: 'Cancel', onclick: close }),
+      el('button', { class: 'sheet-item cancel', type: 'button', text: cancel, onclick: close }),
     ),
   )
   document.body.append(overlay)
@@ -251,6 +301,13 @@ export function sheet(choices) {
 }
 
 // Message box pinned to the bottom: auto-growing text + round send button.
+// At most one message a second (SEND_INTERVAL_MS): a quick second tap waits out the rest of the
+// second instead of being dropped.
+export async function paced(lastSent) {
+  const wait = lastSent + SEND_INTERVAL_MS - Date.now()
+  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
+}
+
 export function composerBar({ id, placeholder, label, onSend }) {
   const input = el('textarea', { id, rows: '1', placeholder, 'aria-label': label })
   const send = el(

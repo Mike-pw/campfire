@@ -94,4 +94,13 @@ describe('contacts and group secrets, kept encrypted', () => {
     expect(store.forgetCutoff('group:g')).toBe(8)
     expect(JSON.parse(vault.shares.get('secure:campfire.read.v1'))).toEqual({ 'direct:abc': 5 })
   })
+
+  it('only keys it loads at startup can be used (others would be lost on restart)', async () => {
+    const store = await import('../src/store.js')
+    await store.useSecureStore(fakeVault())
+    expect(() => store.writeSecure('campfire.something-new.v1', '1')).toThrow()
+    expect(() => store.readSecure('campfire.something-new.v1')).toThrow()
+    for (const key of ['campfire.mailchain.v1', 'campfire.movecommits.v1'])
+      expect(store.SECURE_KEYS).toContain(key)
+  })
 })

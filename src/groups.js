@@ -104,6 +104,7 @@ export function saveGroup(group) {
       : undefined
   const next = {
     ...group,
+    bkeys: cleanBkeys(group.bkeys, group.members),
     names,
     keys,
     commits,
@@ -147,36 +148,6 @@ export function applyMove(group, from, to, commit, now = Date.now()) {
   }
 }
 
-// Their old phone said "That's not me": the old id comes back, and that move is never accepted
-// again in this group.
-export function undoGroupMove(group, from) {
-  const to = group.moved?.[from]
-  if (!to) return group
-  const swap = (id) => (id === to ? from : id)
-  const names = { ...group.names }
-  if (names[to] && !names[from]) names[from] = names[to]
-  delete names[to]
-  const keys = { ...group.keys }
-  delete keys[to]
-  const commits = { ...group.commits }
-  delete commits[to]
-  const moved = { ...group.moved }
-  delete moved[from]
-  const movedAt = { ...group.movedAt }
-  delete movedAt[from]
-  return {
-    ...group,
-    members: [...new Set(group.members.map(swap))],
-    createdBy: swap(group.createdBy),
-    names,
-    keys,
-    commits,
-    moved,
-    movedAt,
-    refusedMoves: [...(group.refusedMoves ?? []), `${from}>${to}`],
-  }
-}
-
 // What a new member receives from the host at the ceremony. Everything is re-checked: the
 // sender is a verified host, but their app could still be buggy or modified.
 export function parseWelcome(data, { hostUserId, myUserId }, now = Date.now()) {
@@ -196,11 +167,26 @@ export function parseWelcome(data, { hostUserId, myUserId }, now = Date.now()) {
     members: [...new Set(members)],
     names: names !== null && typeof names === 'object' ? names : {},
     type: GROUP_TYPES.includes(type) ? type : 'open',
+    bkeys: cleanBkeys(data.bkeys, members),
     addedAt: now,
   }
 }
 
-export const welcomeFor = (group) => ({
+// Members' ballot keys learned in person (ceremony), by userId: links between members are
+// built from them (ballot.js linkSecret). Groups don't use a shared room any more, so the
+// first keys can't come from group posts: the host hands them over at the ceremony, and the
+// joiner gives the host theirs. Later keys still come from members' signed `bkey` posts.
+const BKEY_RE = /^[A-Za-z0-9_-]{43}$/
+export function cleanBkeys(bkeys, members) {
+  const out = {}
+  if (bkeys === null || typeof bkeys !== 'object' || Array.isArray(bkeys)) return out
+  for (const [id, pub] of Object.entries(bkeys).slice(0, MAX_MEMBERS)) {
+    if (members.includes(id) && typeof pub === 'string' && BKEY_RE.test(pub)) out[id] = pub
+  }
+  return out
+}
+
+export const welcomeFor = (group, bkeys = {}) => ({
   v: 1,
   name: group.name,
   secret: group.secret,
@@ -208,6 +194,7 @@ export const welcomeFor = (group) => ({
   members: group.members,
   names: group.names,
   type: group.type ?? 'open',
+  bkeys: cleanBkeys(bkeys, group.members), // older apps ignore it
 })
 
 // ---- Vouching (2026-11-21): bring a friend you've met in person into a group --------------

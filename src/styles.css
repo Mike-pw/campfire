@@ -726,6 +726,12 @@ textarea:focus {
   font-size: 0.85rem;
 }
 
+.sheet-title {
+  margin: 0.5rem 1rem 0.25rem;
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+
 .sheet-item.cancel {
   align-items: center;
   color: var(--muted);
@@ -1124,8 +1130,12 @@ textarea:focus {
   background: var(--surface);
 }
 
+/* Offered on the home screen only, clear of the + button. */
 #install {
-  margin: 0.5rem 1rem;
+  margin: 0.5rem calc(58px + 2.5rem) 0.5rem 1rem;
+}
+body:not([data-screen='home']) #install {
+  display: none;
 }
 
 .banner {
@@ -1390,6 +1400,53 @@ a.btn {
 .plan-who {
   margin-bottom: 1rem;
 }
+/* Rides on a plan (D8) */
+.plan-rides {
+  margin: 0.75rem 0;
+  padding: 0.75rem 1rem;
+}
+.plan-rides .ride-title {
+  margin: 0;
+  font-weight: 600;
+}
+.plan-rides .section-label {
+  margin: 0.75rem 0 0.3rem;
+}
+.rides {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ride {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.4rem 0;
+}
+.ride + .ride {
+  border-top: 1px solid var(--line);
+}
+.ride-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ride-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-top: 0.4rem;
+}
+.ride-seats {
+  font: inherit;
+  padding: 0.35rem 0.5rem;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: inherit;
+}
 .field {
   display: flex;
   flex-direction: column;
@@ -1424,8 +1481,17 @@ a.btn {
   gap: 0.5rem;
   margin: 0.75rem 1rem;
 }
-.list-add input {
+.list-add {
+  align-items: flex-end;
+}
+.list-add textarea {
   flex: 1;
+  min-width: 0;
+  resize: none;
+  overflow-y: auto;
+  line-height: 1.4;
+  min-height: 44px;
+  padding: 0.6rem 0.9rem;
 }
 .list-item input[type='checkbox'] {
   width: 22px;
@@ -1433,9 +1499,43 @@ a.btn {
   flex: none;
   accent-color: var(--accent);
 }
+/* Note lines are the point: show them whole, long links broken anywhere. */
+.list-item .row-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .list-item.done .row-title {
   text-decoration: line-through;
   opacity: 0.6;
+}
+/* Headings, ⭐ and due dates in lists (D7) */
+.list-heading .list-heading-text {
+  font-weight: 700;
+  font-size: 0.8rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.list-item.list-heading {
+  padding-top: 0.9rem;
+}
+.heading-toggle {
+  flex: none;
+  min-width: 2.5rem;
+  font-weight: 700;
+}
+.due.late {
+  color: var(--danger, #c0392b);
+  font-weight: 600;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 /* Notes: drag by the grip, swipe a line left to remove it. */
 .list-item {
@@ -1691,4 +1791,225 @@ a.btn {
   color: var(--muted);
   border-left: 3px solid var(--accent);
   padding-left: 0.6rem;
+}
+
+/* Sub-items: one level, indented under their line. */
+.list-item.sub {
+  padding-left: 2.25rem;
+}
+.list-item.sub .row-title {
+  font-size: 0.95em;
+}
+.sub-note {
+  margin-top: -0.25rem;
+}
+
+/* #tags: tappable in a line, and a row of them above the lines to filter by. */
+.tag-chip {
+  display: inline-block;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--accent);
+  border-radius: 999px;
+  padding: 0 0.5em;
+  font: inherit;
+  font-size: 0.9em;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.tag-chip.on {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+}
+.tag-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  margin: 0.5rem 1rem;
+}
+.tag-bar[hidden] {
+  display: none;
+}
+
+/* Main buttons sit at the bottom of the screen (appBar moves them there). */
+.bottom-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 6;
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding: 0.6rem 1rem calc(0.6rem + env(safe-area-inset-bottom));
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+}
+.bottom-bar .btn {
+  flex: 1;
+  min-height: 44px;
+  max-width: 28rem;
+  margin: 0 auto;
+}
+.appbar.has-bottom ~ .page {
+  padding-bottom: calc(5rem + env(safe-area-inset-bottom));
+}
+
+/* A plain note reads like a page: flowing lines, no row boxes; grips stay faint. */
+.page-note {
+  background: transparent;
+}
+.page-note .list-item {
+  background: transparent;
+  border: 0;
+  min-height: 0;
+  padding-top: 0.15rem;
+  padding-bottom: 0.15rem;
+}
+.page-note .list-item .row-title {
+  font-weight: 400;
+  line-height: 1.5;
+}
+.page-note .list-item.list-heading .row-title {
+  font-weight: 700;
+  margin-top: 0.5rem;
+}
+.page-note .grip {
+  opacity: 0.3;
+  height: 32px;
+}
+.page-note .list-item:hover .grip,
+.page-note .list-item:focus-within .grip {
+  opacity: 1;
+}
+.list.card.page-note > .row + .row {
+  border-top: 0;
+}
+.page-note .list-item {
+  align-items: flex-start;
+}
+
+/* Gentle changes: things that appear fade in; menus rise a little; nothing snaps. */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+.sheet-overlay {
+  animation: fade-in 0.16s ease-out;
+  transition: opacity 0.15s ease-in;
+}
+.sheet-overlay .sheet {
+  animation: rise-in 0.2s ease-out;
+}
+.sheet-overlay.closing {
+  opacity: 0;
+}
+/* Notes, banners and bars that come and go (shown again after `hidden`). */
+.section-note,
+.undo-bar,
+.tag-bar,
+.error:not(:empty),
+.list-item.new,
+.bottom-bar {
+  animation: fade-in 0.2s ease-out;
+}
+.row-title,
+.chip,
+.btn {
+  transition:
+    color 0.2s ease,
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    opacity 0.2s ease;
+}
+.list-item:not(.dragging) {
+  transition:
+    transform 0.15s ease-out,
+    background-color 0.2s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}
+.bottom-bar.stacked {
+  flex-direction: column;
+  align-items: stretch;
+}
+.bottom-bar.stacked .btn {
+  flex: none;
+  width: 100%;
+  max-width: 28rem;
+}
+.page:has(.bottom-bar) {
+  padding-bottom: calc(6rem + env(safe-area-inset-bottom));
+}
+.page:has(.bottom-bar.stacked) {
+  padding-bottom: calc(9rem + env(safe-area-inset-bottom));
+}
+
+/* Spacing: one rhythm. Screen content lines up 1rem from the edges; notes under a note's
+   title line up with it; form rows line up with their fields. */
+.section-note.flush {
+  margin: 0.5rem 1rem 0;
+}
+.note-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin: 0.5rem 0;
+}
+.compose-post > .row,
+.compose-post > label.row {
+  padding-left: 0;
+  padding-right: 0;
+  min-height: 52px;
+}
+.compose-post > .row .row-title {
+  white-space: normal;
+}
+.compose-post > .section-note {
+  margin-left: 0;
+  margin-right: 0;
+}
+.compose-post > .link {
+  align-self: flex-start;
+}
+.flow form {
+  text-align: left;
+}
+.flow form .section-label,
+.flow form .section-note {
+  margin-left: 0;
+  margin-right: 0;
+}
+/* Inside a screen's own padded body, cards and notes don't add their own side margins. */
+.plan-full .card,
+.plan-full .section-note,
+.plan-full .section-label {
+  margin-left: 0;
+  margin-right: 0;
+}
+/* Checkboxes and radios keep their own size (not a text field's padding and height). */
+input[type='checkbox'],
+input[type='radio'] {
+  padding: 0;
+  min-height: 0;
+}
+input[type='checkbox']:focus-visible,
+input[type='radio']:focus-visible {
+  outline-offset: 2px;
 }

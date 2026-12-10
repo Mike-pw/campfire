@@ -1,0 +1,9 @@
+{
+  "name": "campfire-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Cross-browser acceptance runs (Playwright). Kept apart from the app's dependencies.",
+  "devDependencies": {
+    "playwright": "1.65.2"
+  }
+}

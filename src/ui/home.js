@@ -1,6 +1,6 @@
 import { appBar, avatar, el, fab, iconButton, page, row, sheet, shortTime } from './dom.js'
 import { findRow } from './findday.js'
-import { listRow } from './lists.js'
+import { dueLabel, listRow } from './lists.js'
 import { planRow } from './plans.js'
 import { pollRow } from './polls.js'
 
@@ -15,7 +15,7 @@ const PLAN_SECTIONS = [
 // Home tabs: conversations first; then everything of one kind across all of them.
 const TABS = [
   ['chats', 'Chats'],
-  ['plans', 'Plans'],
+  ['plans', 'Events'],
   ['notes', 'Notes'],
   ['polls', 'Polls'],
 ]
@@ -30,9 +30,6 @@ export function renderHome(
     groups,
     invites = [],
     intros = [],
-    moveAlerts = [], // someone says this phone's person moved: [{ key, where }]
-    onNotMe,
-    onItWasMe,
     onMeet,
     onDismissIntro,
     onAdd,
@@ -40,6 +37,7 @@ export function renderHome(
     onSettings,
     onOpen,
     onStartGroup,
+    onGiveApp = null, // Android app: send Campfire to a friend's phone
     onNew, // (what, kind): + on Plans / Notes / Polls
     canPoll = false, // in at least one group
     onOpenGroup,
@@ -56,6 +54,7 @@ export function renderHome(
     plans = { now: [], today: [], week: [], later: [] }, // each [{ e, where, open }]
     finds = [], // open "Find a day"s: [{ f, where, open }]
     notes = [], // [{ l, where, open }]
+    due = [], // list lines due today or earlier (D7): [{ list, item, where, open }]
     polls = [], // [{ p, where, open }]
   },
 ) {
@@ -95,12 +94,21 @@ export function renderHome(
       { text: 'Add a friend', hint: 'Show your code to someone next to you', onclick: onAdd },
       { text: 'Scan a code', hint: "Join a friend or a group you're with", onclick: onScan },
       { text: 'Start a group', hint: 'Everyone scans one code, together', onclick: onStartGroup },
+      ...(onGiveApp
+        ? [
+            {
+              text: 'Give Campfire to a friend',
+              hint: 'Send the app straight to their phone, no internet needed',
+              onclick: onGiveApp,
+            },
+          ]
+        : []),
     ])
 
   // + does what the tab is about.
   const plusFor = (t) => {
     if (t === 'plans') {
-      return fab('New plan', () =>
+      return fab('New event', () =>
         sheet([
           {
             text: "Let's meet",
@@ -118,13 +126,22 @@ export function renderHome(
             hint: 'Birthdays, anniversaries: every year',
             onclick: () => onNew('plan', 'special'),
           },
+          {
+            text: 'Time capsule',
+            hint: 'Sealed now, opened on a date',
+            onclick: () => onNew('note', 'capsule'),
+          },
         ]),
       )
     }
     if (t === 'notes') {
       return fab('New note', () =>
         sheet([
-          { text: 'Note', hint: 'Anything to write down', onclick: () => onNew('note', 'note') },
+          {
+            text: 'Note',
+            hint: 'Plain text: anything to write down',
+            onclick: () => onNew('note', 'note'),
+          },
           {
             text: 'List',
             hint: 'Groceries, to-dos, who brings what',
@@ -139,11 +156,6 @@ export function renderHome(
             text: 'Asks & offers',
             hint: 'In a group: borrow, lend, give, help',
             onclick: () => onNew('note', 'asks'),
-          },
-          {
-            text: 'Time capsule',
-            hint: 'Sealed now, opened on a date',
-            onclick: () => onNew('note', 'capsule'),
           },
         ]),
       )
@@ -200,35 +212,6 @@ export function renderHome(
           type: 'button',
           text: 'Not now',
           onclick: () => onDismissIntro(i.iid),
-        }),
-      ),
-    ),
-  )
-
-  // "That's not me": a friend's phone or a group says I moved to a new phone.
-  const moveCards = moveAlerts.map((a) =>
-    el(
-      'div',
-      { class: 'card invite' },
-      el('p', {}, el('strong', { text: `${a.where} says you moved to a new phone` })),
-      el('p', {
-        class: 'muted small',
-        text: 'If you didn’t, someone may be pretending to be you. Saying so undoes it.',
-      }),
-      el(
-        'div',
-        { class: 'invite-actions' },
-        el('button', {
-          class: 'btn btn-small',
-          type: 'button',
-          text: 'That’s not me',
-          onclick: () => onNotMe(a),
-        }),
-        el('button', {
-          class: 'link',
-          type: 'button',
-          text: 'It was me',
-          onclick: () => onItWasMe(a),
         }),
       ),
     ),
@@ -318,6 +301,19 @@ export function renderHome(
       )
     : ''
   const emptyTab = (text) => el('div', { class: 'empty' }, el('p', { class: 'muted', text }))
+  // A due line: "☐ Pack pans · Due today · Move Grandma, in Family".
+  const dueRow = (x) =>
+    row({
+      lead: el('span', {
+        class: 'plan-icon',
+        'aria-hidden': 'true',
+        text: x.item.star ? '⭐' : '☐',
+      }),
+      title: x.item.body,
+      subtitle: [`Due ${dueLabel(x.item.due)}`, x.list.title, x.where].filter(Boolean).join(' · '),
+      label: `${x.item.body}, due ${dueLabel(x.item.due)}, in ${x.list.title}`,
+      onclick: x.open,
+    })
   const byKind = {
     plans: () => {
       const parts = [
@@ -327,14 +323,21 @@ export function renderHome(
               el('ul', { class: 'list' }, ...finds.map((x) => findRow(x.f, x.open, x.where))),
             ]
           : []),
-        ...PLAN_SECTIONS.filter(([k]) => plans[k].length).flatMap(([k, label]) => [
-          el('p', { class: 'section-label', text: label }),
-          el('ul', { class: 'list' }, ...plans[k].map((x) => planRow(x.e, x.open, x.where))),
-        ]),
+        ...PLAN_SECTIONS.filter(([k]) => plans[k].length || (k === 'today' && due.length)).flatMap(
+          ([k, label]) => [
+            el('p', { class: 'section-label', text: label }),
+            el(
+              'ul',
+              { class: 'list' },
+              ...plans[k].map((x) => planRow(x.e, x.open, x.where)),
+              ...(k === 'today' ? due.map(dueRow) : []),
+            ),
+          ],
+        ),
       ]
       return parts.length
         ? el('div', {}, ...parts)
-        : emptyTab('No plans coming up. Make one with + in a chat, a group or Personal.')
+        : emptyTab('No events coming up. Make one with + in a chat, a group or Personal.')
     },
     notes: () =>
       notes.length
@@ -347,18 +350,23 @@ export function renderHome(
   }
   // On the Chats tab: what's on now and later today, so nobody has to go looking.
   const soon = [...plans.now, ...plans.today]
-  const nowStrip = soon.length
-    ? el(
-        'div',
-        { class: 'now-strip' },
-        el('p', { class: 'section-label', text: plans.now.length ? 'Now & today' : 'Today' }),
-        el('ul', { class: 'list' }, ...soon.slice(0, 4).map((x) => planRow(x.e, x.open, x.where))),
-      )
-    : ''
+  const nowStrip =
+    soon.length || due.length
+      ? el(
+          'div',
+          { class: 'now-strip' },
+          el('p', { class: 'section-label', text: plans.now.length ? 'Now & today' : 'Today' }),
+          el(
+            'ul',
+            { class: 'list' },
+            ...soon.slice(0, 4).map((x) => planRow(x.e, x.open, x.where)),
+            ...due.slice(0, 3).map(dueRow),
+          ),
+        )
+      : ''
   const chats = [
     nowStrip,
     justMe,
-    ...moveCards,
     ...introCards,
     ...inviteCards,
     hasAnything ? el('ul', { class: 'list' }, ...items.map((i) => i.node)) : empty,

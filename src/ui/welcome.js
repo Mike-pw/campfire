@@ -1,6 +1,6 @@
 import { MAX_NAME } from '../config.js'
 import { normalizeName, setName } from '../store.js'
-import { appBar, el, page } from './dom.js'
+import { appBar, bottomBar, el, page } from './dom.js'
 import { howItWorks } from './how.js'
 
 // First run (and "Change name"): ask for a display name.
@@ -17,17 +17,17 @@ export function renderWelcome(root, { initialName = '', onDone, onRestore }) {
   const error = el('p', { class: 'error', role: 'alert' })
   const form = el(
     'form',
-    { class: 'stack', novalidate: '' },
+    { class: 'stack padded', novalidate: '' },
     el('label', { for: 'name', text: 'What should friends call you?' }),
     input,
     error,
-    el('button', { class: 'btn', type: 'submit', text: 'Continue' }),
-    // A new phone for someone who used Campfire before (lost phone, or moving).
+    bottomBar(el('button', { class: 'btn', type: 'submit', text: 'Continue' })),
+    // Moving from another phone you still have (docs/MOVING_PHONES.md).
     onRestore && !initialName
       ? el('button', {
           class: 'link',
           type: 'button',
-          text: 'I used Campfire before: restore',
+          text: 'Moving from another phone?',
           onclick: onRestore,
         })
       : '',

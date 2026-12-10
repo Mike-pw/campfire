@@ -1,0 +1,42 @@
+diff --git a/node_modules/@trystero-p2p/core/dist/index.mjs b/node_modules/@trystero-p2p/core/dist/index.mjs
+index cce5a15..53d603a 100644
+--- a/node_modules/@trystero-p2p/core/dist/index.mjs
++++ b/node_modules/@trystero-p2p/core/dist/index.mjs
+@@ -1,6 +1,6 @@
+ import { roles } from "./authority.mjs";
+ import { hashTopic } from "./crypto.mjs";
+-import { clearUserIdentity, createUserIdentity, exportUserIdentity, importUserIdentity } from "./identity.mjs";
++import { clearUserIdentity, createUserIdentity, exportUserIdentity, getVerifiedPubKeyRecord, importUserIdentity, resolveUserIdentity, verifyWithP256 } from "./identity.mjs";
+ import { encodeBytes, fromJson, libName, mkErr, socketInitialFailureSymbol, toJson } from "./primitives.mjs";
+ import { createRelayManager, createRelayScopedStore, getRelays, makeSocket, setRelayConnectivity } from "./relay-manager.mjs";
+ import { scale } from "./scale/index.mjs";
+@@ -8,4 +8,6 @@ import strategy_default from "./strategy.mjs";
+ import topic_strategy_default from "./topic-strategy.mjs";
+ import { genId, unrefTimer } from "./utils.mjs";
+ 
++/* campfire: identity helpers, to bind group post keys to a userId */
++export { getVerifiedPubKeyRecord, resolveUserIdentity, verifyWithP256 };
+ export { clearUserIdentity, createRelayManager, createRelayScopedStore, strategy_default as createStrategy, topic_strategy_default as createTopicStrategy, createUserIdentity, encodeBytes, exportUserIdentity, fromJson, genId, getRelays, hashTopic, importUserIdentity, libName, makeSocket, mkErr, roles, scale, setRelayConnectivity, socketInitialFailureSymbol, toJson, unrefTimer };
+\ No newline at end of file
+diff --git a/node_modules/@trystero-p2p/core/dist/room.mjs b/node_modules/@trystero-p2p/core/dist/room.mjs
+index 8f662fa..37bf43f 100644
+--- a/node_modules/@trystero-p2p/core/dist/room.mjs
++++ b/node_modules/@trystero-p2p/core/dist/room.mjs
+@@ -1,7 +1,7 @@
+ import { createActionManager } from "./actions.mjs";
+ import { createEventEmitter } from "./emitter.mjs";
+ import { createHandshakeManager, createIdentityHandshake } from "./handshake.mjs";
+-import { createIdentityClientId, getDefaultEndpointIdentity, isEphemeralIdentityConfig, resolveUserIdentity, validateIdentityConfig } from "./identity.mjs";
++import { createEndpointIdentity, createIdentityClientId, getDefaultEndpointIdentity, isEphemeralIdentityConfig, resolveUserIdentity, validateIdentityConfig } from "./identity.mjs";
+ import { createMediaManager } from "./media.mjs";
+ import { createDirectPeerTransport, destroyAfterFlush } from "./peer-transport.mjs";
+ import { createBoundedCache, mkErr, pluginSlotSymbol, unreachable } from "./primitives.mjs";
+@@ -100,7 +100,7 @@ const createRoomWithBridge = (onPeer, onPeerLeave, onSelfLeave, roomOptions = {}
+ 			leave();
+ 		});
+ 	};
+-	const localEndpointP = (endpointIdentity ? Promise.resolve(endpointIdentity) : getDefaultEndpointIdentity(appId, effectiveClientId)).then((ep) => {
++	const localEndpointP = (endpointIdentity ? Promise.resolve(endpointIdentity) : createEndpointIdentity()) /* campfire: a fresh peer id per room, so relays can't link rooms */.then((ep) => {
+ 		localSelfId = ep.peerId;
+ 		return ep;
+ 	}, (err) => {

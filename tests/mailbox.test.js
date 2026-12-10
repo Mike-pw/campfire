@@ -33,6 +33,19 @@ describe('1:1 envelopes carried by friends', () => {
     expect(await open(contact, { ...env, tag: 'x'.repeat(22) })).toBeNull() // tag is bound in
   })
 
+  it('size shows nothing about a message: short and long look alike', async () => {
+    const sizes = new Set()
+    for (const body of ['ok', 'é🔥'.repeat(20), 'x'.repeat(300)]) {
+      const env = await seal(pairSecret, SAM, { ...post, body }, NOW)
+      expect(validEnvelope(env)).toBe(true)
+      sizes.add(env.ct.length)
+      expect((await open({ userId: SAM, pairSecret }, env)).post.body).toBe(body)
+    }
+    expect(sizes.size).toBe(1)
+    const big = await seal(pairSecret, SAM, { ...post, body: 'x'.repeat(8000) }, NOW)
+    expect(validEnvelope(big)).toBe(true)
+  })
+
   it('a different "from" inside is refused (no one can pose as another friend)', async () => {
     const env = await seal(pairSecret, ME, post, NOW)
     expect(await open({ userId: SAM, pairSecret }, env)).toBeNull()

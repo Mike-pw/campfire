@@ -16,13 +16,9 @@ export function renderSettings(
     blocked,
     version,
     retentionDays,
-    carry,
-    onCarry,
-    recovery = null, // { met, k, needMore, holders, holding } or null (can't store here)
-    flame = null, // null = not available (not the Android app 0.7.0+)
-    onFlame,
-    privateNet = false, // groups only through people you've met in person (beta)
-    onPrivateNet,
+    relay, // carry for anyone (D11)
+    background, // Android app: also while closed
+    onRelay,
     canStore,
     onChangeName,
     onRetention,
@@ -40,22 +36,9 @@ export function renderSettings(
   select.value = String(retentionDays)
   select.addEventListener('change', () => onRetention(Number(select.value)))
 
-  const carryBox = el('input', { id: 'carry', type: 'checkbox', class: 'switch', role: 'switch' })
-  carryBox.checked = carry
-  carryBox.addEventListener('change', () => onCarry(carryBox.checked))
-
-  const privateBox = el('input', {
-    id: 'private-net',
-    type: 'checkbox',
-    class: 'switch',
-    role: 'switch',
-  })
-  privateBox.checked = privateNet
-  privateBox.addEventListener('change', () => onPrivateNet(privateBox.checked))
-
-  const flameBox = el('input', { id: 'flame', type: 'checkbox', class: 'switch', role: 'switch' })
-  flameBox.checked = Boolean(flame)
-  flameBox.addEventListener('change', () => onFlame(flameBox.checked))
+  const relayBox = el('input', { id: 'relay', type: 'checkbox', class: 'switch', role: 'switch' })
+  relayBox.checked = relay
+  relayBox.addEventListener('change', () => onRelay(relayBox.checked))
 
   // Two taps, like Remove: no browser confirm() dialogs.
   let armed = false
@@ -125,7 +108,11 @@ export function renderSettings(
         class: 'section-note',
         text: 'Friends see these words for you. Compare them out loud when you pair.',
       }),
-      ...(recovery ? recoverySection(recovery) : []),
+      el('p', { class: 'section-label', text: 'New phone' }),
+      el('p', {
+        class: 'section-note',
+        text: 'Moving to a new phone? Open Campfire on it, tap “Moving from another phone?” and scan its code with Scan here: everything moves over, and this phone forgets it all. Lost your phone? Start fresh and scan each friend again when you meet; they’ll be asked if it’s your new phone.',
+      }),
       el('p', { class: 'section-label', text: 'Messages' }),
       el(
         'div',
@@ -145,52 +132,20 @@ export function renderSettings(
           ? 'Messages are kept only on your device and your friends’ devices, encrypted. Never on a server. Your friends keep their own copies until their own setting deletes them.'
           : 'This browser can’t store messages, so they disappear when you close Campfire.',
       }),
-      el('p', { class: 'section-label', text: 'Friends network' }),
+      el('p', { class: 'section-label', text: 'The network' }),
       el(
         'div',
         { class: 'card' },
         el(
           'label',
-          { class: 'row', for: 'carry' },
-          el('span', { class: 'row-main row-title', text: 'Carry for friends' }),
-          carryBox,
+          { class: 'row', for: 'relay' },
+          el('span', { class: 'row-main row-title', text: 'Keep the fire going' }),
+          relayBox,
         ),
       ),
       el('p', {
         class: 'section-note',
-        text: 'While Campfire is open, pass group posts on to members who were away. You can’t read anything you aren’t already a member of, and nothing can be altered on the way.',
-      }),
-      ...(flame === null
-        ? []
-        : [
-            el(
-              'div',
-              { class: 'card' },
-              el(
-                'label',
-                { class: 'row', for: 'flame' },
-                el('span', { class: 'row-main row-title', text: 'Hold the flame' }),
-                flameBox,
-              ),
-            ),
-            el('p', {
-              class: 'section-note',
-              text: 'Keep passing messages on for friends after you swipe Campfire away. Uses some battery. To stop it, turn this off, or stop Campfire in Android’s active apps.',
-            }),
-          ]),
-      el(
-        'div',
-        { class: 'card' },
-        el(
-          'label',
-          { class: 'row', for: 'private-net' },
-          el('span', { class: 'row-main row-title', text: 'Private network (beta)' }),
-          privateBox,
-        ),
-      ),
-      el('p', {
-        class: 'section-note',
-        text: 'Groups travel only through people you’ve met in person, so nobody else in a group ever gets a direct line to your phone. Needs friends on this version or newer. Campfire restarts when you change it.',
+        text: `Pass sealed messages along for anyone on the network, including people you don’t know${background ? ', even after you swipe Campfire away' : ', while Campfire is open'}. You can’t read theirs, and they can’t read yours. Uses some battery and data. Off: only your own messages.`,
       }),
       el('p', { class: 'section-label', text: 'Blocked' }),
       blockedList,
@@ -207,38 +162,4 @@ export function renderSettings(
       ),
     ),
   )
-}
-
-// Social recovery: friends met in person each keep a sealed piece; enough of them restore you.
-function recoverySection({ met, k, needMore, holders, holding }) {
-  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
-  const title = k
-    ? k === met
-      ? `Your ${met} friends together can restore you`
-      : `Any ${k} of your ${met} friends can restore you`
-    : `Meet ${plural(needMore, 'more friend', 'more friends')} in person`
-  const sub = k
-    ? `${plural(holders, 'friend has', 'friends have')} your newest piece so far`
-    : 'Recovery starts once 2 friends you met in person keep a piece'
-  return [
-    el('p', { class: 'section-label', text: 'Recovery' }),
-    el(
-      'ul',
-      { class: 'list card' },
-      el(
-        'li',
-        { class: 'row' },
-        el(
-          'div',
-          { class: 'row-main' },
-          el('p', { class: 'row-title', text: title }),
-          el('p', { class: 'row-sub', text: sub }),
-        ),
-      ),
-    ),
-    el('p', {
-      class: 'section-note',
-      text: `Lose your phone? Meet enough of these friends in person with a new one and your friends and groups come back (not your messages: those stay on devices). Each friend keeps a sealed piece, refreshed when they're around; none can open it alone.${holding ? ` You keep pieces for ${plural(holding, 'friend', 'friends')}.` : ''}`,
-    }),
-  ]
 }

@@ -18,11 +18,11 @@ export function howItWorks() {
     ),
     item(
       'Phone to phone',
-      'Messages are encrypted and kept only on your devices and your friends’. No accounts, no company in the middle.',
+      'Messages are end-to-end encrypted and readable only on your devices and your friends’. No accounts, no company in the middle.',
     ),
     item(
-      'Friends are the network',
-      'While Campfire is open, it quietly passes encrypted messages on for your friends. That’s how it works without servers. Close the app to stop.',
+      'We are the network',
+      'While Campfire is open, it passes sealed messages along for other users, and theirs carry yours. Nobody but the sender and the person it’s for can open them.',
     ),
   )
 }

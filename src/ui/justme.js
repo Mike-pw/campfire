@@ -24,15 +24,19 @@ export function renderJustMe(
   const body = el('div')
   const add = () =>
     sheet([
-      { text: 'Plan', hint: 'A day, a time, a place: for your calendar', onclick: onNewPlan },
+      { text: 'Event', hint: 'A day, a time, a place: for your calendar', onclick: onNewPlan },
       {
         text: 'Special day',
         hint: 'Birthdays, anniversaries, holidays: every year',
         onclick: () => onNewPlan('special'),
       },
-      { text: 'Note', hint: 'Anything to write down', onclick: () => onNewList(false) },
-      { text: 'List', hint: 'Groceries, to-dos', onclick: () => onNewList(true) },
       { text: 'Time capsule', hint: 'A note to your future self', onclick: onNewCapsule },
+      {
+        text: 'Note',
+        hint: 'Plain text: anything to write down',
+        onclick: () => onNewList(false),
+      },
+      { text: 'List', hint: 'Groceries, to-dos', onclick: () => onNewList(true) },
     ])
   let shown = ''
   const refresh = () => {
@@ -57,7 +61,7 @@ export function renderJustMe(
         class: 'section-note',
         text: 'Only for you: kept encrypted on this phone, never sent to anyone.',
       }),
-      plans.length ? el('p', { class: 'section-label', text: 'Plans' }) : '',
+      plans.length ? el('p', { class: 'section-label', text: 'Events' }) : '',
       plans.length
         ? el('ul', { class: 'list card' }, ...plans.map((p) => planRow(p, onOpenPlan)))
         : '',

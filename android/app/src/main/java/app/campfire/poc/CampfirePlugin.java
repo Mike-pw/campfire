@@ -158,6 +158,52 @@ public class CampfirePlugin extends Plugin {
         }
     }
 
+    // Give Campfire to a friend, phone to phone (D4: never an app store; the website optional):
+    // a copy of this installed app goes out through the phone's own share sheet (Quick Share,
+    // Bluetooth…), which works with no internet. Android checks the copy's signature, so a friend
+    // who installs it gets exactly this app, and later updates must come from the same key.
+    @PluginMethod
+    public void shareApp(PluginCall call) {
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.reject("Unavailable");
+            return;
+        }
+        new Thread(() -> {
+            try {
+                Context ctx = getContext();
+                java.io.File src = new java.io.File(ctx.getApplicationInfo().sourceDir);
+                java.io.File dir = new java.io.File(ctx.getCacheDir(), "share");
+                if (!dir.isDirectory() && !dir.mkdirs()) throw new java.io.IOException("No space");
+                java.io.File out = new java.io.File(dir, "Campfire.apk");
+                try (java.io.InputStream in = new java.io.FileInputStream(src);
+                     java.io.OutputStream os = new java.io.FileOutputStream(out)) {
+                    byte[] buf = new byte[64 * 1024];
+                    int r;
+                    while ((r = in.read(buf)) > 0) os.write(buf, 0, r);
+                }
+                android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(
+                    ctx, ctx.getPackageName() + ".fileprovider", out);
+                Intent send = new Intent(Intent.ACTION_SEND)
+                    .setType("application/vnd.android.package-archive")
+                    .putExtra(Intent.EXTRA_STREAM, uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                send.setClipData(android.content.ClipData.newRawUri("Campfire", uri));
+                Intent chooser = Intent.createChooser(send, "Give Campfire to a friend");
+                activity.runOnUiThread(() -> {
+                    try {
+                        activity.startActivity(chooser);
+                        call.resolve();
+                    } catch (android.content.ActivityNotFoundException e) {
+                        call.reject("Nothing to share with");
+                    }
+                });
+            } catch (Exception e) {
+                call.reject("Couldn't copy the app");
+            }
+        }).start();
+    }
+
     @PluginMethod
     public void clearNotifications(PluginCall call) {
         String conversation = call.getString("conversation");
@@ -223,6 +269,8 @@ public class CampfirePlugin extends Plugin {
     @PluginMethod
     public void setHoldFlame(PluginCall call) {
         KeepFireService.setHoldFlame(getContext(), Boolean.TRUE.equals(call.getBoolean("on", false)));
+        // Started again so Android learns whether to bring it back if it ever has to stop it.
+        KeepFireService.start(getContext());
         call.resolve();
     }
 

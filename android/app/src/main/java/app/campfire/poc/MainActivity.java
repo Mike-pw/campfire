@@ -13,6 +13,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.DisplayMetrics;
 import android.view.ViewGroup;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
@@ -25,8 +26,8 @@ public class MainActivity extends BridgeActivity {
     // (measured on a Galaxy S22: timers and network events stop). When Campfire leaves the
     // screen, move the web view onto a small private virtual display that only this app can
     // see, so the page still counts as visible and keeps relaying. Move it back on return.
-    private static final int BG_WIDTH = 360;
-    private static final int BG_HEIGHT = 640;
+    // The private display copies the real screen's size and density: a smaller or blurrier one
+    // changed the page's scale, and after a long night it came back zoomed in (seen 2026-12-04).
     private VirtualDisplay virtualDisplay;
     private ImageReader imageReader;
     private Presentation presentation;
@@ -131,6 +132,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onDestroy() {
         bringWebViewBack();
+        KeepFireService.screenClosed();
         super.onDestroy();
     }
 
@@ -142,7 +144,10 @@ public class MainActivity extends BridgeActivity {
         WebView webView = webView();
         if (webView == null || presentation != null || !(webView.getParent() instanceof ViewGroup)) return;
         try {
-            imageReader = ImageReader.newInstance(BG_WIDTH, BG_HEIGHT, PixelFormat.RGBA_8888, 2);
+            DisplayMetrics real = getResources().getDisplayMetrics();
+            int width = webView.getWidth() > 0 ? webView.getWidth() : real.widthPixels;
+            int height = webView.getHeight() > 0 ? webView.getHeight() : real.heightPixels;
+            imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2);
             // Nobody looks at these frames: drop each one as soon as it's drawn.
             imageReader.setOnImageAvailableListener(reader -> {
                 Image image = reader.acquireLatestImage();
@@ -150,7 +155,7 @@ public class MainActivity extends BridgeActivity {
             }, new Handler(Looper.getMainLooper()));
             DisplayManager dm = (DisplayManager) getSystemService(DISPLAY_SERVICE);
             virtualDisplay = dm.createVirtualDisplay(
-                "campfire-background", BG_WIDTH, BG_HEIGHT, 160, imageReader.getSurface(),
+                "campfire-background", width, height, real.densityDpi, imageReader.getSurface(),
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY);
 
             originalParent = (ViewGroup) webView.getParent();
@@ -183,6 +188,7 @@ public class MainActivity extends BridgeActivity {
         }
         if (webView != null && webView.getParent() == null && originalParent != null) {
             originalParent.addView(webView, Math.min(originalIndex, originalParent.getChildCount()), originalParams);
+            webView.requestLayout();
             webView.onResume();
             webView.resumeTimers();
         }

@@ -7,11 +7,11 @@ import {
   listBlocked,
   listContacts,
   clearMoved,
-  settleMove,
-  undoMove,
   moveContact,
   removeContact,
   renameContact,
+  sealContact,
+  setNextSecret,
   unblock,
 } from '../src/contacts.js'
 import { randomBase64url } from '../src/crypto.js'
@@ -114,7 +114,7 @@ describe('introduced contacts', async () => {
 
   it('a friend who moved to a new phone keeps name and secret under the new id', () => {
     const f = addContact(friend(1, 'Alex'), 5)
-    const moved = moveContact(userId(1), userId(9), 99)
+    const moved = moveContact(userId(1), userId(9), {}, 99)
     expect(moved).toMatchObject({ userId: userId(9), name: 'Alex', pairSecret: f.pairSecret })
     expect(moved.movedAt).toBe(99)
     expect(getContact(userId(1))).toBeNull()
@@ -122,7 +122,7 @@ describe('introduced contacts', async () => {
     expect(moved).toMatchObject({ movedFrom: userId(1), notice: 'moved' })
     clearMoved(userId(9))
     expect(getContact(userId(9)).notice).toBeUndefined()
-    expect(getContact(userId(9)).movedFrom).toBe(userId(1)) // still disputable for a while
+    expect(getContact(userId(9)).movedFrom).toBe(userId(1))
     expect(() => moveContact(userId(2), userId(3))).toThrow()
     removeContact(userId(4))
     addContact(friend(5))
@@ -147,24 +147,53 @@ describe('stored contacts this version can’t read', () => {
   })
 })
 
-describe('"That\u2019s not me": undoing a move', () => {
-  it('goes back to the old id, shows a notice, and refuses that new id from then on', () => {
-    const f = addContact(friend(1, 'Alex'))
-    moveContact(userId(1), userId(9))
-    const back = undoMove(userId(9))
-    expect(back).toMatchObject({ userId: userId(1), pairSecret: f.pairSecret, notice: 'disputed' })
-    expect(back.refused).toEqual([userId(9)])
-    expect(back.movedFrom).toBeUndefined()
-    expect(getContact(userId(9))).toBeNull()
-    expect(() => moveContact(userId(1), userId(9))).toThrow('Refused')
-    expect(() => moveContact(userId(1), userId(8))).not.toThrow() // a real later move still works
+describe('met again on a friend\u2019s new phone (they lost the old one)', () => {
+  it('the old record takes the new id and the new pair secret, met in person', () => {
+    const old = addContact({ ...friend(1, 'Alex'), via: userId(7) })
+    const fresh = addContact(friend(9, 'alex'))
+    const moved = moveContact(userId(1), userId(9), {
+      pairSecret: fresh.pairSecret,
+      notice: 'newphone',
+    })
+    expect(moved).toMatchObject({ userId: userId(9), name: 'Alex', notice: 'newphone' })
+    expect(moved.pairSecret).toBe(fresh.pairSecret)
+    expect(moved.pairSecret).not.toBe(old.pairSecret)
+    expect(moved.via).toBeUndefined()
+    expect(listContacts().map((c) => c.userId)).toEqual([userId(9)]) // one Alex, not two
   })
+})
 
-  it('after the window, the move stands and can no longer be undone', () => {
-    addContact(friend(1))
-    moveContact(userId(1), userId(9))
-    settleMove(userId(9))
-    expect(getContact(userId(9)).movedFrom).toBeUndefined()
-    expect(() => undoMove(userId(9))).toThrow()
+describe('sealing a friendship (docs/WHO_CAN_READ.md)', () => {
+  it('a pairing with a key exchange is sealed; an introduction is not', () => {
+    expect(addContact({ ...friend(1), sealed: true }).sealed).toBe(true)
+    expect(addContact({ ...friend(2), via: userId(1) }).sealed).toBeUndefined()
+  })
+  it('waits under the next secret, then takes it for good', () => {
+    const c = addContact(friend(1))
+    const next = randomBase64url(32)
+    expect(setNextSecret(c.userId, next).next).toBe(next)
+    const sealed = sealContact(c.userId)
+    expect(sealed).toMatchObject({ pairSecret: next, sealed: true })
+    expect(sealed.next).toBeUndefined()
+    // Once sealed, no new "next" can replace the secret.
+    setNextSecret(c.userId, randomBase64url(32))
+    expect(getContact(c.userId).next).toBeUndefined()
+    expect(sealContact(c.userId).pairSecret).toBe(next)
+  })
+  it('meeting again on a new phone: the new secret and its sealing replace the old', () => {
+    const c = addContact(friend(1))
+    setNextSecret(c.userId, randomBase64url(32))
+    const fresh = randomBase64url(32)
+    const moved = moveContact(c.userId, userId(2), {
+      pairSecret: fresh,
+      sealed: true,
+      notice: 'newphone',
+    })
+    expect(moved).toMatchObject({ pairSecret: fresh, sealed: true })
+    expect(moved.next).toBeUndefined()
+  })
+  it('a move keeps whatever the friendship had', () => {
+    const c = addContact({ ...friend(1), sealed: true })
+    expect(moveContact(c.userId, userId(2)).sealed).toBe(true)
   })
 })

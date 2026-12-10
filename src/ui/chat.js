@@ -1,6 +1,6 @@
-import { MAX_TEXT, SEND_INTERVAL_MS } from '../config.js'
+import { MAX_TEXT } from '../config.js'
 import { REACTIONS } from '../kinds.js'
-import { appBar, avatar, composerBar, el, iconButton, richText, sheet } from './dom.js'
+import { appBar, avatar, composerBar, el, iconButton, paced, richText, sheet } from './dom.js'
 import { planRow } from './plans.js'
 import { chipRow } from './chipin.js'
 import { findRow } from './findday.js'
@@ -30,6 +30,9 @@ export function renderChat(
     friend,
     getTimeline,
     getDelivered,
+    // A friendship not sealed yet (main.js): what I write waits on this phone until our phones
+    // have been online together once.
+    getHeld = () => false,
     onSend,
     onReply,
     onEdit,
@@ -46,7 +49,7 @@ export function renderChat(
     onOpenList,
     onNewList,
     onInfo,
-    moved = '', // 'moved' to a new phone, or a move 'disputed' by their old one (8b)
+    moved = '', // 'moved' to a new phone, or 'newphone': met again after losing the old one
     onMovedSeen,
     onBack,
   },
@@ -84,12 +87,12 @@ export function renderChat(
     el('button', {
       class: 'icon-btn at-btn',
       type: 'button',
-      'aria-label': 'Share a plan or a note',
+      'aria-label': 'Share an event or a note',
       text: '+',
       onclick: () =>
         sheet([
           {
-            text: 'Plan…',
+            text: 'Event…',
             hint: "Let's meet, come by, find a day, special day",
             onclick: () =>
               sheet([
@@ -113,7 +116,7 @@ export function renderChat(
           },
           {
             text: 'Note',
-            hint: 'Anything to write down together',
+            hint: 'Plain text: anything to write down together',
             onclick: () => onNewList(false),
           },
           {
@@ -158,7 +161,7 @@ export function renderChat(
   const atBottom = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 60
 
   function actions(item) {
-    const mine = item.userId === me.userId
+    const mine = item.userId === me.userId && !item.before // `before`: from my old phone
     const myReaction = item.reactions.find((r) => r.mine)?.emoji
     sheet([
       { text: 'Reply', onclick: () => setMode({ reply: item }) },
@@ -280,9 +283,11 @@ export function renderChat(
     const last = items.at(-1)
     const state =
       last && last.userId === me.userId
-        ? last.ts <= getDelivered()
-          ? 'Delivered'
-          : 'Sending…'
+        ? getHeld()
+          ? `Waiting here until you and ${friend.name} are online at the same time once`
+          : last.ts <= getDelivered()
+            ? 'Delivered'
+            : 'Sending…'
         : ''
     const sig = JSON.stringify([items.map((i) => [i.key, i.text, i.edited, i.reactions]), state])
     if (sig === shownSig) return
@@ -305,18 +310,20 @@ export function renderChat(
     if (stick) scroller.scrollTop = scroller.scrollHeight
   }
 
+  let sending = false
   const send = async () => {
     box.note.textContent = ''
-    if (Date.now() - lastSent < SEND_INTERVAL_MS) return
-    const text = box.input.value
-    if (!text.trim()) return
-    if (chars(text.trim()) > MAX_TEXT) {
+    if (sending || !box.input.value.trim()) return
+    if (chars(box.input.value.trim()) > MAX_TEXT) {
       box.note.textContent = `Max ${MAX_TEXT} characters.`
       return
     }
-    lastSent = Date.now()
+    sending = true
     box.send.disabled = true
     try {
+      await paced(lastSent)
+      const text = box.input.value
+      lastSent = Date.now()
       if (mode?.edit) await onEdit(mode.edit.key, text)
       else if (mode?.reply) await onReply(mode.reply.key, text)
       else await onSend(text) // allowed while the friend is away: it syncs when they come back
@@ -330,6 +337,7 @@ export function renderChat(
         ? "Couldn't light that message. Try again in a moment."
         : "You're offline. Try again when you're back online."
     } finally {
+      sending = false
       box.send.disabled = false
       box.input.focus()
     }
@@ -361,17 +369,21 @@ export function renderChat(
               {},
               el('strong', {
                 text:
-                  moved === 'disputed'
-                    ? `${friend.name}’s old phone says that move wasn’t them`
-                    : `${friend.name} moved to a new phone`,
+                  moved === 'newphone'
+                    ? `${friend.name}’s new phone`
+                    : moved === 'disputed'
+                      ? `${friend.name}’s old phone says that move wasn’t them`
+                      : `${friend.name} moved to a new phone`,
               }),
             ),
             el('p', {
               class: 'muted small',
               text:
-                moved === 'disputed'
-                  ? 'So this chat is back on their old phone. Check with them when you next meet.'
-                  : 'Their words have changed. Compare them when you next meet (tap ⓘ to see them).',
+                moved === 'newphone'
+                  ? 'You met again after they lost their old phone. This chat now goes to the new one; the old phone is left out.'
+                  : moved === 'disputed'
+                    ? 'So this chat stays with their old phone. Check with them when you next meet.'
+                    : 'Their old phone handed everything over. Their words have changed (tap ⓘ to see them).',
             }),
             el(
               'div',
