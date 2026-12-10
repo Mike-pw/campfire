@@ -2782,7 +2782,10 @@ function openListForm(
       kept,
       onCreate: async (title) => {
         const lid = existing ? existing.key.slice(23) : undefined
-        const post = makeList(title, Date.now(), lid, false, kept || existing?.kept === true)
+        const post = makeList(title, Date.now(), lid, false, kept || existing?.kept === true, {
+          w: existing?.w ?? null,
+          stay: existing?.stay === true,
+        })
         await postIn(channelId, post)
         const key = `${app.me.userId}:${post.body.lid}`
         if (!existing && kept) await startKeeping(channelId, key) // making it = agreeing to keep it
@@ -2856,8 +2859,26 @@ function openList(channelId, key, back, { linePrefix = '', placeholder } = {}) {
       onRename: (l) => openListForm(channelId, back, l),
       onClose: async () => {
         const l = listsIn(channelId).find((x) => x.key === key)
-        await postIn(channelId, makeList(l.title, Date.now(), key.slice(23), true, l.kept))
+        await postIn(
+          channelId,
+          makeList(l.title, Date.now(), key.slice(23), true, l.kept, { w: l.w, stay: l.stay }),
+        )
         if (keeps(channelId, key)) await stopKeeping(channelId, key)
+      },
+      // Who may write: null (everyone here), 'me', or the people chosen.
+      writers: {
+        people: () =>
+          isGroupChannel(channelId)
+            ? membersOf(channelId).filter((id) => id !== app.me.userId)
+            : [],
+        onSet: async (w) => {
+          const l = listsIn(channelId).find((x) => x.key === key)
+          await postIn(
+            channelId,
+            makeList(l.title, Date.now(), key.slice(23), false, l.kept, { w, stay: l.stay }),
+          )
+          app.refresh()
+        },
       },
       onBack: back,
     })
@@ -3576,7 +3597,10 @@ function resharePlans() {
         .filter((p) => p.kind === 'list' && `${p.userId}:${p.body?.lid}` === l.key)
         .sort((a, b) => b.ts - a.ts)[0]
       if (l.author === app.me.userId && header && now - header.ts > RESHARE_MS) {
-        postIn(channelId, makeList(l.title, now, l.key.slice(23), false, l.kept)).catch(() => {})
+        postIn(
+          channelId,
+          makeList(l.title, now, l.key.slice(23), false, l.kept, { w: l.w, stay: l.stay }),
+        ).catch(() => {})
       }
       const mine = myItems(channelId, l.key)
       if (mine && now - mine.ts > RESHARE_MS) {

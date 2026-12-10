@@ -199,12 +199,21 @@ const RULES = {
         ].filter(Boolean).length <= 1,
     ),
   // Shared lists: the list itself (title; `closed` hides it), and each person's items + ticks.
+  // `w` (2026-12-10): who may write; absent = everyone here, 'me' = only its maker, or the
+  // people chosen (its maker always may). `stay`: kept alive by the people in it (like `kept`).
   list: (b) =>
-    onlyKeys(b, ['lid', 'title'], ['closed', 'kept']) &&
+    onlyKeys(b, ['lid', 'title'], ['closed', 'kept', 'w', 'stay']) &&
     EID_RE.test(b.lid) &&
     textOk(b.title, 120) &&
     (b.closed === undefined || typeof b.closed === 'boolean') &&
-    (b.kept === undefined || b.kept === true),
+    (b.kept === undefined || b.kept === true) &&
+    (b.stay === undefined || b.stay === true) &&
+    (b.w === undefined ||
+      b.w === 'me' ||
+      (Array.isArray(b.w) &&
+        b.w.length <= MAX_WRITERS &&
+        new Set(b.w).size === b.w.length &&
+        b.w.every((id) => USER_RE.test(id)))),
   // A library's keeper: lines it carries for people who aren't around, and lines removed.
   // `stop`: this phone no longer keeps it (no lines).
   keep: (b) =>
@@ -578,10 +587,20 @@ export function makeRides(planRef, at, mine, change, now) {
 
 // A shared list (pass `lid` to rename or close an existing one). `kept`: a library, which the
 // group keeps alive (set when it's made; renames keep it).
-export function makeList(title, now, lid = randomBase64url(9), closed = false, kept = false) {
+export const MAX_WRITERS = 64
+export function makeList(
+  title,
+  now,
+  lid = randomBase64url(9),
+  closed = false,
+  kept = false,
+  { w = null, stay = false } = {},
+) {
   const body = { lid, title: typeof title === 'string' ? title.trim() : '' }
   if (closed) body.closed = true
   if (kept) body.kept = true
+  if (stay) body.stay = true
+  if (w === 'me' || Array.isArray(w)) body.w = w
   if (!validBody('list', body)) throw new Error('Title needed')
   return post('list', body, now)
 }
@@ -786,14 +805,16 @@ export function lists(posts, { members = null } = {}) {
       const prev = types.get(p.body.list)
       if (!prev || p.ts > prev.ts) types.set(p.body.list, p)
     } else if (p.kind === 'norder' && ok(p.userId) && validBody('norder', p.body)) {
-      const prev = orders.get(p.body.list)
-      if (!prev || p.ts > prev.ts || (p.ts === prev.ts && p.id > prev.id))
-        orders.set(p.body.list, p)
+      if (!orders.has(p.body.list)) orders.set(p.body.list, [])
+      orders.get(p.body.list).push(p)
     }
   }
   return [...headers.entries()]
     .map(([key, h]) => {
-      const mine = [...itemPosts.values()].filter((p) => p.body.list === key)
+      // Who may write (2026-12-10): lines, ticks, order and ⭐/due from anyone else are ignored.
+      const writers = h.body.w === 'me' ? [h.userId] : h.body.w ? [h.userId, ...h.body.w] : null
+      const may = (id) => !writers || writers.includes(id)
+      const mine = [...itemPosts.values()].filter((p) => p.body.list === key && may(p.userId))
       const marks = new Map()
       for (const p of mine) {
         for (const [k, [state, ts]] of Object.entries(p.body.marks)) {
@@ -815,7 +836,7 @@ export function lists(posts, { members = null } = {}) {
           if (!p.body.stop) keepers.push(p.userId)
           for (const g of p.body.gone ?? []) gone.add(g)
           for (const [by, iid, text, at] of p.body.lines) {
-            if (own.has(by)) continue
+            if (own.has(by) || !may(by)) continue
             copies.set(`${by}.${iid}`, { key: `${by}.${iid}`, by, text, at, keptCopy: true })
           }
         }
@@ -843,7 +864,7 @@ export function lists(posts, { members = null } = {}) {
       }
       const flags = new Map()
       for (const p of flagPosts) {
-        if (p.body.list !== key) continue
+        if (p.body.list !== key || !may(p.userId)) continue
         for (const [k, [f, ts]] of Object.entries(p.body.on)) {
           if (!flags.has(k) || ts > flags.get(k)[1]) flags.set(k, [f, ts])
         }
@@ -864,7 +885,10 @@ export function lists(posts, { members = null } = {}) {
           : 'text')
       // Arranged lines first (as last arranged), then newer ones as added. In a List, done lines
       // sink to the bottom.
-      const rank = new Map((orders.get(key)?.body.order ?? []).map((k, i) => [k, i]))
+      const order = (orders.get(key) ?? [])
+        .filter((p) => may(p.userId))
+        .reduce((a, p) => (!a || p.ts > a.ts || (p.ts === a.ts && p.id > a.id) ? p : a), null)
+      const rank = new Map((order?.body.order ?? []).map((k, i) => [k, i]))
       const pos = (it) => rank.get(it.key) ?? rank.size + lines.indexOf(it)
       // Done lines sink within their heading's section, not past the next heading; sub-items
       // stay with their parent (arrange).
@@ -880,6 +904,9 @@ export function lists(posts, { members = null } = {}) {
         closed: Boolean(h.body.closed),
         type,
         items: ordered,
+        w: h.body.w ?? null, // as set: null (everyone), 'me' or the people chosen
+        writers, // null: everyone here may write
+        ...(h.body.stay ? { stay: true } : {}),
         ...(kept
           ? {
               kept: true,

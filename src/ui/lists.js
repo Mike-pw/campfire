@@ -199,6 +199,7 @@ export function renderList(
     pin = null, // in a group: { isPinned(), onPin(pinned) }
     keep = null, // a library: { isKeeping(), onKeep(on) }
     onSearchTag = null, // (tag) => search every note for "#tag"
+    writers = null, // { people() → member ids, onSet(w) }: the maker chooses who may write
     linePrefix = '', // added in front of each new line (Memories: "2026: ")
     placeholder = 'Add a line',
   },
@@ -220,6 +221,11 @@ export function renderList(
   }
   input.addEventListener('input', grow)
   const isList = () => getList()?.type === 'list'
+  // Who may write (2026-12-10): everyone here unless the maker chose otherwise.
+  const mayWrite = () => {
+    const l = getList()
+    return !l?.writers || l.writers.includes(me)
+  }
   // A plain note reads like a page: Enter starts a new line in the box (Add saves them all);
   // elsewhere Enter adds the line.
   const isPage = () => {
@@ -376,6 +382,9 @@ export function renderList(
       const l = getList()
       if (!l || l.author !== me) return
       sheet([
+        ...(writers && !l.kept
+          ? [{ text: 'Who can write', hint: whoWrites(l), onclick: () => pickWriters(l) }]
+          : []),
         { text: 'Rename', onclick: () => onRename(l) },
         {
           text: 'Remove this note',
@@ -469,24 +478,26 @@ export function renderList(
                       onclick: () => onClaim(it.key, true),
                     },
               ]),
-      ...(it.by === me && !asks
-        ? [
-            {
-              text: 'Edit',
-              onclick: () => {
-                editing = it.key.slice(23)
-                editingSub = Boolean(it.parent)
-                setSubOf(null)
-                setHeading(it.heading)
-                input.value = it.body
-                grow()
-                submit.textContent = 'Save'
-                input.focus()
+      ...(!mayWrite()
+        ? []
+        : it.by === me && !asks
+          ? [
+              {
+                text: 'Edit',
+                onclick: () => {
+                  editing = it.key.slice(23)
+                  editingSub = Boolean(it.parent)
+                  setSubOf(null)
+                  setHeading(it.heading)
+                  input.value = it.body
+                  grow()
+                  submit.textContent = 'Save'
+                  input.focus()
+                },
               },
-            },
-          ]
-        : []),
-      ...(onFlags && !it.heading && !asks && !wish
+            ]
+          : []),
+      ...(onFlags && !it.heading && !asks && !wish && mayWrite()
         ? [
             {
               text: it.star ? 'Not important' : '⭐ Important',
@@ -507,10 +518,56 @@ export function renderList(
               : []),
           ]
         : []),
-      ...subItemActions(it, l),
-      { text: 'Remove', onclick: () => remove(it) },
+      ...(mayWrite()
+        ? [...subItemActions(it, l), { text: 'Remove', onclick: () => remove(it) }]
+        : []),
     ])
   }
+
+  // The maker's choice of who may write.
+  const whoWrites = (l) =>
+    l.w === 'me'
+      ? 'Only you'
+      : Array.isArray(l.w)
+        ? `You and ${l.w.length === 1 ? nameOf(l.w[0]) : `${l.w.length} people`}`
+        : 'Everyone here'
+  const pickWriters = (l) => {
+    const people = writers.people()
+    sheet([
+      {
+        text: `${l.w ? '' : '✓ '}Everyone here`,
+        hint: 'Anyone in this chat or group can add, tick and change lines',
+        onclick: () => writers.onSet(null).catch(() => {}),
+      },
+      {
+        text: `${l.w === 'me' ? '✓ ' : ''}Only me`,
+        hint: 'Others can read it',
+        onclick: () => writers.onSet('me').catch(() => {}),
+      },
+      ...(people.length
+        ? [
+            {
+              text: `${Array.isArray(l.w) ? '✓ ' : ''}Choose people…`,
+              hint: Array.isArray(l.w) ? `${who(l.w)}, and you` : 'Others can read it',
+              onclick: () => choosePeople(Array.isArray(l.w) ? l.w : [], people),
+            },
+          ]
+        : []),
+    ])
+  }
+  // Tap names to add or take them away; each tap saves, and the list comes back.
+  const choosePeople = (chosen, people) =>
+    sheet([
+      ...people.map((id) => ({
+        text: `${chosen.includes(id) ? '✓ ' : ''}${nameOf(id)}`,
+        hint: chosen.includes(id) ? 'Can write' : 'Reads only',
+        onclick: async () => {
+          const next = chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id]
+          await writers.onSet(next.length ? next : 'me').catch(() => {})
+          choosePeople(next, people)
+        },
+      })),
+    ])
 
   // Sub-items (one level): add one under any line; move my own lines in or out.
   const subItemActions = (it, l) => {
@@ -631,7 +688,7 @@ export function renderList(
       swiped = false
     })
     body.addEventListener('pointermove', (e) => {
-      if (!start || e.pointerId !== start.id) return
+      if (!start || e.pointerId !== start.id || !mayWrite()) return
       const dx = e.clientX - start.x
       if (!swiped && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(e.clientY - start.y)) {
         swiped = true
@@ -694,6 +751,14 @@ export function renderList(
     }
     titleEl.textContent = l.title
     more.hidden = l.author !== me
+    const canWrite = mayWrite()
+    form.hidden = !canWrite
+    readOnly.hidden = canWrite
+    if (!canWrite)
+      readOnly.textContent =
+        l.w === 'me'
+          ? `Only ${nameOf(l.author)} writes here. You can read it.`
+          : `${nameOf(l.author)} chose who writes here. You can read it.`
     checksBtn.hidden = l.author !== me || l.kept || (l.type !== 'text' && l.type !== 'list')
     checksBtn.setAttribute('aria-pressed', String(l.type === 'list'))
     checksBtn.classList.toggle('on', l.type === 'list')
@@ -795,10 +860,11 @@ export function renderList(
               'aria-label': `Move "${it.body}"`,
               text: '⠿',
             })
-            const parts = [grip]
+            const parts = canWrite ? [grip] : []
             if (l.type === 'list' && !it.heading) {
               const box = el('input', { type: 'checkbox', 'aria-label': it.body })
               box.checked = it.state === 'done'
+              box.disabled = !canWrite
               box.addEventListener('change', () =>
                 onMark(it.key, box.checked ? 'done' : 'open').catch(() => {}),
               )
@@ -826,6 +892,7 @@ export function renderList(
     refresh()
   }
   const keptNote = el('div', { class: 'section-note kept-note', hidden: '' })
+  const readOnly = el('p', { class: 'section-note read-only', hidden: '' })
   const wishNote = el('p', {
     class: 'section-note',
     hidden: '',
@@ -846,6 +913,7 @@ export function renderList(
       wishNote,
       sideChips,
       form,
+      readOnly,
       subNote,
       error,
       undo,

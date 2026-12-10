@@ -149,6 +149,22 @@ try {
   await sam.page.getByRole('button', { name: 'Back' }).first().click()
   await sam.page.locator('#list-add').waitFor()
   await sam.page.screenshot({ path: `${OUT}notes-sam.png` })
+
+  // Who can write: Maya makes it hers only; Sam can read but not add or tick.
+  await maya.page.getByRole('button', { name: 'Note options' }).click()
+  await maya.page.getByRole('button', { name: /^Who can write/ }).click()
+  await maya.page.getByRole('button', { name: /^Only me/ }).click()
+  await sam.page.getByText(/Only Maya writes here/).waitFor({ timeout: LONG })
+  if (await sam.page.locator('#list-add').isVisible()) throw new Error('Sam can still add')
+  if (!(await sam.page.getByRole('checkbox', { name: /Rods/ }).isDisabled()))
+    throw new Error('Sam can still tick')
+  log('Only me: Sam reads only')
+  await maya.page.getByRole('button', { name: 'Note options' }).click()
+  await maya.page.getByRole('button', { name: /^Who can write/ }).click()
+  await maya.page.getByRole('button', { name: /^Choose people/ }).click()
+  await maya.page.getByRole('button', { name: /^Sam/ }).click()
+  await sam.page.locator('#list-add').waitFor({ timeout: LONG })
+  log('Chose Sam: Sam can write again')
   log('PASS')
 } catch (e) {
   log('FAIL', e.message.split('\n')[0])
