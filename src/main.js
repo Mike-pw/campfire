@@ -222,7 +222,7 @@ import {
   writeSecure,
   useSecureStore,
 } from './store.js'
-import { el, leavingCampfire, setFaceLookup, sheet, shortTime } from './ui/dom.js'
+import { el, fadeIn, leavingCampfire, setFaceLookup, sheet, shortTime } from './ui/dom.js'
 import { renderFace } from './ui/face.js'
 import { renderSearch } from './ui/search.js'
 import { renderComeByForm, renderPlan, renderPlanForm } from './ui/plans.js'
@@ -343,8 +343,13 @@ const screen = () => document.getElementById('screen')
 function show(render, name = '') {
   app.cleanup()
   app.refresh = () => {}
+  const before = `${document.body.dataset.screen}|${screen().querySelector('.appbar-title')?.textContent}`
   document.body.dataset.screen = name
   app.cleanup = render(screen()) || (() => {})
+  // A soft fade when the screen really changes (not when the same one is drawn again).
+  const after = `${name}|${screen().querySelector('.appbar-title')?.textContent}`
+  if (after !== before || app.fadeNext) fadeIn(screen().querySelector('.page') ?? screen())
+  app.fadeNext = false
 }
 
 function boot() {
@@ -3917,7 +3922,11 @@ function homeTabs() {
     .sort((a, b) => Number(a.p.closed) - Number(b.p.closed) || b.p.ts - a.p.ts)
   return {
     tab,
-    onTab: (t) => (write(HOME_TAB_KEY, t), goHome()),
+    onTab: (t) => {
+      write(HOME_TAB_KEY, t)
+      app.fadeNext = true
+      goHome()
+    },
     me: { name: getName(), userId: app.me.userId },
     onJustMe: openJustMe,
     plans: planGroups,

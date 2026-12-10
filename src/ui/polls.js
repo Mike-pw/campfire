@@ -2,7 +2,7 @@
 // who voted what; each member votes once (and can change it until the poll closes). Results show
 // when it closes. (Older "Find a time" polls, whose options are times, still show; new ones are
 // made with Find a day, which shows answers by name.)
-import { appBar, el, page, row } from './dom.js'
+import { appBar, bottomBar, el, page, row } from './dom.js'
 
 const when = (ms) =>
   new Date(Number(ms)).toLocaleString([], {
@@ -214,7 +214,7 @@ export function renderPoll(
           ? el(
               'div',
               { class: 'stack' },
-              voteBtn,
+              bottomBar(voteBtn),
               note,
               mine
                 ? el('p', {

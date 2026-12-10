@@ -8,6 +8,7 @@ import {
   composerBar,
   el,
   fab,
+  fadeIn,
   icon,
   iconButton,
   paced,
@@ -287,6 +288,7 @@ export function renderGroup(
           onclick: () => {
             groupTab = key
             refresh()
+            fadeIn(content)
           },
         }),
       ),

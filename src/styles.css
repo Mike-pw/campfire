@@ -1890,3 +1890,109 @@ a.btn {
 .page-note .list-item {
   align-items: flex-start;
 }
+
+/* Gentle changes: things that appear fade in; menus rise a little; nothing snaps. */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+.sheet-overlay {
+  animation: fade-in 0.16s ease-out;
+  transition: opacity 0.15s ease-in;
+}
+.sheet-overlay .sheet {
+  animation: rise-in 0.2s ease-out;
+}
+.sheet-overlay.closing {
+  opacity: 0;
+}
+/* Notes, banners and bars that come and go (shown again after `hidden`). */
+.section-note,
+.undo-bar,
+.tag-bar,
+.error:not(:empty),
+.list-item.new,
+.bottom-bar {
+  animation: fade-in 0.2s ease-out;
+}
+.row-title,
+.chip,
+.btn {
+  transition:
+    color 0.2s ease,
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    opacity 0.2s ease;
+}
+.list-item:not(.dragging) {
+  transition:
+    transform 0.15s ease-out,
+    background-color 0.2s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}
+.bottom-bar.stacked {
+  flex-direction: column;
+  align-items: stretch;
+}
+.bottom-bar.stacked .btn {
+  flex: none;
+  width: 100%;
+  max-width: 28rem;
+}
+.page:has(.bottom-bar) {
+  padding-bottom: calc(6rem + env(safe-area-inset-bottom));
+}
+.page:has(.bottom-bar.stacked) {
+  padding-bottom: calc(9rem + env(safe-area-inset-bottom));
+}
+
+/* Spacing: one rhythm. Screen content lines up 1rem from the edges; notes under a note's
+   title line up with it; form rows line up with their fields. */
+.section-note.flush {
+  margin: 0.5rem 1rem 0;
+}
+.note-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin: 0.5rem 0;
+}
+.compose-post > .row,
+.compose-post > label.row {
+  padding-left: 0;
+  padding-right: 0;
+  min-height: 52px;
+}
+.compose-post > .row .row-title {
+  white-space: normal;
+}
+.compose-post > .section-note {
+  margin-left: 0;
+  margin-right: 0;
+}
+.compose-post > .link {
+  align-self: flex-start;
+}
+.flow form {
+  text-align: left;
+}
+.flow form .section-label,
+.flow form .section-note {
+  margin-left: 0;
+  margin-right: 0;
+}

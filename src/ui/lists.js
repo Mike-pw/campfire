@@ -246,7 +246,7 @@ export function renderList(
   let editingSub = false // …and whether it's a sub-item (kept when saving)
   let subOf = null // adding a sub-item under this line (an item)
   let filterTag = null // showing only lines with this #tag
-  const subNote = el('p', { class: 'section-note sub-note', hidden: '' })
+  const subNote = el('p', { class: 'section-note flush sub-note', hidden: '' })
   const setSubOf = (it) => {
     subOf = it
     subNote.hidden = !it
@@ -758,6 +758,7 @@ export function renderList(
 
   const who = (ids) => ids.map((id) => (id === me ? 'you' : nameOf(id))).join(', ')
   let shown = ''
+  const seenKeys = new Set()
   const refresh = () => {
     if (dragging) return
     const l = getList()
@@ -769,6 +770,12 @@ export function renderList(
     const sig = JSON.stringify([l.title, l.type, l.items, l.keepers, keeping, filterTag])
     if (sig === shown) return
     shown = sig
+    // Lines that weren't here last time fade in (not the whole note on first showing).
+    const firstDraw = seenKeys.size === 0
+    queueMicrotask(() => {
+      for (const it of l.items) seenKeys.add(it.key)
+      if (firstDraw && !l.items.length) seenKeys.add('')
+    })
     keptNote.hidden = !l.kept && !l.stay
     keptNote.classList.toggle('quiet', !l.kept)
     lines.classList.toggle('library', Boolean(l.kept))
@@ -934,7 +941,7 @@ export function renderList(
             const li = el(
               'li',
               {
-                class: `row list-item${it.heading ? ' list-heading' : ''}${it.parent ? ' sub' : ''}${(l.type === 'list' || l.type === 'asks') && it.state === 'done' && !it.heading ? ' done' : ''}`,
+                class: `row list-item${seenKeys.size && !seenKeys.has(it.key) ? ' new' : ''}${it.heading ? ' list-heading' : ''}${it.parent ? ' sub' : ''}${(l.type === 'list' || l.type === 'asks') && it.state === 'done' && !it.heading ? ' done' : ''}`,
                 'data-key': it.key,
               },
               ...parts,
@@ -951,10 +958,10 @@ export function renderList(
     filterTag = t
     refresh()
   }
-  const keptNote = el('div', { class: 'section-note kept-note', hidden: '' })
-  const readOnly = el('p', { class: 'section-note read-only', hidden: '' })
+  const keptNote = el('div', { class: 'section-note flush kept-note', hidden: '' })
+  const readOnly = el('p', { class: 'section-note flush read-only', hidden: '' })
   const wishNote = el('p', {
-    class: 'section-note',
+    class: 'section-note flush',
     hidden: '',
     text: 'Others can mark what they’re getting. You won’t see who until after the day.',
   })

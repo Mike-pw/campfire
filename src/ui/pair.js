@@ -15,7 +15,7 @@ import { newKeyPair, pairedSecret } from '../pairkeys.js'
 import { ensureTurn, startPairing } from '../room.js'
 import { offerOverNfc, stopOfferingOverNfc } from '../native.js'
 import { inviteMethods } from './invite.js'
-import { appBar, el, page } from './dom.js'
+import { appBar, bottomBar, el, page } from './dom.js'
 
 const SCAN_TIMEOUT_MS = 45 * 1000
 // After a failed direct-connection attempt, wait this long for a retry before giving up.
@@ -137,7 +137,7 @@ function runPairing(
       }),
       el('label', { for: 'friend-name', text: 'Their name (only you see this)' }),
       nameInput,
-      matchBtn,
+      bottomBar(matchBtn),
       status,
       el('button', {
         class: 'btn btn-quiet',

@@ -71,7 +71,7 @@ export function leavingCampfire(href) {
   } catch {
     return
   }
-  const close = () => overlay.remove()
+  const close = () => dismiss(overlay)
   const open = el('a', {
     class: 'btn',
     href: url.href,
@@ -252,8 +252,32 @@ export const fab = (label, onclick) =>
 
 // Bottom sheet with a list of choices; tap outside or Cancel to close.
 // `title`: a question above the choices; `cancel`: what the last button says.
+// A screen's main buttons, pinned to the bottom (inside a form they still submit it).
+export const bottomBar = (...buttons) =>
+  el(
+    'div',
+    { class: `bottom-bar${buttons.filter(Boolean).length > 1 ? ' stacked' : ''}` },
+    ...buttons,
+  )
+
+// A gentle fade for what just changed (screens, tabs). Nothing when the phone asks for less
+// motion.
+export function fadeIn(node, ms = 160) {
+  if (!node?.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: 'ease-out' })
+}
+
+// Closing an overlay: out of reach at once (inert, hidden from screen readers), faded, then gone.
+export function dismiss(overlay) {
+  if (!overlay.isConnected || overlay.classList.contains('closing')) return
+  overlay.inert = true
+  overlay.setAttribute('aria-hidden', 'true')
+  overlay.classList.add('closing')
+  setTimeout(() => overlay.remove(), 160)
+}
+
 export function sheet(choices, { title = '', cancel = 'Cancel' } = {}) {
-  const close = () => overlay.remove()
+  const close = () => dismiss(overlay)
   const overlay = el(
     'div',
     { class: 'sheet-overlay', onclick: (e) => e.target === overlay && close() },

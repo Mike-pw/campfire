@@ -13,7 +13,7 @@ import { ensureTurn, startCeremony } from '../room.js'
 import { normalizeName } from '../store.js'
 import { offerOverNfc, stopOfferingOverNfc } from '../native.js'
 import { inviteMethods } from './invite.js'
-import { appBar, el, page } from './dom.js'
+import { appBar, bottomBar, el, page } from './dom.js'
 
 const SCAN_TIMEOUT_MS = 45 * 1000
 const cleanName = (raw) => normalizeName(String(raw).slice(0, MAX_NAME * 2)) ?? 'Someone'
@@ -110,11 +110,13 @@ export function renderStartGroup(root, { friends = [], onCreate, onBack }) {
       ]
   form.append(
     ...who,
-    friends.length
-      ? start
-      : el('button', { class: 'btn', type: 'submit', text: 'Light the campfire' }),
+    bottomBar(
+      friends.length
+        ? start
+        : el('button', { class: 'btn', type: 'submit', text: 'Light the campfire' }),
+      friends.length ? withCode : '',
+    ),
   )
-  if (friends.length) form.append(withCode)
   root.replaceChildren(
     appBar({ title: 'Start a group', onBack }),
     page(el('div', { class: 'flow' }, form)),
@@ -354,7 +356,7 @@ export function renderCeremonyJoin(root, { me, myName, myBkey, code, onJoined, o
       el('p', {
         text: 'Compare out loud with the host. Only tap Match if their screen shows these SAME words.',
       }),
-      matchBtn,
+      bottomBar(matchBtn),
       status,
     )
     whoLabel = who

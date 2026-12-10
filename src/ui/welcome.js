@@ -1,6 +1,6 @@
 import { MAX_NAME } from '../config.js'
 import { normalizeName, setName } from '../store.js'
-import { appBar, el, page } from './dom.js'
+import { appBar, bottomBar, el, page } from './dom.js'
 import { howItWorks } from './how.js'
 
 // First run (and "Change name"): ask for a display name.
@@ -21,7 +21,7 @@ export function renderWelcome(root, { initialName = '', onDone, onRestore }) {
     el('label', { for: 'name', text: 'What should friends call you?' }),
     input,
     error,
-    el('button', { class: 'btn', type: 'submit', text: 'Continue' }),
+    bottomBar(el('button', { class: 'btn', type: 'submit', text: 'Continue' })),
     // Moving from another phone you still have (docs/MOVING_PHONES.md).
     onRestore && !initialName
       ? el('button', {
