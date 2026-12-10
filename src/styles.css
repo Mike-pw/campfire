@@ -1481,8 +1481,17 @@ a.btn {
   gap: 0.5rem;
   margin: 0.75rem 1rem;
 }
-.list-add input {
+.list-add {
+  align-items: flex-end;
+}
+.list-add textarea {
   flex: 1;
+  min-width: 0;
+  resize: none;
+  overflow-y: auto;
+  line-height: 1.4;
+  min-height: 44px;
+  padding: 0.6rem 0.9rem;
 }
 .list-item input[type='checkbox'] {
   width: 22px;
@@ -1846,4 +1855,38 @@ a.btn {
 }
 .appbar.has-bottom ~ .page {
   padding-bottom: calc(5rem + env(safe-area-inset-bottom));
+}
+
+/* A plain note reads like a page: flowing lines, no row boxes; grips stay faint. */
+.page-note {
+  background: transparent;
+}
+.page-note .list-item {
+  background: transparent;
+  border: 0;
+  min-height: 0;
+  padding-top: 0.15rem;
+  padding-bottom: 0.15rem;
+}
+.page-note .list-item .row-title {
+  font-weight: 400;
+  line-height: 1.5;
+}
+.page-note .list-item.list-heading .row-title {
+  font-weight: 700;
+  margin-top: 0.5rem;
+}
+.page-note .grip {
+  opacity: 0.3;
+  height: 32px;
+}
+.page-note .list-item:hover .grip,
+.page-note .list-item:focus-within .grip {
+  opacity: 1;
+}
+.list.card.page-note > .row + .row {
+  border-top: 0;
+}
+.page-note .list-item {
+  align-items: flex-start;
 }

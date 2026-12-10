@@ -163,6 +163,23 @@ export function renderListForm(
   title.focus()
 }
 
+// What was typed or pasted, as note lines: one per line, long paragraphs split at a word so
+// each fits (a line holds 200 characters, less a mark like "[ ] - ").
+export function splitLines(text, max = 190) {
+  const out = []
+  for (const para of String(text).split(/\r?\n/)) {
+    let rest = para.trim()
+    while (rest.length > max) {
+      const cut = rest.lastIndexOf(' ', max)
+      const at = cut > max / 2 ? cut : max
+      out.push(rest.slice(0, at).trim())
+      rest = rest.slice(at).trim()
+    }
+    if (rest) out.push(rest)
+  }
+  return out
+}
+
 export function renderList(
   root,
   {
@@ -188,14 +205,33 @@ export function renderList(
 ) {
   const lines = el('ul', { class: 'list card list-items' })
   const titleEl = el('h2', { class: 'post-title big' })
-  const input = el('input', {
+  // Grows as you type. A paste of several lines (or a long paragraph) becomes several lines.
+  const input = el('textarea', {
     id: 'list-add',
-    maxlength: '196',
+    rows: '1',
+    maxlength: '4000',
     autocomplete: 'off',
     placeholder,
     'aria-label': placeholder,
   })
+  const grow = () => {
+    input.style.height = 'auto'
+    input.style.height = `${Math.min(input.scrollHeight, 200)}px`
+  }
+  input.addEventListener('input', grow)
   const isList = () => getList()?.type === 'list'
+  // A plain note reads like a page: Enter starts a new line in the box (Add saves them all);
+  // elsewhere Enter adds the line.
+  const isPage = () => {
+    const l = getList()
+    return l?.type === 'text' && !l.kept
+  }
+  input.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing || e.shiftKey) return
+    if (isPage() && !(e.ctrlKey || e.metaKey)) return
+    e.preventDefault()
+    form.requestSubmit()
+  })
   const error = el('p', { class: 'error', role: 'alert' })
   const undo = el('div', { class: 'undo-bar', role: 'status', hidden: '' })
   let undoTimer = null
@@ -263,8 +299,9 @@ export function renderList(
   form.addEventListener('submit', async (e) => {
     e.preventDefault()
     error.textContent = ''
-    const text = input.value.trim()
-    if (!text) return
+    const chunks = splitLines(input.value)
+    if (!chunks.length) return
+    const text = editing ? chunks.join(' ').slice(0, 196) : chunks[0]
     // List lines keep the to-do mark too, so older phones show them as checkboxes.
     const prefix = getList()?.type === 'asks' ? side : linePrefix
     const line = editing || !prefix || text.startsWith(prefix) ? text : `${prefix}${text}`
@@ -275,15 +312,27 @@ export function renderList(
       : isList()
         ? `${TODO_PREFIX}${body}`
         : body
+    const shape = (t) => {
+      const ln = !prefix || t.startsWith(prefix) ? t : `${prefix}${t}`
+      const b = sub && !ln.startsWith(SUB_PREFIX) ? `${SUB_PREFIX}${ln}` : ln
+      return headingMode ? `${HEADING_PREFIX}${t}` : isList() ? `${TODO_PREFIX}${b}` : b
+    }
     try {
       if (editing) await onEdit(editing, full)
-      else await onAdd(full, subOf ? { after: subOf.key } : {})
+      else {
+        await onAdd(full, subOf ? { after: subOf.key } : {})
+        // The rest of a paste: plain lines after it (sub-items stay sub-items).
+        for (const more of chunks.slice(1)) {
+          await onAdd(shape(more), subOf ? { after: subOf.key } : {})
+        }
+      }
       editing = null
       editingSub = false
       setSubOf(null)
       submit.textContent = 'Add'
       setHeading(false)
       input.value = ''
+      grow()
       input.focus()
     } catch (err) {
       error.textContent =
@@ -430,6 +479,7 @@ export function renderList(
                 setSubOf(null)
                 setHeading(it.heading)
                 input.value = it.body
+                grow()
                 submit.textContent = 'Save'
                 input.focus()
               },
@@ -697,13 +747,17 @@ export function renderList(
             }),
           )),
     )
+    const page = isPage()
+    lines.classList.toggle('page-note', page)
     lines.replaceChildren(
       ...(showing.length
-        ? showing.map((it) => {
+        ? showing.map((it, i) => {
+            // On a page, a name only where a run of someone's lines starts.
+            const named = !page || i === 0 || showing[i - 1].by !== it.by
             // Who added it (if not me), and who's taken it on ("🙋 Ben, you").
             const subText = [
               // A library line someone else carries for its author: the keeper's say-so.
-              it.keptCopy ? 'kept by the group' : it.by !== me ? nameOf(it.by) : '',
+              it.keptCopy ? 'kept by the group' : it.by !== me && named ? nameOf(it.by) : '',
               it.claimedBy.length
                 ? l.type === 'asks'
                   ? `${it.body.startsWith(ASK) ? '🙋' : '🤝 with'} ${who(it.claimedBy)} since ${new Date(it.claimedAt).toLocaleDateString([], { day: 'numeric', month: 'short' })}`
