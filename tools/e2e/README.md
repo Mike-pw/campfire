@@ -11,6 +11,8 @@ node trio.mjs chromium webkit chromium   # + introduction (waits, then seals) an
 node library.mjs                         # a library: keepers, tappable links, search
 node notes.mjs                           # Notes tab +, sub-items, progress, #tag filter
 node tour.mjs                            # every main screen at 360px: flags anything too wide
+node share.mjs                           # Share to…: a live, read-only copy for a friend
+node page.mjs                            # a plain note reads like a page (one person)
 ```
 
 `URL=… node pair.mjs …` points at another build. Screenshots land in `out/`.

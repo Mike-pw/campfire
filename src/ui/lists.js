@@ -398,9 +398,11 @@ export function renderList(
           ? [
               {
                 text: 'Share to…',
-                hint: share.sharedTo().length
-                  ? `Shared to ${share.sharedTo().length}: they read it, your changes show`
-                  : 'A friend or group reads it; your changes show there too',
+                hint: `${
+                  share.sharedTo().length
+                    ? `Shared to ${share.sharedTo().length}: they read it, your changes show`
+                    : 'A friend or group reads it; your changes show there too'
+                }${l.items.some((it) => it.by !== me) ? '. Only your lines go along' : ''}`,
                 onclick: () => pickPlaces(),
               },
             ]

@@ -71,6 +71,16 @@ Tick each line; note anything odd next to it.
 - [ ] **Main buttons at the bottom:** Share / Create / Save / Post sit in a bar at the bottom of
       the screen, also with the keyboard open. A list's ☑ Checkboxes chip turns them on and off.
 - [ ] **Nothing cut off or wider than the screen:** long links and words in note lines wrap.
+- [ ] **A note reads like a page:** in a plain note, paste a few paragraphs: they become lines
+      that read as text. Enter starts a new line in the box; Add saves.
+- [ ] **Who can write:** Note options → Who can write → Only me: the other phone reads it, with
+      no add box and no ticking. Choose people: only they (and you) can write.
+- [ ] **Change each other's lines:** someone else edits your line; you see it, "edited by …".
+- [ ] **Notes stay:** "Kept alive by the people in it" shows on a new shared note. Someone who
+      wrote lines leaves the group; a week or more later their lines are still there.
+- [ ] **Share to…:** share a Personal note with a friend. They read it (no add box) and see your
+      next line within a minute; stop sharing and it goes away for them. Share a group note
+      with someone outside the group: only your own lines go along.
 - [ ] **Sub-items and tags:** in a List, tap a line → "Add a sub-item"; it shows indented and
       the parent says "0/1 done". Tick it on another phone: "1/1 done" on both. Drag the parent:
       its sub-items come along. Add `#tools` to a line: tap the tag to show only those lines,
@@ -124,6 +134,10 @@ links open through "Leaving Campfire", search finds a line.
 `tools/e2e/notes.mjs` (Chrome, two people, 2026-12-10): the Notes tab's + goes straight to note
 types; a sub-item added from the line menu shows indented with "0/1 done", the other phone ticks
 it ("1/1 done" on both), the tag bar filters, "#mig in all notes" opens search with `#mig`.
+Same script, later that day: "Only me" makes the note read-only for Sam; choosing Sam gives it
+back; Sam's change to Maya's line shows "edited by Sam". `tools/e2e/share.mjs`: a Personal
+note shared with a friend, read only, live, and removed when sharing stops. `page.mjs`: a pasted
+paragraph becomes page lines. `tour.mjs`: nothing wider than a 360px screen.
 
 The strict content policy holds in WebKit (one "refused stylesheet" warning came from
 Playwright's screenshot tool, not from Campfire).

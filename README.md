@@ -140,9 +140,10 @@ stored, and what leaves the phone).
 - **Chat** 1:1 and in groups. Replies, reactions, unsend. Messages fade after 1, 7 or 30 days.
 - **Events:** times and places, repeating plans, "Going", rides, who's bringing what, "come by",
   "find a day", birthdays and anniversaries.
-- **Notes and lists:** text notes, checklists with sub-items and #tags (drag to reorder), wish lists where claims are
-  hidden from the person they're for, "up for grabs / looking for", and libraries the group
-  keeps alive (links and how-tos, searchable).
+- **Notes:** a plain note that reads like a page, lists with sub-items and #tags, wish lists
+  where claims are hidden from the person they're for, asks & offers, and libraries. Shared
+  notes are kept alive by the people in them; their maker chooses who may write, and can share
+  one, live and read only, with a friend or another group.
 - **Decide together:** secret-ballot polls, chip in, draws (raffles, Secret Santa), surprises
   hidden from one person, time capsules.
 - **Personal space** for your own plans and notes, and search across everything, on the phone.

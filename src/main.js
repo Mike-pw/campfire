@@ -3825,7 +3825,11 @@ async function tendShare(share) {
   const body = {
     list: key,
     type: l.type,
-    lines: l.items.slice(0, MAX_SHARE_LINES).map((it) => [it.key, it.text, it.state === 'done']),
+    // Only my own lines go along: others wrote theirs for the people where the note lives.
+    lines: l.items
+      .filter((it) => it.by === app.me.userId)
+      .slice(0, MAX_SHARE_LINES)
+      .map((it) => [it.key, it.text, it.state === 'done']),
   }
   const mine = [...seenFor(to).values()]
     .filter((p) => p.userId === app.me.userId && p.kind === 'nshare' && p.body?.list === key)
