@@ -2,6 +2,7 @@
 // so user data can't become markup. Attribute names come from our own code, never from data.
 import { splitLinks } from '../links.js'
 import { SEND_INTERVAL_MS } from '../config.js'
+import { TAG_RE } from '../kinds.js'
 
 export function el(tag, props = {}, ...children) {
   const node = document.createElement(tag)
@@ -17,11 +18,13 @@ export function el(tag, props = {}, ...children) {
 
 // Message text with tappable links (see links.js for the rules). Built from text nodes and
 // <a> elements only, never HTML. Links open in the browser and send no referrer.
-export function richText(tag, props, text) {
+// `onTag(tag)`: also make #tags tappable (notes), as small buttons.
+export function richText(tag, props, text, { onTag = null } = {}) {
   const node = el(tag, props)
   for (const part of splitLinks(text)) {
     if (!part.href) {
-      node.append(part.text)
+      if (onTag) appendTags(node, part.text, onTag)
+      else node.append(part.text)
       continue
     }
     const a = el('a', {
@@ -40,6 +43,23 @@ export function richText(tag, props, text) {
     node.append(a)
   }
   return node
+}
+
+function appendTags(node, text, onTag) {
+  let at = 0
+  for (const m of text.matchAll(TAG_RE)) {
+    const start = m.index + m[1].length
+    node.append(text.slice(at, start))
+    const name = m[2].toLowerCase()
+    const b = el('button', { class: 'tag-chip', type: 'button', text: `#${m[2]}` })
+    b.addEventListener('click', (event) => {
+      event.stopPropagation() // not the row's own click
+      onTag(name)
+    })
+    node.append(b)
+    at = start + 1 + m[2].length
+  }
+  node.append(text.slice(at))
 }
 
 // "Leaving Campfire": before any link opens, show where it really goes (the site in bold; any

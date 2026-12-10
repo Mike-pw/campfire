@@ -9,6 +9,7 @@ cd tools/e2e && npm install --ignore-scripts=false && npx playwright install chr
 node pair.mjs chromium webkit            # pair, sealed, a message each way, "Delivered"
 node trio.mjs chromium webkit chromium   # + introduction (waits, then seals) and a group
 node library.mjs                         # a library: keepers, tappable links, search
+node notes.mjs                           # Notes tab +, sub-items, progress, #tag filter
 ```
 
 `URL=… node pair.mjs …` points at another build. Screenshots land in `out/`.

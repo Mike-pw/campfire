@@ -116,94 +116,107 @@ export function renderGroup(
   // "Upcoming": the group's plans, soonest first, above the posts.
   const upcoming = el('div', { class: 'upcoming' })
   // The + menu, grouped so it stays short: post / plan / note / decide / chip in / surprise.
-  const fabBtn = fab('New post, plan or note', () =>
+  // On the Plans, Notes or More tab, + goes straight to that kind of thing.
+  const planItems = [
+    { text: "Let's meet", hint: 'A day, a time, a place', onclick: onNewPlan },
+    {
+      text: 'Come by',
+      hint: 'Happening now: anyone here is welcome',
+      onclick: () => onNewPlan('comeby'),
+    },
+    {
+      text: 'Find a day',
+      hint: 'Everyone marks which days work',
+      onclick: () => onNewPlan('find'),
+    },
+    {
+      text: 'Special day',
+      hint: 'Birthdays, anniversaries, holidays: every year',
+      onclick: () => onNewPlan('special'),
+    },
+  ]
+  const noteItems = [
+    {
+      text: 'Note',
+      hint: 'Anything to write down together',
+      onclick: () => onNewList(false),
+    },
+    {
+      text: 'List',
+      hint: 'Groceries, to-dos, who brings what',
+      onclick: () => onNewList(true),
+    },
+    {
+      text: 'Wish list',
+      hint: 'Things you’d love; others mark what they’re getting',
+      onclick: () => onNewList('wish'),
+    },
+    {
+      text: 'Asks & offers',
+      hint: 'Borrow, lend, give away, lend a hand',
+      onclick: () => onNewList('asks'),
+    },
+    {
+      text: 'Library',
+      hint: 'Links and how-tos the group keeps, even when people leave',
+      onclick: () => onNewList('library'),
+    },
+    {
+      text: 'Time capsule',
+      hint: 'Sealed now, opened together on a date',
+      onclick: () => onNewList('capsule'),
+    },
+  ]
+  const decideItems = [
+    { text: 'Poll', hint: 'Decide together, by secret ballot', onclick: onNewPoll },
+    {
+      text: 'Draw',
+      hint: 'Who makes supper, raffles, Secret Santa',
+      onclick: () => onNewPlan('draw'),
+    },
+  ]
+  const togetherItems = [
+    {
+      text: 'Chip in',
+      hint: 'Put money toward something together',
+      onclick: () => onNewPlan('chip'),
+    },
+    {
+      text: 'Surprise for…',
+      hint: 'A party or a gift, hidden from them until the day',
+      onclick: () => onNewPlan('surprise'),
+    },
+  ]
+  const FAB_LABELS = {
+    posts: 'New post, plan or note',
+    plans: 'New plan',
+    notes: 'New note or list',
+    more: 'New poll, draw, chip-in or surprise',
+  }
+  const fabBtn = fab(FAB_LABELS.posts, () => {
+    if (groupTab === 'plans') return sheet(planItems)
+    if (groupTab === 'notes') return sheet(noteItems)
+    if (groupTab === 'more') return sheet([...decideItems, ...togetherItems])
     sheet([
       { text: 'New post', hint: 'Ideas, questions, news', onclick: onNewTopic },
       {
         text: 'Plan…',
         hint: "Let's meet, come by, find a day, special day",
-        onclick: () =>
-          sheet([
-            { text: "Let's meet", hint: 'A day, a time, a place', onclick: onNewPlan },
-            {
-              text: 'Come by',
-              hint: 'Happening now: anyone here is welcome',
-              onclick: () => onNewPlan('comeby'),
-            },
-            {
-              text: 'Find a day',
-              hint: 'Everyone marks which days work',
-              onclick: () => onNewPlan('find'),
-            },
-            {
-              text: 'Special day',
-              hint: 'Birthdays, anniversaries, holidays: every year',
-              onclick: () => onNewPlan('special'),
-            },
-          ]),
+        onclick: () => sheet(planItems),
       },
       {
         text: 'Note…',
         hint: 'Note, list, wish list, asks & offers, library',
-        onclick: () =>
-          sheet([
-            {
-              text: 'Note',
-              hint: 'Anything to write down together',
-              onclick: () => onNewList(false),
-            },
-            {
-              text: 'List',
-              hint: 'Groceries, to-dos, who brings what',
-              onclick: () => onNewList(true),
-            },
-            {
-              text: 'Wish list',
-              hint: 'Things you’d love; others mark what they’re getting',
-              onclick: () => onNewList('wish'),
-            },
-            {
-              text: 'Asks & offers',
-              hint: 'Borrow, lend, give away, lend a hand',
-              onclick: () => onNewList('asks'),
-            },
-            {
-              text: 'Library',
-              hint: 'Links and how-tos the group keeps, even when people leave',
-              onclick: () => onNewList('library'),
-            },
-            {
-              text: 'Time capsule',
-              hint: 'Sealed now, opened together on a date',
-              onclick: () => onNewList('capsule'),
-            },
-          ]),
+        onclick: () => sheet(noteItems),
       },
       {
         text: 'Decide…',
         hint: 'Secret-ballot poll, or a fair draw',
-        onclick: () =>
-          sheet([
-            { text: 'Poll', hint: 'Decide together, by secret ballot', onclick: onNewPoll },
-            {
-              text: 'Draw',
-              hint: 'Who makes supper, raffles, Secret Santa',
-              onclick: () => onNewPlan('draw'),
-            },
-          ]),
+        onclick: () => sheet(decideItems),
       },
-      {
-        text: 'Chip in',
-        hint: 'Put money toward something together',
-        onclick: () => onNewPlan('chip'),
-      },
-      {
-        text: 'Surprise for…',
-        hint: 'A party or a gift, hidden from them until the day',
-        onclick: () => onNewPlan('surprise'),
-      },
-    ]),
-  )
+      ...togetherItems,
+    ])
+  })
 
   // Sealed circle: before sealing, the creator sees "Seal the circle"; after a member left,
   // the circle has ended and its contents are gone from this device.
@@ -259,6 +272,8 @@ export function renderGroup(
       notes: lists.length + caps.length,
       more: polls.length + drawList.length + chips.length + surprises.length,
     }
+    fabBtn.setAttribute('aria-label', FAB_LABELS[groupTab])
+    fabBtn.title = FAB_LABELS[groupTab]
     const tabBar = el(
       'div',
       { class: 'chips group-tabs', role: 'tablist', 'aria-label': 'Show' },

@@ -623,12 +623,75 @@ export function makeItems(listRef, mine, change, now) {
 // plain line. Plain-text conventions, so older phones show them sensibly.
 export const TODO_PREFIX = '[ ] '
 export const HEADING_PREFIX = '# '
-export const lineOf = (text) =>
-  text.startsWith(TODO_PREFIX)
-    ? { todo: true, heading: false, body: text.slice(TODO_PREFIX.length) }
-    : text.startsWith(HEADING_PREFIX) && text.length > HEADING_PREFIX.length
-      ? { todo: false, heading: true, body: text.slice(HEADING_PREFIX.length) }
-      : { todo: false, heading: false, body: text }
+// Sub-items (2026-12-10): "- " after any to-do mark ("[ ] - Buy rods", "- Buy rods"). Older
+// phones show a to-do or a dashed line, which reads fine.
+export const SUB_PREFIX = '- '
+export function lineOf(text) {
+  if (!text.startsWith(TODO_PREFIX) && text.startsWith(HEADING_PREFIX) && text.length > 2)
+    return { todo: false, heading: true, sub: false, body: text.slice(HEADING_PREFIX.length) }
+  const todo = text.startsWith(TODO_PREFIX)
+  const body = todo ? text.slice(TODO_PREFIX.length) : text
+  const sub = body.startsWith(SUB_PREFIX) && body.trim().length > 1
+  return { todo, heading: false, sub, body: sub ? body.slice(SUB_PREFIX.length) : body }
+}
+
+// Lines in their arranged order → as shown. One level of sub-items: a "- " line belongs to the
+// nearest line above it in its section that isn't a heading or marked "- " itself (so a plain
+// dashed list with nothing above stays a plain list). Parents carry their sub-items; in a List,
+// done parents sink with theirs and done sub-items sink within their parent. Each line gets
+// `parent` (key or null); parents get `subs: { done, total }`.
+export function arrange(ordered, type) {
+  const blocks = []
+  let section = 0
+  for (const it of ordered) {
+    if (it.heading) section++
+    const last = blocks.at(-1)
+    if (it.sub && last && !last.head.heading && !last.marked && last.section === section) {
+      last.kids.push({ ...it, parent: last.head.key })
+      continue
+    }
+    const head = it.sub ? { ...it, sub: false, body: `${SUB_PREFIX}${it.body}` } : it
+    blocks.push({ head: { ...head, parent: null }, kids: [], section, marked: it.sub })
+  }
+  if (type === 'list') {
+    blocks.sort(
+      (a, b) =>
+        a.section - b.section ||
+        Number(b.head.heading) - Number(a.head.heading) ||
+        (a.head.state === 'done') - (b.head.state === 'done'),
+    )
+    for (const b of blocks) b.kids.sort((x, y) => (x.state === 'done') - (y.state === 'done'))
+  }
+  return blocks.flatMap((b) =>
+    b.kids.length
+      ? [
+          {
+            ...b.head,
+            subs: { done: b.kids.filter((k) => k.state === 'done').length, total: b.kids.length },
+          },
+          ...b.kids,
+        ]
+      : [b.head],
+  )
+}
+
+// After a drag: a parent takes its sub-items along and never lands inside another parent's
+// sub-items. `items`: the lines as shown (arrange() output); `order`: keys as dropped.
+export function settleOrder(items, order, moved) {
+  const byKey = new Map(items.map((i) => [i.key, i]))
+  const m = byKey.get(moved)
+  if (!m || m.parent) return order // a sub-item goes where it's dropped
+  const kids = items.filter((i) => i.parent === moved).map((i) => i.key)
+  const without = order.filter((k) => !kids.includes(k))
+  const rest = without.filter((k) => k !== moved)
+  let at = without.indexOf(moved)
+  while (at < rest.length && byKey.get(rest[at])?.parent) at++
+  return [...rest.slice(0, at), moved, ...kids, ...rest.slice(at)]
+}
+
+// #tags in a line ("#welding"), lower-cased, without the "#". Not "# " headings.
+export const TAG_RE = /(^|\s)#([\p{L}\p{N}_-]{1,30})(?=$|[\s.,;:!?)])/gu
+export const tagsOf = (text) => [...text.matchAll(TAG_RE)].map((m) => m[2].toLowerCase())
 
 // My ⭐ / due-date post for a note after setting one line's flags ({ star?, due? }; {} clears).
 export function makeFlags(listRef, mine, itemKey, flags, now) {
@@ -803,18 +866,12 @@ export function lists(posts, { members = null } = {}) {
       // sink to the bottom.
       const rank = new Map((orders.get(key)?.body.order ?? []).map((k, i) => [k, i]))
       const pos = (it) => rank.get(it.key) ?? rank.size + lines.indexOf(it)
-      const ordered = [...lines].sort((a, b) => pos(a) - pos(b))
-      // Done lines sink within their heading's section, not past the next heading.
-      if (type === 'list') {
-        let section = 0
-        const sectionOf = new Map(ordered.map((it) => [it, it.heading ? ++section : section]))
-        ordered.sort(
-          (a, b) =>
-            sectionOf.get(a) - sectionOf.get(b) ||
-            Number(b.heading) - Number(a.heading) ||
-            (a.state === 'done') - (b.state === 'done'),
-        )
-      }
+      // Done lines sink within their heading's section, not past the next heading; sub-items
+      // stay with their parent (arrange).
+      const ordered = arrange(
+        [...lines].sort((a, b) => pos(a) - pos(b)),
+        type,
+      )
       return {
         key,
         author: h.userId,

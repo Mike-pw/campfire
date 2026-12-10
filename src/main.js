@@ -1281,7 +1281,7 @@ function goHome() {
         ),
       onGiveApp: canShareApp() ? openGiveApp : null,
       onOpenGroup: openGroup,
-      onSearch: openSearch,
+      onSearch: () => openSearch(),
       onNew: newFromHome,
       canPoll: listGroups().some((g) => !g.endedAt),
       ...homeTabs(groups),
@@ -2824,7 +2824,22 @@ function openList(channelId, key, back, { linePrefix = '', placeholder } = {}) {
             onKeep: (on) => (on ? startKeeping(channelId, key) : stopKeeping(channelId, key)),
           }
         : null,
-      onAdd: (text) => change({ add: text }),
+      onAdd: async (text, { after = null } = {}) => {
+        await change({ add: text })
+        if (!after) return
+        // A sub-item: place it under its parent, after the sub-items already there.
+        const iid = myItems(channelId, key)?.body.add.at(-1)?.[0]
+        const items = listsIn(channelId).find((x) => x.key === key)?.items ?? []
+        if (!iid) return
+        const newKey = `${app.me.userId}.${iid}`
+        const order = items.map((i) => i.key).filter((k) => k !== newKey)
+        let at = order.indexOf(after)
+        if (at < 0) return
+        while (items.find((i) => i.key === order[at + 1])?.parent === after) at++
+        order.splice(at + 1, 0, newKey)
+        await putSingleIn(channelId, makeNoteOrder(key, order, Date.now()))
+      },
+      onSearchTag: (tag) => openSearch(`#${tag}`, () => openList(channelId, key, back)),
       onMark: (itemKey, state) => change({ mark: [itemKey, state] }),
       onEdit: (iid, text) => change({ edit: [iid, text] }),
       onClaim: (itemKey, take) => claimLine(channelId, key, itemKey, take).catch(() => {}),
@@ -3802,7 +3817,7 @@ function allPlaces() {
 // Search everything this phone keeps, in sections: people and groups, plans, notes, polls,
 // messages. A filter over what's already here; nothing leaves the device.
 function searchAll(query) {
-  const back = openSearch
+  const back = () => openSearch()
   const hit = (...texts) => texts.some((t) => typeof t === 'string' && matches(t, query))
   const clip = (t) => (t.length > 80 ? `${t.slice(0, 80)}…` : t)
   const people = [
@@ -3934,11 +3949,12 @@ function searchMessages(query) {
   return found.sort((a, b) => b.ts - a.ts).slice(0, 100)
 }
 
-function openSearch() {
+function openSearch(query = null, back = goHome) {
   show((root) =>
     renderSearch(root, {
       search: searchAll,
-      onBack: goHome,
+      onBack: back,
+      query,
     }),
   )
 }

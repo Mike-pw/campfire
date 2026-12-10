@@ -2,7 +2,7 @@
 // Text (plain lines) or List (every line a checkbox anyone can tick; done lines sink). Anyone in
 // the chat or group adds lines, drags them into order (grip on the left) or swipes one left to
 // remove it (with Undo). You can edit your own lines; the note's maker picks Text or List.
-import { HEADING_PREFIX, TODO_PREFIX, dayKey } from '../kinds.js'
+import { HEADING_PREFIX, SUB_PREFIX, TODO_PREFIX, dayKey, settleOrder, tagsOf } from '../kinds.js'
 import { appBar, el, page, richText, row, sheet } from './dom.js'
 
 // "today", "tomorrow", or "Fri 15 Jan" for a "YYYY-MM-DD" day.
@@ -181,6 +181,7 @@ export function renderList(
     onBack,
     pin = null, // in a group: { isPinned(), onPin(pinned) }
     keep = null, // a library: { isKeeping(), onKeep(on) }
+    onSearchTag = null, // (tag) => search every note for "#tag"
     linePrefix = '', // added in front of each new line (Memories: "2026: ")
     placeholder = 'Add a line',
   },
@@ -199,6 +200,28 @@ export function renderList(
   const undo = el('div', { class: 'undo-bar', role: 'status', hidden: '' })
   let undoTimer = null
   let editing = null // iid of my line being edited
+  let editingSub = false // …and whether it's a sub-item (kept when saving)
+  let subOf = null // adding a sub-item under this line (an item)
+  let filterTag = null // showing only lines with this #tag
+  const subNote = el('p', { class: 'section-note sub-note', hidden: '' })
+  const setSubOf = (it) => {
+    subOf = it
+    subNote.hidden = !it
+    subNote.replaceChildren(
+      ...(it
+        ? [
+            `Adding under “${it.body}”. `,
+            el('button', {
+              class: 'link',
+              type: 'button',
+              text: 'Cancel',
+              onclick: () => (setSubOf(null), input.focus()),
+            }),
+          ]
+        : []),
+    )
+    input.placeholder = it ? 'Sub-item' : placeholder
+  }
   const submit = el('button', { class: 'btn btn-small', type: 'submit', text: 'Add' })
   // Headings (D7): "# " lines that split a list into sections. A toggle beside Add.
   let headingMode = false
@@ -245,15 +268,19 @@ export function renderList(
     // List lines keep the to-do mark too, so older phones show them as checkboxes.
     const prefix = getList()?.type === 'asks' ? side : linePrefix
     const line = editing || !prefix || text.startsWith(prefix) ? text : `${prefix}${text}`
+    const sub = editing ? editingSub : Boolean(subOf)
+    const body = sub && !line.startsWith(SUB_PREFIX) ? `${SUB_PREFIX}${line}` : line
     const full = headingMode
       ? `${HEADING_PREFIX}${text}`
       : isList()
-        ? `${TODO_PREFIX}${line}`
-        : line
+        ? `${TODO_PREFIX}${body}`
+        : body
     try {
       if (editing) await onEdit(editing, full)
-      else await onAdd(full)
+      else await onAdd(full, subOf ? { after: subOf.key } : {})
       editing = null
+      editingSub = false
+      setSubOf(null)
       submit.textContent = 'Add'
       setHeading(false)
       input.value = ''
@@ -402,6 +429,8 @@ export function renderList(
               text: 'Edit',
               onclick: () => {
                 editing = it.key.slice(23)
+                editingSub = Boolean(it.parent)
+                setSubOf(null)
                 setHeading(it.heading)
                 input.value = it.body
                 submit.textContent = 'Save'
@@ -431,8 +460,52 @@ export function renderList(
               : []),
           ]
         : []),
+      ...subItemActions(it, l),
       { text: 'Remove', onclick: () => remove(it) },
     ])
+  }
+
+  // Sub-items (one level): add one under any line; move my own lines in or out.
+  const subItemActions = (it, l) => {
+    if (it.heading || l.type === 'asks' || l.type === 'wish') return []
+    const out = []
+    if (!it.parent) {
+      out.push({
+        text: 'Add a sub-item',
+        hint: 'A line under this one',
+        onclick: () => {
+          editing = null
+          setSubOf(it)
+          input.focus()
+        },
+      })
+    }
+    if (it.by !== me || it.keptCopy) return out
+    const text = (sub) =>
+      `${it.todo || l.type === 'list' ? TODO_PREFIX : ''}${sub ? SUB_PREFIX : ''}${it.body}`
+    const i = l.items.indexOf(it)
+    const above = l.items[i - 1]
+    if (it.parent) {
+      out.push({
+        text: 'Not a sub-item',
+        onclick: () => onEdit(it.key.slice(23), text(false)).catch(() => {}),
+      })
+    } else if (above && !above.heading && !it.subs && !it.body.startsWith(SUB_PREFIX)) {
+      const parent = above.parent ? l.items.find((x) => x.key === above.parent) : above
+      if (parent && !parent.body.startsWith(SUB_PREFIX))
+        out.push({
+          text: 'Make it a sub-item',
+          hint: `Under “${parent.body}”`,
+          onclick: async () => {
+            // Saved order can differ from what's shown (done lines sink): put it right under.
+            const order = l.items.map((x) => x.key).filter((k) => k !== it.key)
+            order.splice(order.indexOf(above.key) + 1, 0, it.key)
+            await onReorder(order).catch(() => {})
+            await onEdit(it.key.slice(23), text(true)).catch(() => {})
+          },
+        })
+    }
+    return out
   }
 
   // The phone's own date picker, for one line's due date.
@@ -487,8 +560,13 @@ export function renderList(
       grip.removeEventListener('pointercancel', end)
       li.classList.remove('dragging')
       dragging = null
-      const after = [...lines.children].map((x) => x.dataset.key).filter(Boolean)
-      if (after.join() !== before.join()) onReorder(after).catch(() => {})
+      const dropped = [...lines.children].map((x) => x.dataset.key).filter(Boolean)
+      if (dropped.join() !== before.join()) {
+        const all = getList()?.items ?? []
+        // Lines hidden by a #tag filter keep their place after the shown ones.
+        const hidden = all.map((x) => x.key).filter((k) => !dropped.includes(k))
+        onReorder(settleOrder(all, [...dropped, ...hidden], li.dataset.key)).catch(() => {})
+      }
       shown = '' // redraw from the saved order
       refresh()
     }
@@ -546,7 +624,7 @@ export function renderList(
       return
     }
     const keeping = Boolean(keep?.isKeeping())
-    const sig = JSON.stringify([l.title, l.type, l.items, l.keepers, keeping])
+    const sig = JSON.stringify([l.title, l.type, l.items, l.keepers, keeping, filterTag])
     if (sig === shown) return
     shown = sig
     keptNote.hidden = !l.kept
@@ -580,9 +658,48 @@ export function renderList(
             : 'Note'
     sideChips.hidden = l.type !== 'asks'
     wishNote.hidden = !(l.type === 'wish' && l.author === me)
+    // #tags: every tag in the note as a chip; tapping one shows only its lines.
+    const tags = [...new Set(l.items.flatMap((it) => tagsOf(it.body)))].sort()
+    if (filterTag && !tags.includes(filterTag)) filterTag = null
+    const kidsOf = (key) => l.items.filter((x) => x.parent === key)
+    const matches = (it) =>
+      tagsOf(it.body).includes(filterTag) ||
+      kidsOf(it.key).some((k) => tagsOf(k.body).includes(filterTag)) ||
+      (it.parent &&
+        tagsOf(l.items.find((x) => x.key === it.parent)?.body ?? '').includes(filterTag))
+    const showing = filterTag ? l.items.filter((it) => !it.heading && matches(it)) : l.items
+    tagBar.hidden = tags.length === 0
+    tagBar.replaceChildren(
+      ...(filterTag
+        ? [
+            el('button', {
+              class: 'tag-chip on',
+              type: 'button',
+              'aria-label': `Show all lines, not only #${filterTag}`,
+              text: `#${filterTag} ✕`,
+              onclick: () => setFilter(null),
+            }),
+            onSearchTag
+              ? el('button', {
+                  class: 'link',
+                  type: 'button',
+                  text: `#${filterTag} in all notes`,
+                  onclick: () => onSearchTag(filterTag),
+                })
+              : '',
+          ]
+        : tags.map((t) =>
+            el('button', {
+              class: 'tag-chip',
+              type: 'button',
+              text: `#${t}`,
+              onclick: () => setFilter(t),
+            }),
+          )),
+    )
     lines.replaceChildren(
-      ...(l.items.length
-        ? l.items.map((it) => {
+      ...(showing.length
+        ? showing.map((it) => {
             // Who added it (if not me), and who's taken it on ("🙋 Ben, you").
             const subText = [
               // A library line someone else carries for its author: the keeper's say-so.
@@ -592,6 +709,7 @@ export function renderList(
                   ? `${it.body.startsWith(ASK) ? '🙋' : '🤝 with'} ${who(it.claimedBy)} since ${new Date(it.claimedAt).toLocaleDateString([], { day: 'numeric', month: 'short' })}`
                   : `${l.type === 'wish' ? '🎁' : '🙋'} ${who(it.claimedBy)}`
                 : '',
+              it.subs ? `${it.subs.done}/${it.subs.total} done` : '',
             ]
               .filter(Boolean)
               .join(' · ')
@@ -613,6 +731,7 @@ export function renderList(
                 'p',
                 { class: it.heading ? 'row-title list-heading-text' : 'row-title' },
                 it.star ? `⭐ ${it.body}` : it.body,
+                { onTag: (t) => setFilter(t) },
               ),
               it.heading ? '' : by,
             )
@@ -635,7 +754,7 @@ export function renderList(
             const li = el(
               'li',
               {
-                class: `row list-item${it.heading ? ' list-heading' : ''}${(l.type === 'list' || l.type === 'asks') && it.state === 'done' && !it.heading ? ' done' : ''}`,
+                class: `row list-item${it.heading ? ' list-heading' : ''}${it.parent ? ' sub' : ''}${(l.type === 'list' || l.type === 'asks') && it.state === 'done' && !it.heading ? ' done' : ''}`,
                 'data-key': it.key,
               },
               ...parts,
@@ -646,6 +765,11 @@ export function renderList(
           })
         : [el('li', { class: 'row-empty', text: 'Nothing here yet. Add the first line.' })]),
     )
+  }
+  const tagBar = el('div', { class: 'tag-bar', hidden: '' })
+  const setFilter = (t) => {
+    filterTag = t
+    refresh()
   }
   const keptNote = el('div', { class: 'section-note kept-note', hidden: '' })
   const wishNote = el('p', {
@@ -662,8 +786,10 @@ export function renderList(
       wishNote,
       sideChips,
       form,
+      subNote,
       error,
       undo,
+      tagBar,
       lines,
     ),
   )

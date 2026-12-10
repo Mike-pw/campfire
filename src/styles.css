@@ -1783,3 +1783,43 @@ a.btn {
   border-left: 3px solid var(--accent);
   padding-left: 0.6rem;
 }
+
+/* Sub-items: one level, indented under their line. */
+.list-item.sub {
+  padding-left: 2.25rem;
+}
+.list-item.sub .row-title {
+  font-size: 0.95em;
+}
+.sub-note {
+  margin-top: -0.25rem;
+}
+
+/* #tags: tappable in a line, and a row of them above the lines to filter by. */
+.tag-chip {
+  display: inline-block;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--accent);
+  border-radius: 999px;
+  padding: 0 0.5em;
+  font: inherit;
+  font-size: 0.9em;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.tag-chip.on {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+}
+.tag-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  margin: 0.5rem 1rem;
+}
+.tag-bar[hidden] {
+  display: none;
+}

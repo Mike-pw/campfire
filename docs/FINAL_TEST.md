@@ -63,6 +63,12 @@ Tick each line; note anything odd next to it.
       a keeper too); a third taps "Help keep it on this phone".
 - [ ] **Library outlives retention:** set one keeper's message setting to 1 day, close and
       reopen Campfire the next day: the library is all still there.
+- [ ] **The + fits the tab:** in a group, on Notes the + offers note types straight away; on
+      Plans, plan types; on More, polls and the rest. On Posts it's the full menu.
+- [ ] **Sub-items and tags:** in a List, tap a line → "Add a sub-item"; it shows indented and
+      the parent says "0/1 done". Tick it on another phone: "1/1 done" on both. Drag the parent:
+      its sub-items come along. Add `#tools` to a line: tap the tag to show only those lines,
+      then "#tools in all notes" opens search.
 
 ## 4. Getting the app
 
@@ -109,6 +115,9 @@ group "Band" by invites → posts reach everyone, 3 of 3 keys. Five runs out of 
 with the 2026-12-07 build, so it's this setup, not the code. Rerun; real phones have the relay.
 `tools/e2e/library.mjs` (Chrome, three people): a library made, added to, kept on 3 phones,
 links open through "Leaving Campfire", search finds a line.
+`tools/e2e/notes.mjs` (Chrome, two people, 2026-12-10): the Notes tab's + goes straight to note
+types; a sub-item added from the line menu shows indented with "0/1 done", the other phone ticks
+it ("1/1 done" on both), the tag bar filters, "#mig in all notes" opens search with `#mig`.
 
 The strict content policy holds in WebKit (one "refused stylesheet" warning came from
 Playwright's screenshot tool, not from Campfire).

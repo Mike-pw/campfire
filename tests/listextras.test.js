@@ -39,8 +39,8 @@ const keyOf = (ps, body) => items(ps).find((i) => i.body === body).key
 
 describe('headings', () => {
   it('"# " starts a heading; "# " alone is just text', () => {
-    expect(lineOf('# Kitchen')).toEqual({ todo: false, heading: true, body: 'Kitchen' })
-    expect(lineOf('# ')).toEqual({ todo: false, heading: false, body: '# ' })
+    expect(lineOf('# Kitchen')).toEqual({ todo: false, heading: true, sub: false, body: 'Kitchen' })
+    expect(lineOf('# ')).toEqual({ todo: false, heading: false, sub: false, body: '# ' })
     expect(lineOf('[ ] # not a heading').heading).toBe(false)
   })
 
