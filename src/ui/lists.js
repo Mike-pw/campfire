@@ -330,7 +330,7 @@ export function renderList(
     const under = subOf
     editing = null
     editingSub = false
-    setSubOf(null)
+    // Adding sub-items stays on ("Adding under …") until Cancel, so several go in a row.
     submit.textContent = 'Add'
     setHeading(false)
     input.value = ''

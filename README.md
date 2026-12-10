@@ -12,6 +12,7 @@
 
 <p align="center">
   <a href="https://campfire.mknoel88.workers.dev"><strong>Try the web app</strong></a> ·
+  <a href="docs/FEATURES.md"><strong>Feature tour</strong></a> ·
   <a href="#android-app">Android app</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="docs/WHO_CAN_READ.md">Who can read what</a>
@@ -366,6 +367,7 @@ What each one can and can't see: [docs/PRIVACY_AUDIT.md](docs/PRIVACY_AUDIT.md).
 | [docs/CHANGING_KEYS.md](docs/CHANGING_KEYS.md)     | The daily key chain for carried messages                                  |
 | [docs/GROUP_KEYS.md](docs/GROUP_KEYS.md)           | How group members' keys are learned and trusted                           |
 | [docs/BROWSER_TESTING.md](docs/BROWSER_TESTING.md) | How testing in real browsers is done (DevTools MCP, Playwright, emulator) |
+| [docs/FEATURES.md](docs/FEATURES.md)               | A tour of every feature in screenshots                                    |
 | [docs/FINAL_TEST.md](docs/FINAL_TEST.md)           | The multi-device acceptance checklist                                     |
 | [docs/FUTURE.md](docs/FUTURE.md)                   | Ideas for after V1                                                        |
 

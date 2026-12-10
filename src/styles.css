@@ -1996,3 +1996,20 @@ a.btn {
   margin-left: 0;
   margin-right: 0;
 }
+/* Inside a screen's own padded body, cards and notes don't add their own side margins. */
+.plan-full .card,
+.plan-full .section-note,
+.plan-full .section-label {
+  margin-left: 0;
+  margin-right: 0;
+}
+/* Checkboxes and radios keep their own size (not a text field's padding and height). */
+input[type='checkbox'],
+input[type='radio'] {
+  padding: 0;
+  min-height: 0;
+}
+input[type='checkbox']:focus-visible,
+input[type='radio']:focus-visible {
+  outline-offset: 2px;
+}

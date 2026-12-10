@@ -190,7 +190,7 @@ export function renderFind(
         ? el('button', {
             class: 'btn btn-small',
             type: 'button',
-            text: 'See the plan',
+            text: 'See the event',
             onclick: onOpenPlan,
           })
         : '',
@@ -243,7 +243,7 @@ export function renderFind(
         ? el('button', {
             class: 'btn',
             type: 'button',
-            text: `Make ${optionLabel(f, f.best)} the plan`,
+            text: `Make ${optionLabel(f, f.best)} the event`,
             onclick: () => onChoose(f.best),
           })
         : '',

@@ -133,7 +133,7 @@ export function renderPoll(
           ? el('button', {
               class: 'btn',
               type: 'button',
-              text: `Make ${when(winner.text)} a plan`,
+              text: `Make ${when(winner.text)} an event`,
               onclick: () => onMakePlan(p, Number(winner.text)),
             })
           : '',

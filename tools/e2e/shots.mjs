@@ -1,5 +1,6 @@
-// README screenshots: three people pair, chat and start a group in real browsers over the public
-// relays; phone-sized shots of the screens that tell the story go to docs/screenshots/.
+// README and feature-tour screenshots: three people pair, chat, start a group, then make events,
+// notes, lists, a share and a poll in real browsers over the public relays. Phone-sized shots go
+// to docs/screenshots/ (README) and docs/screenshots/features/ (docs/FEATURES.md).
 // Usage: node shots.mjs   (with `npx vite preview --port 4179` running in the repo root)
 import { chromium } from 'playwright'
 import { mkdirSync } from 'node:fs'
@@ -160,6 +161,148 @@ try {
 
   await home(maya)
   await snap(maya, 'home')
+
+  // ---- Feature tour (docs/FEATURES.md): docs/screenshots/features/ ----
+  const F = 'features/'
+  mkdirSync(`${OUT}${F}`, { recursive: true })
+  const group = async (p, tab) => {
+    await home(p)
+    const chats = p.page.getByRole('tab', { name: /^Chats/ })
+    if (await chats.count()) await chats.click()
+    await row(p, 'Friday fire').click({ timeout: 30000 })
+    if (tab) await p.page.getByRole('tab', { name: new RegExp(`^${tab}`) }).click()
+  }
+  const newNote = async (p, kind, title) => {
+    await group(p, 'Notes')
+    await p.page.getByRole('button', { name: 'New note' }).click()
+    await p.page
+      .getByRole('button', { name: new RegExp(`^${kind}`) })
+      .last()
+      .click()
+    await p.page.locator('#list-title').fill(title)
+    await p.page.getByRole('button', { name: 'Create' }).click()
+    await p.page.locator('#list-add').waitFor()
+  }
+  const addLines = async (p, lines) => {
+    for (const t of lines) {
+      await p.page.locator('#list-add').fill(t)
+      await p.page.getByRole('button', { name: 'Add', exact: true }).click()
+      await p.page.waitForTimeout(250)
+    }
+  }
+
+  // Events: Let's meet, with Going / Maybe / Can't.
+  await group(maya, 'Events')
+  await maya.page.getByRole('button', { name: 'New event' }).click()
+  await snap(maya, `${F}event-menu`)
+  await maya.page
+    .getByRole('button', { name: /^Let's meet/ })
+    .last()
+    .click()
+  await maya.page.locator('#plan-title').fill('Friday fire at the lake')
+  const friday = new Date(Date.now() + ((5 - new Date().getDay() + 7) % 7 || 7) * 86400000)
+  await maya.page.locator('#plan-date').fill(friday.toISOString().slice(0, 10))
+  await maya.page.locator('#plan-time').fill('19:30')
+  await maya.page.locator('#plan-place').fill('North beach, by the big rock')
+  await snap(maya, `${F}event-form`)
+  await maya.page.getByRole('button', { name: 'Share', exact: true }).click()
+  await group(sam, 'Events')
+  await sam.page.getByText('Friday fire at the lake').first().click({ timeout: LONG })
+  await sam.page
+    .getByRole('button', { name: /^Going/ })
+    .first()
+    .click()
+  await sam.page.waitForTimeout(500)
+  await snap(sam, `${F}event`)
+
+  // A plain note reads like a page.
+  await newNote(maya, 'Note', 'Song ideas')
+  await addLines(maya, [
+    'Something everyone knows the words to for the start, then quieter ones once the fire is low.',
+    '# Requests',
+    'Wagon Wheel (Sam)',
+    'Anything by the Tragically Hip #singalong',
+  ])
+  await snap(maya, `${F}note-page`)
+
+  // A list with sub-items, progress and #tags; someone else ticks one.
+  await newNote(maya, 'List', 'Camping kit')
+  await addLines(maya, ['Tent #gear', 'Stove #gear', 'Marshmallows #food'])
+  await maya.page.locator('.list-item .swipe', { hasText: 'Tent' }).click()
+  await maya.page.getByRole('button', { name: /^Add a sub-item/ }).click()
+  await addLines(maya, ['Pegs', 'Ground sheet'])
+  await maya.page.locator('.sub-note').getByRole('button', { name: 'Cancel' }).click()
+  await group(jo, 'Notes')
+  await jo.page.getByRole('button', { name: /^List: Camping kit/ }).click({ timeout: LONG })
+  await jo.page.locator('.list-item.sub', { hasText: 'Pegs' }).waitFor({ timeout: LONG })
+  await jo.page.getByRole('checkbox', { name: /Pegs/ }).check()
+  await maya.page.getByText('1/2 done').waitFor({ timeout: LONG })
+  await snap(maya, `${F}list`)
+  await maya.page.locator('.tag-bar .tag-chip', { hasText: '#gear' }).click()
+  await snap(maya, `${F}list-tag`)
+  await maya.page.locator('.tag-bar .tag-chip.on').click()
+
+  // Who can write.
+  await maya.page.getByRole('button', { name: 'Note options' }).click()
+  await maya.page.getByRole('button', { name: /^Who can write/ }).click()
+  await snap(maya, `${F}who-can-write`)
+  await maya.page.getByRole('button', { name: /Everyone here/ }).click()
+
+  // The Notes tab's own +.
+  await group(maya, 'Notes')
+  await maya.page.getByRole('button', { name: 'New note' }).click()
+  await snap(maya, `${F}note-menu`)
+  await maya.page.getByRole('button', { name: 'Cancel' }).last().click()
+
+  // Share to…: a Personal note, read only and live for a friend.
+  await home(maya)
+  await maya.page
+    .getByRole('button', { name: /^Personal/ })
+    .first()
+    .click()
+  await maya.page
+    .getByRole('button', { name: /^Add|New|\+/ })
+    .last()
+    .click()
+  await maya.page.getByRole('button', { name: /^Note/ }).last().click()
+  await maya.page.locator('#list-title').fill('Road trip in June')
+  await maya.page.getByRole('button', { name: 'Create' }).click()
+  await addLines(maya, [
+    'Drive the coast road, stop at the lighthouse and the bakery in the harbour town.',
+    'Two nights at the bay campground, one in town if it rains.',
+  ])
+  await maya.page.getByRole('button', { name: 'Note options' }).click()
+  await maya.page.getByRole('button', { name: /^Share to/ }).click()
+  await snap(maya, `${F}share-to`)
+  await maya.page.getByRole('button', { name: /^With Jo/ }).click()
+  await home(jo)
+  await jo.page.getByRole('tab', { name: /^Notes/ }).click()
+  await jo.page.getByRole('button', { name: /^Note: Road trip in June/ }).click({ timeout: LONG })
+  await jo.page.getByText(/Shared by Maya/).waitFor({ timeout: LONG })
+  await snap(jo, `${F}shared-read-only`)
+
+  // A secret-ballot poll.
+  await group(sam, 'More')
+  await sam.page.getByRole('button', { name: /^New poll/ }).click()
+  await sam.page.getByRole('button', { name: /^Poll/ }).last().click()
+  await sam.page.locator('#poll-q').fill('Which Friday works best?')
+  const opts = sam.page.locator('.plan-form input[type=text], .plan-form input:not([type])')
+  await sam.page.getByPlaceholder('Option 1').fill('This Friday')
+  await sam.page.getByPlaceholder('Option 2').fill('Next Friday')
+  void opts
+  await sam.page.getByRole('button', { name: 'Share', exact: true }).click()
+  await group(jo, 'More')
+  await jo.page.getByText('Which Friday works best?').first().click({ timeout: LONG })
+  await jo.page.getByText('This Friday').first().click()
+  await snap(jo, `${F}poll`)
+
+  // Home: everything from every place, by kind.
+  await home(maya)
+  await maya.page.getByRole('tab', { name: /^Events/ }).click()
+  await snap(maya, `${F}home-events`)
+  await maya.page.getByRole('tab', { name: /^Notes/ }).click()
+  await snap(maya, `${F}home-notes`)
+  await maya.page.getByRole('tab', { name: /^Chats/ }).click()
 } catch (e) {
   console.log('FAIL', e.message.split('\n')[0])
   for (const p of all)
