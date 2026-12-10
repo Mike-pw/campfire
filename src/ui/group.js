@@ -63,7 +63,7 @@ function signals({ up, down, mine, onVote, onDoubt = null, small = false }) {
 // A group page's tabs (remembered while the app is open).
 const GROUP_TABS = [
   ['posts', 'Posts'],
-  ['plans', 'Plans'],
+  ['plans', 'Events'],
   ['notes', 'Notes'],
   ['more', 'More'],
 ]
@@ -134,16 +134,21 @@ export function renderGroup(
       hint: 'Birthdays, anniversaries, holidays: every year',
       onclick: () => onNewPlan('special'),
     },
+    {
+      text: 'Time capsule',
+      hint: 'Sealed now, opened together on a date',
+      onclick: () => onNewList('capsule'),
+    },
   ]
   const noteItems = [
     {
       text: 'Note',
-      hint: 'Anything to write down together',
+      hint: 'Plain text: anything to write down together',
       onclick: () => onNewList(false),
     },
     {
       text: 'List',
-      hint: 'Groceries, to-dos, who brings what',
+      hint: 'To-dos, groceries, who brings what',
       onclick: () => onNewList(true),
     },
     {
@@ -160,11 +165,6 @@ export function renderGroup(
       text: 'Library',
       hint: 'Links and how-tos the group keeps, even when people leave',
       onclick: () => onNewList('library'),
-    },
-    {
-      text: 'Time capsule',
-      hint: 'Sealed now, opened together on a date',
-      onclick: () => onNewList('capsule'),
     },
   ]
   const decideItems = [
@@ -188,9 +188,9 @@ export function renderGroup(
     },
   ]
   const FAB_LABELS = {
-    posts: 'New post, plan or note',
-    plans: 'New plan',
-    notes: 'New note or list',
+    posts: 'New post, event or note',
+    plans: 'New event',
+    notes: 'New note',
     more: 'New poll, draw, chip-in or surprise',
   }
   const fabBtn = fab(FAB_LABELS.posts, () => {
@@ -200,8 +200,8 @@ export function renderGroup(
     sheet([
       { text: 'New post', hint: 'Ideas, questions, news', onclick: onNewTopic },
       {
-        text: 'Plan…',
-        hint: "Let's meet, come by, find a day, special day",
+        text: 'Event…',
+        hint: "Let's meet, come by, find a day, special day, time capsule",
         onclick: () => sheet(planItems),
       },
       {
@@ -268,8 +268,8 @@ export function renderGroup(
         : []
     const emptyTab = (text) => [el('div', { class: 'empty' }, el('p', { class: 'muted', text }))]
     const counts = {
-      plans: plans.length + finds.length,
-      notes: lists.length + caps.length,
+      plans: plans.length + finds.length + caps.length,
+      notes: lists.length,
       more: polls.length + drawList.length + chips.length + surprises.length,
     }
     fabBtn.setAttribute('aria-label', FAB_LABELS[groupTab])
@@ -319,18 +319,18 @@ export function renderGroup(
                 'Upcoming',
                 plans.map((p) => planRow(p, onOpenPlan)),
               ),
+              ...section(
+                'Time capsules',
+                caps.map((c) => capsuleRow(c, onOpenCapsule)),
+              ),
             ]
-          : emptyTab('No plans yet. Make one with +.'),
+          : emptyTab('No events yet. Make one with +.'),
       notes: () =>
         counts.notes
           ? [
               ...section(
                 'Notes',
                 lists.map((l) => listRow(l, onOpenList)),
-              ),
-              ...section(
-                'Time capsules',
-                caps.map((c) => capsuleRow(c, onOpenCapsule)),
               ),
             ]
           : emptyTab('No notes yet. Make one with +.'),

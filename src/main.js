@@ -3893,7 +3893,7 @@ function searchAll(query) {
   }))
   return [
     { title: 'People and groups', items: people },
-    { title: 'Plans', items: plans, dated: true },
+    { title: 'Events', items: plans, dated: true },
     { title: 'Notes', items: notes },
     { title: 'Polls', items: polls },
     { title: 'Messages', items: messages },

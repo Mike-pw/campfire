@@ -97,7 +97,7 @@ try {
   await home(maya)
   await row(maya, 'Shop crew').click()
   await maya.page.getByRole('tab', { name: /^Notes/ }).click()
-  await maya.page.getByRole('button', { name: 'New note or list' }).click()
+  await maya.page.getByRole('button', { name: 'New note' }).click()
   await maya.page.getByRole('button', { name: /^List/ }).last().click()
   await maya.page.locator('#list-title').fill('Shop')
   await maya.page.getByRole('button', { name: 'Create' }).click()
@@ -127,7 +127,7 @@ try {
   await row(sam, 'Shop crew').click({ timeout: 30000 })
   await sam.page.getByRole('tab', { name: /^Notes/ }).click()
   await sam.page
-    .getByRole('button', { name: /^List: Shop|^Shop/ })
+    .getByRole('button', { name: /^List: Shop/ })
     .first()
     .click({ timeout: LONG })
   await sam.page.locator('.list-item.sub', { hasText: 'Rods' }).waitFor({ timeout: LONG })

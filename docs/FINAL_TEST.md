@@ -63,8 +63,14 @@ Tick each line; note anything odd next to it.
       a keeper too); a third taps "Help keep it on this phone".
 - [ ] **Library outlives retention:** set one keeper's message setting to 1 day, close and
       reopen Campfire the next day: the library is all still there.
+- [ ] **Events and Notes:** home and groups say **Events** (anything with a time: meet, come by,
+      find a day, special day, time capsule) and **Notes** (note, list, wish list, asks & offers,
+      library). Time capsules show under Events.
 - [ ] **The + fits the tab:** in a group, on Notes the + offers note types straight away; on
-      Plans, plan types; on More, polls and the rest. On Posts it's the full menu.
+      Events, event types; on More, polls and the rest. On Posts it's the full menu.
+- [ ] **Main buttons at the bottom:** Share / Create / Save / Post sit in a bar at the bottom of
+      the screen, also with the keyboard open. A list's ☑ Checkboxes chip turns them on and off.
+- [ ] **Nothing cut off or wider than the screen:** long links and words in note lines wrap.
 - [ ] **Sub-items and tags:** in a List, tap a line → "Add a sub-item"; it shows indented and
       the parent says "0/1 done". Tick it on another phone: "1/1 done" on both. Drag the parent:
       its sub-items come along. Add `#tools` to a line: tap the tag to show only those lines,

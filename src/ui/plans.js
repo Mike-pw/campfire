@@ -409,7 +409,7 @@ export function renderPlan(
       ),
     )
   }
-  root.replaceChildren(appBar({ title: 'Plan', onBack }), page(body))
+  root.replaceChildren(appBar({ title: 'Event', onBack }), page(body))
   refresh()
   return refresh
 }

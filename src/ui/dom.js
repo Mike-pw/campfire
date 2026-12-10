@@ -158,13 +158,16 @@ export function appBar({ title, subtitle = '', onBack, lead = null, actions = []
   const sub =
     typeof subtitle === 'string' ? el('p', { class: 'appbar-sub', text: subtitle }) : subtitle
   if (sub) sub.classList.add('appbar-sub')
+  // Main buttons (Create, Save, Share…) live at the bottom, in reach of a thumb; icons stay up top.
+  const main = actions.filter((a) => a?.classList?.contains('btn'))
   return el(
     'header',
-    { class: 'appbar' },
+    { class: main.length ? 'appbar has-bottom' : 'appbar' },
     onBack ? iconButton('back', 'Back', onBack) : '',
     lead ?? '',
     el('div', { class: 'appbar-titles' }, el('h1', { class: 'appbar-title', text: title }), sub),
-    ...actions,
+    ...actions.filter((a) => !main.includes(a)),
+    main.length ? el('div', { class: 'bottom-bar' }, ...main) : '',
   )
 }
 

@@ -307,6 +307,18 @@ export function renderList(
             .catch(() => {}),
       })
     : ''
+  // Checkboxes on or off: a note and a to-do list are the same thing (the author decides).
+  const checksBtn = el('button', {
+    class: 'chip checks-toggle',
+    type: 'button',
+    hidden: '',
+    'aria-pressed': 'false',
+    text: '☑ Checkboxes',
+    onclick: () => {
+      const l = getList()
+      if (l) onType(l.type === 'list' ? 'text' : 'list')
+    },
+  })
   const more = el('button', {
     class: 'link',
     type: 'button',
@@ -315,21 +327,6 @@ export function renderList(
       const l = getList()
       if (!l || l.author !== me) return
       sheet([
-        ...(l.type === 'wish'
-          ? []
-          : [
-              l.type === 'list'
-                ? {
-                    text: 'Make it a text note',
-                    hint: 'No checkboxes',
-                    onclick: () => onType('text'),
-                  }
-                : {
-                    text: 'Make it a list',
-                    hint: 'Every line gets a checkbox',
-                    onclick: () => onType('list'),
-                  },
-            ]),
         { text: 'Rename', onclick: () => onRename(l) },
         {
           text: 'Remove this note',
@@ -647,6 +644,9 @@ export function renderList(
     }
     titleEl.textContent = l.title
     more.hidden = l.author !== me
+    checksBtn.hidden = l.author !== me || l.kept || (l.type !== 'text' && l.type !== 'list')
+    checksBtn.setAttribute('aria-pressed', String(l.type === 'list'))
+    checksBtn.classList.toggle('on', l.type === 'list')
     bar.querySelector('h1').textContent = l.kept
       ? 'Library'
       : l.type === 'asks'
@@ -781,7 +781,13 @@ export function renderList(
   root.replaceChildren(
     bar,
     page(
-      el('div', { class: 'plan-full' }, titleEl, more, pinBtn),
+      el(
+        'div',
+        { class: 'plan-full' },
+        titleEl,
+        el('div', { class: 'note-tools' }, checksBtn, more),
+        pinBtn,
+      ),
       keptNote,
       wishNote,
       sideChips,

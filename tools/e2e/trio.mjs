@@ -155,7 +155,7 @@ try {
   const post = async (p, title) => {
     await home(p)
     await row(p, 'Band').click({ timeout: 30000 })
-    await p.page.getByRole('button', { name: 'New post, plan or note' }).click()
+    await p.page.getByRole('button', { name: 'New post, event or note' }).click()
     await p.page.getByRole('button', { name: /^New post Ideas/ }).click()
     await p.page.locator('#topic-title').fill(title)
     await p.page.getByRole('button', { name: 'Post', exact: true }).click()

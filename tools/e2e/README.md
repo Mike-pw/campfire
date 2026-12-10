@@ -10,6 +10,7 @@ node pair.mjs chromium webkit            # pair, sealed, a message each way, "De
 node trio.mjs chromium webkit chromium   # + introduction (waits, then seals) and a group
 node library.mjs                         # a library: keepers, tappable links, search
 node notes.mjs                           # Notes tab +, sub-items, progress, #tag filter
+node tour.mjs                            # every main screen at 360px: flags anything too wide
 ```
 
 `URL=… node pair.mjs …` points at another build. Screenshots land in `out/`.

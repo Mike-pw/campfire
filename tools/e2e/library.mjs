@@ -110,7 +110,7 @@ try {
   // Maya makes a library.
   await home(maya)
   await row(maya, 'Shop crew').click()
-  await maya.page.getByRole('button', { name: 'New post, plan or note' }).click()
+  await maya.page.getByRole('button', { name: 'New post, event or note' }).click()
   await maya.page.getByRole('button', { name: /^Note…/ }).click()
   await maya.page.getByRole('button', { name: /^Library/ }).click()
   await maya.page.getByText(/agrees the group keeps their lines/).waitFor()

@@ -52,7 +52,7 @@ company in the middle, and the people using Campfire are its network.
 | **1:1 chat** | Text and emoji (500 characters), tappable links (no previews), **Sending… → Delivered** (reached their phone, never "read"). **[build] Reactions.** **[build] Carried by mutual friends**: sealed envelopes that friends you share hold and pass on, so a message arrives even if you and the sender are never online at the same time (only the recipient can open it; carriers can't tell who it's for). |
 | **Messaging basics** | **[build]** Reply to a specific message (quoted). Unsend or edit your own message (removed/updated on friends' phones as they sync; honest limit: can't undo what someone already saw). Search the messages kept on your own phone. **Mentions:** `@name` in a group marks that conversation with "@" on the other person's home screen and highlights the post; no notification, they see it when they next open Campfire. |
 | **Personal** (was "Just me") | Your own plans, notes and lists: kept encrypted on this phone, never sent to anyone, never deleted by the message-retention setting or "Forget all messages". (Later: synced to your own devices.) |
-| **Home** | Tabs: **Chats** ("Personal" pinned first, then friends and groups), **Plans** (Now / Today / This week / Later), **Notes**, **Polls**: each gathers that kind across every conversation, labelled with where it lives. |
+| **Home** | Tabs: **Chats** ("Personal" pinned first, then friends and groups), **Events** (Now / Today / This week / Later; called Plans until 2026-12-10), **Notes**, **Polls**: each gathers that kind across every conversation, labelled with where it lives. |
 | **Faces** | **[build]** Everyone picks an **emoji + colour** as their picture (text, so it's tiny and private; no image uploads or downloads). Groups get their own emoji and a group-shaped icon, so a chat and a group never look alike. You can give a friend your own nickname/emoji on your phone only. |
 | **Introductions** | **[build]** "Sam, meet Alex": introduce two friends **you've met in person**; both must accept. They're labelled "introduced by Mike", not "met in person". **One level only:** an introduced friend can never be introduced onward by anyone. |
 | **Groups** | Formed in person (everyone scans one code) or by vouching (invite a friend you've met). Topics, comments, 👍/👎 votes, sort by votes or time. Types: **Open**, **Close circle** (everyone has met everyone), **Sealed circle** (fixed members; ends if anyone leaves). |
@@ -556,3 +556,8 @@ Added 2026-12-03 (Mike):
   D7, headings, due dates and the important mark are in. On 2026-12-10 Mike added one level of
   sub-items and #tags in notes (plain text, like Todoist's sub-tasks and labels; no new kind).
   Nothing else is added.
+- **D14** (2026-12-10, Mike) Everything is an **Event** or a **Note**. Events have a time: let's
+  meet, come by, find a day, special day, time capsule (the "Plans" tab is now "Events"). Notes
+  hold information and help coordinate: a plain note, a list (checkboxes on or off), wish list,
+  asks & offers, library. Polls, draws, chip-ins and surprises stay under More. Main buttons sit
+  at the bottom of the screen.

@@ -15,7 +15,7 @@ const PLAN_SECTIONS = [
 // Home tabs: conversations first; then everything of one kind across all of them.
 const TABS = [
   ['chats', 'Chats'],
-  ['plans', 'Plans'],
+  ['plans', 'Events'],
   ['notes', 'Notes'],
   ['polls', 'Polls'],
 ]
@@ -108,7 +108,7 @@ export function renderHome(
   // + does what the tab is about.
   const plusFor = (t) => {
     if (t === 'plans') {
-      return fab('New plan', () =>
+      return fab('New event', () =>
         sheet([
           {
             text: "Let's meet",
@@ -126,13 +126,22 @@ export function renderHome(
             hint: 'Birthdays, anniversaries: every year',
             onclick: () => onNew('plan', 'special'),
           },
+          {
+            text: 'Time capsule',
+            hint: 'Sealed now, opened on a date',
+            onclick: () => onNew('note', 'capsule'),
+          },
         ]),
       )
     }
     if (t === 'notes') {
       return fab('New note', () =>
         sheet([
-          { text: 'Note', hint: 'Anything to write down', onclick: () => onNew('note', 'note') },
+          {
+            text: 'Note',
+            hint: 'Plain text: anything to write down',
+            onclick: () => onNew('note', 'note'),
+          },
           {
             text: 'List',
             hint: 'Groceries, to-dos, who brings what',
@@ -147,11 +156,6 @@ export function renderHome(
             text: 'Asks & offers',
             hint: 'In a group: borrow, lend, give, help',
             onclick: () => onNew('note', 'asks'),
-          },
-          {
-            text: 'Time capsule',
-            hint: 'Sealed now, opened on a date',
-            onclick: () => onNew('note', 'capsule'),
           },
         ]),
       )
@@ -333,7 +337,7 @@ export function renderHome(
       ]
       return parts.length
         ? el('div', {}, ...parts)
-        : emptyTab('No plans coming up. Make one with + in a chat, a group or Personal.')
+        : emptyTab('No events coming up. Make one with + in a chat, a group or Personal.')
     },
     notes: () =>
       notes.length

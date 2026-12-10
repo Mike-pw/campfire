@@ -87,12 +87,12 @@ export function renderChat(
     el('button', {
       class: 'icon-btn at-btn',
       type: 'button',
-      'aria-label': 'Share a plan or a note',
+      'aria-label': 'Share an event or a note',
       text: '+',
       onclick: () =>
         sheet([
           {
-            text: 'Plan…',
+            text: 'Event…',
             hint: "Let's meet, come by, find a day, special day",
             onclick: () =>
               sheet([
@@ -116,7 +116,7 @@ export function renderChat(
           },
           {
             text: 'Note',
-            hint: 'Anything to write down together',
+            hint: 'Plain text: anything to write down together',
             onclick: () => onNewList(false),
           },
           {

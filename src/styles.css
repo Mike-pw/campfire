@@ -1490,8 +1490,8 @@ a.btn {
   flex: none;
   accent-color: var(--accent);
 }
-/* A library's lines are the point: show them whole, long links broken anywhere. */
-.library .list-item .row-title {
+/* Note lines are the point: show them whole, long links broken anywhere. */
+.list-item .row-title {
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -1822,4 +1822,28 @@ a.btn {
 }
 .tag-bar[hidden] {
   display: none;
+}
+
+/* Main buttons sit at the bottom of the screen (appBar moves them there). */
+.bottom-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 6;
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding: 0.6rem 1rem calc(0.6rem + env(safe-area-inset-bottom));
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+}
+.bottom-bar .btn {
+  flex: 1;
+  min-height: 44px;
+  max-width: 28rem;
+  margin: 0 auto;
+}
+.appbar.has-bottom ~ .page {
+  padding-bottom: calc(5rem + env(safe-area-inset-bottom));
 }
