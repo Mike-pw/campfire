@@ -79,3 +79,34 @@ describe('changing each other’s lines', () => {
     expect(texts(posts)).toEqual(['Tent'])
   })
 })
+
+describe('a note shared to another chat or group', () => {
+  it('shows its maker’s copy, read only, and ignores anyone else’s', async () => {
+    const { makeNoteShare } = await import('../src/kinds.js')
+    const header = by(MAYA, makeList('Packing', NOW, 'packinglist1', false, false, { w: 'me' }))
+    const ref = `${MAYA}:packinglist1`
+    const share = by(
+      MAYA,
+      makeNoteShare(
+        {
+          list: ref,
+          type: 'list',
+          lines: [
+            [`${SAM}.abcdefghijkl`, '[ ] Stove', true],
+            [`${MAYA}.mnopqrstuvwx`, '[ ] Tent', false],
+          ],
+        },
+        NOW + 1,
+      ),
+    )
+    const fake = by(JO, makeNoteShare({ list: ref, type: 'text', lines: [] }, NOW + 2))
+    const l = lists([header, share, fake])[0]
+    expect(l.mirror).toBe(true)
+    expect(l.type).toBe('list')
+    expect(l.writers).toEqual([])
+    expect(l.items.map((i) => [i.body, i.state, i.by])).toEqual([
+      ['Tent', 'open', MAYA],
+      ['Stove', 'done', SAM],
+    ])
+  })
+})

@@ -52,11 +52,13 @@ export const KEYED_SINGLES = {
   rides: (b) => (b ? `${b.plan}@${b.at}` : undefined), // my ride for one date of a plan (D8)
   iflags: (b) => b?.list, // ⭐ and due dates I've set on a note's lines (D7)
   keep: (b) => b?.list, // my copy of a library's lines, kept for the group (2026-12-08)
+  nshare: (b) => b?.list, // a note of mine shown here, read only, as it is where it lives
 }
 export const NOTE_TYPES = ['text', 'list', 'wish', 'asks'] // wish: claims hidden from its owner; asks: asks & offers
 export const MAX_ORDER = 500
 // Libraries (kept notes, 2026-12-08): what one phone carries for the group.
 export const MAX_KEEP_LINES = 60 // others' lines in one keep post (the group slot is shared)
+export const MAX_SHARE_LINES = 120 // lines of a note shared to another chat or group
 export const MAX_KEEP_GONE = 200 // removed lines remembered, so a stale copy can't bring them back
 // A library line's author counts as "around" while their own copy is this fresh.
 export const KEEP_FRESH_MS = 7 * 24 * 60 * 60 * 1000
@@ -239,6 +241,22 @@ const RULES = {
         b.gone.length <= MAX_KEEP_GONE &&
         b.gone.every((k) => typeof k === 'string' && MARK_KEY_RE.test(k)))) &&
     (b.stop === undefined || (b.stop === true && b.lines.length === 0)),
+  // A note shared from where it lives (2026-12-10): its lines as they are there, read only.
+  // [key, text, done?] per line, in order; `type` as there.
+  nshare: (b) =>
+    onlyKeys(b, ['list', 'type', 'lines']) &&
+    REF_RE.test(b.list) &&
+    NOTE_TYPES.includes(b.type) &&
+    Array.isArray(b.lines) &&
+    b.lines.length <= MAX_SHARE_LINES &&
+    b.lines.every(
+      (x) =>
+        Array.isArray(x) &&
+        x.length === 3 &&
+        MARK_KEY_RE.test(x[0]) &&
+        textOk(x[1], 200) &&
+        typeof x[2] === 'boolean',
+    ),
   // "Find a day" (2026-11-22): days or times to choose from, answered openly by everyone.
   fday: (b) =>
     onlyKeys(b, ['fid', 'title', 'opts', 'allDay', 'tz'], ['closed', 'chosen']) &&
@@ -831,6 +849,14 @@ export function lists(posts, { members = null } = {}) {
       })
     }
   }
+  // Notes shared here from elsewhere: only their maker's newest copy counts.
+  const shares = new Map()
+  for (const p of posts) {
+    if (p.kind !== 'nshare' || !validBody('nshare', p.body)) continue
+    if (!p.body.list.startsWith(`${p.userId}:`)) continue
+    const prev = shares.get(p.body.list)
+    if (!prev || p.ts > prev.ts) shares.set(p.body.list, p)
+  }
   // A note's type (only its maker's counts) and its line order (anyone's newest counts).
   const types = new Map()
   const orders = new Map()
@@ -885,6 +911,14 @@ export function lists(posts, { members = null } = {}) {
           }
         }
       }
+      const shared = shares.get(key)
+      const sharedLines = (shared?.body.lines ?? []).map(([k, text, done], i) => ({
+        key: k,
+        by: k.split('.')[0],
+        text,
+        at: i,
+        state: done ? 'done' : 'open',
+      }))
       const items = mine
         .flatMap((p) =>
           p.body.add.map(([iid, text, at]) => ({
@@ -895,12 +929,13 @@ export function lists(posts, { members = null } = {}) {
           })),
         )
         .concat([...copies.values()])
+        .concat(sharedLines)
         .map((it) => {
           const f = fixes.get(it.key)
           return {
             ...it,
             ...(f ? { text: f.text, fixed: true, editedBy: f.by === it.by ? null : f.by } : {}),
-            state: marks.get(it.key)?.[0] ?? 'open',
+            state: it.state ?? marks.get(it.key)?.[0] ?? 'open',
           }
         })
         .filter((it) => it.state !== 'gone' && !gone.has(it.key))
@@ -930,6 +965,7 @@ export function lists(posts, { members = null } = {}) {
       }))
       // Older notes have no type: a List if every line (headings aside) is a to-do.
       const type =
+        shared?.body.type ??
         types.get(key)?.body.type ??
         (lines.some((it) => it.todo) && lines.every((it) => it.todo || it.heading)
           ? 'list'
@@ -955,8 +991,10 @@ export function lists(posts, { members = null } = {}) {
         closed: Boolean(h.body.closed),
         type,
         items: ordered,
-        w: h.body.w ?? null, // as set: null (everyone), 'me' or the people chosen
-        writers, // null: everyone here may write
+        w: shared ? 'me' : (h.body.w ?? null), // as set: null (everyone), 'me' or the people chosen
+        // null: everyone here may write. A shared copy: nobody here (it changes where it lives).
+        writers: shared ? [] : writers,
+        ...(shared ? { mirror: true } : {}),
         ...(h.body.stay ? { stay: true } : {}),
         ...(held
           ? {
@@ -1026,6 +1064,12 @@ export function keepPlan(list, snap, me, now) {
 export function makeKeep(body, now) {
   if (!validBody('keep', body)) throw new Error('Bad keep')
   return post('keep', body, now)
+}
+
+// One of my notes, as it is where it lives, for another chat or group (read only there).
+export function makeNoteShare(body, now) {
+  if (!validBody('nshare', body)) throw new Error('Bad share')
+  return post('nshare', body, now)
 }
 
 // This phone stops keeping a library.

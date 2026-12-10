@@ -73,6 +73,8 @@ import {
   planSections,
   rrule,
   makeNoteOrder,
+  makeNoteShare,
+  MAX_SHARE_LINES,
   makeNoteType,
   makeMoveCommit,
   makePostKey,
@@ -512,6 +514,7 @@ async function afterName(code) {
   app.words = await fingerprint(app.me.userId)
   await loadStoredMessages()
   await loadKeeping()
+  await loadShares()
   app.startedAt = Date.now()
   startPollNet() // before groups connect: their rooms hand ballots to it
   useExtraRelays(getExtraRelays(MAX_EXTRA_RELAYS)) // before any room is joined
@@ -566,8 +569,10 @@ async function afterName(code) {
   for (const c of listContacts()) if (c.next && !c.sealed) waitUnder(c).catch(() => {})
   announceMove()
   // Time capsules whose day has come: release my pieces (also checked as group news arrives).
+  // Notes I've shared elsewhere follow changes others make where they live, within a minute.
   setInterval(() => {
     for (const g of listGroups()) tendCapsules(g.id).catch(() => {})
+    tendShares()
   }, 60_000)
   await scanInvites()
   scanIntros()
@@ -2817,8 +2822,17 @@ function openList(channelId, key, back, { linePrefix = '', placeholder } = {}) {
     const l = listsIn(channelId).find((x) => x.key === key)
     return Boolean(l?.kept || l?.stay)
   }
-  const change = async (c) => {
+  // One change at a time: each builds on my lines as saved by the one before (two quick adds
+  // read at once would each miss the other's line).
+  let queue = Promise.resolve()
+  const change = (c) => {
+    const run = queue.then(() => applyChange(c))
+    queue = run.catch(() => {})
+    return run
+  }
+  const applyChange = async (c) => {
     await putSingleIn(channelId, makeItems(key, myItems(channelId, key)?.body, c, Date.now()))
+    tendShares(channelId, key)
     // A library: adding a line means agreeing to help keep it; removals are remembered.
     if (isLibrary() && (c.add !== undefined || c.fix || keeps(channelId, key)))
       await startKeeping(channelId, key)
@@ -2877,9 +2891,23 @@ function openList(channelId, key, back, { linePrefix = '', placeholder } = {}) {
         await putSingleIn(channelId, makeFlags(key, mine?.body, itemKey, flags, Date.now()))
         app.refresh()
       },
-      onReorder: (order) => putSingleIn(channelId, makeNoteOrder(key, order, Date.now())),
+      onReorder: (order) =>
+        putSingleIn(channelId, makeNoteOrder(key, order, Date.now())).then(() =>
+          tendShares(channelId, key),
+        ),
       onType: (type) =>
-        putSingleIn(channelId, makeNoteType(key, type, Date.now())).then(() => app.refresh()),
+        putSingleIn(channelId, makeNoteType(key, type, Date.now())).then(() => {
+          tendShares(channelId, key)
+          app.refresh()
+        }),
+      // Share to…: a live, read-only copy in another chat or group.
+      share: {
+        places: () => allPlaces().filter((p) => p.channelId !== channelId && p.channelId !== SELF),
+        sharedTo: () => sharesOf(channelId, key).map((s) => s.to),
+        onShare: (to) => shareNote(channelId, key, to).then(() => app.refresh()),
+        onStop: (to) =>
+          stopSharing(sharesOf(channelId, key).find((s) => s.to === to)).then(() => app.refresh()),
+      },
       onRename: (l) => openListForm(channelId, back, l),
       onClose: async () => {
         const l = listsIn(channelId).find((x) => x.key === key)
@@ -3660,6 +3688,7 @@ function resharePlans() {
     }
   }
   tendLibraries()
+  tendShares()
 }
 
 // ---- Libraries: notes this phone helps keep alive (kinds.js keepPlan) -------------------------
@@ -3741,6 +3770,76 @@ async function tendLibrary(channelId, key) {
   // slot; the snapshot here is enough until someone's lines need carrying).
   if (list.stay && !list.kept && !body.lines.length && !body.gone && !mine) return
   await putSingleIn(channelId, makeKeep(body, now))
+}
+
+// ---- Notes shared elsewhere (2026-12-10): live, read-only copies kept up to date -------------
+//
+// "Share to…" shows one of my notes in another chat or group. This phone keeps each copy in step
+// with the note where it lives (an `nshare` post there: lines, ticks, type), re-sent every few
+// days like the note itself. Remembered in the vault: [{ from, key, to }].
+const SHARES = 'note-shares-v1'
+async function loadShares() {
+  const saved = await app.vault?.getShare(SHARES).catch(() => null)
+  app.shares = Array.isArray(saved) ? saved : []
+}
+const saveShares = () => app.vault?.saveShare(SHARES, app.shares).catch(() => {})
+const sharesOf = (from, key) => app.shares.filter((s) => s.from === from && s.key === key)
+
+async function shareNote(from, key, to) {
+  if (app.shares.some((s) => s.from === from && s.key === key && s.to === to)) return
+  app.shares.push({ from, key, to })
+  await saveShares()
+  await tendShare({ from, key, to })
+}
+
+async function stopSharing(share, title = null) {
+  app.shares = app.shares.filter(
+    (s) => s !== share && !(s.from === share.from && s.key === share.key && s.to === share.to),
+  )
+  await saveShares()
+  const t = title ?? listsIn(share.to).find((x) => x.key === share.key)?.title
+  if (t) await postIn(share.to, makeList(t, Date.now(), share.key.slice(23), true)).catch(() => {})
+}
+
+async function tendShare(share) {
+  const { from, key, to } = share
+  const l = listsIn(from).find((x) => x.key === key)
+  const placeGone = !allPlaces().some((p) => p.channelId === to)
+  if (!l || placeGone) return stopSharing(share)
+  const now = Date.now()
+  // The note's title in the other place: (re)made when it changes or gets old.
+  const header = [...seenFor(to).values()]
+    .filter(
+      (p) =>
+        p.kind === 'list' && p.userId === app.me.userId && `${p.userId}:${p.body?.lid}` === key,
+    )
+    .sort((a, b) => b.ts - a.ts)[0]
+  if (
+    !header ||
+    header.body.closed ||
+    header.body.title !== l.title ||
+    now - header.ts > RESHARE_MS
+  ) {
+    await postIn(to, makeList(l.title, now, key.slice(23), false, false, { w: 'me' }))
+  }
+  const body = {
+    list: key,
+    type: l.type,
+    lines: l.items.slice(0, MAX_SHARE_LINES).map((it) => [it.key, it.text, it.state === 'done']),
+  }
+  const mine = [...seenFor(to).values()]
+    .filter((p) => p.userId === app.me.userId && p.kind === 'nshare' && p.body?.list === key)
+    .sort((a, b) => b.ts - a.ts)[0]
+  if (mine && JSON.stringify(mine.body) === JSON.stringify(body) && now - mine.ts < RESHARE_MS)
+    return
+  await putSingleIn(to, makeNoteShare(body, now))
+}
+
+function tendShares(from = null, key = null) {
+  for (const s of [...(app.shares ?? [])]) {
+    if (from && (s.from !== from || s.key !== key)) continue
+    tendShare(s).catch(() => {})
+  }
 }
 
 function tendLibraries() {

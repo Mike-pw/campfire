@@ -200,6 +200,7 @@ export function renderList(
     keep = null, // a library: { isKeeping(), onKeep(on) }
     onSearchTag = null, // (tag) => search every note for "#tag"
     writers = null, // { people() → member ids, onSet(w) }: the maker chooses who may write
+    share = null, // { places(), sharedTo(), onShare(to), onStop(to) }: live read-only copies
     linePrefix = '', // added in front of each new line (Memories: "2026: ")
     placeholder = 'Add a line',
   },
@@ -323,24 +324,32 @@ export function renderList(
       const b = sub && !ln.startsWith(SUB_PREFIX) ? `${SUB_PREFIX}${ln}` : ln
       return headingMode ? `${HEADING_PREFIX}${t}` : isList() ? `${TODO_PREFIX}${b}` : b
     }
+    // Ready for the next line straight away; the text comes back only if saving fails.
+    const typed = input.value
+    const wasEditing = editing
+    const under = subOf
+    editing = null
+    editingSub = false
+    setSubOf(null)
+    submit.textContent = 'Add'
+    setHeading(false)
+    input.value = ''
+    grow()
+    input.focus()
     try {
-      if (editing) await onEdit(editing, full)
+      if (wasEditing) await onEdit(wasEditing, full)
       else {
-        await onAdd(full, subOf ? { after: subOf.key } : {})
+        await onAdd(full, under ? { after: under.key } : {})
         // The rest of a paste: plain lines after it (sub-items stay sub-items).
         for (const more of chunks.slice(1)) {
-          await onAdd(shape(more), subOf ? { after: subOf.key } : {})
+          await onAdd(shape(more), under ? { after: under.key } : {})
         }
       }
-      editing = null
-      editingSub = false
-      setSubOf(null)
-      submit.textContent = 'Add'
-      setHeading(false)
-      input.value = ''
-      grow()
-      input.focus()
     } catch (err) {
+      if (!input.value) {
+        input.value = typed
+        grow()
+      }
       error.textContent =
         err.message === 'List full'
           ? "You've added as many lines as one person can (100)."
@@ -384,6 +393,17 @@ export function renderList(
       sheet([
         ...(writers && !l.kept
           ? [{ text: 'Who can write', hint: whoWrites(l), onclick: () => pickWriters(l) }]
+          : []),
+        ...(share
+          ? [
+              {
+                text: 'Share to…',
+                hint: share.sharedTo().length
+                  ? `Shared to ${share.sharedTo().length}: they read it, your changes show`
+                  : 'A friend or group reads it; your changes show there too',
+                onclick: () => pickPlaces(),
+              },
+            ]
           : []),
         { text: 'Rename', onclick: () => onRename(l) },
         {
@@ -522,6 +542,21 @@ export function renderList(
         ? [...subItemActions(it, l), { text: 'Remove', onclick: () => remove(it) }]
         : []),
     ])
+  }
+
+  // Where this note is shared: tap a place to share it there, or to stop.
+  const pickPlaces = () => {
+    const on = share.sharedTo()
+    sheet(
+      share.places().map((p) => ({
+        text: `${on.includes(p.channelId) ? '✓ ' : ''}${p.where}`,
+        hint: on.includes(p.channelId) ? 'Shared: tap to stop' : 'Read only there',
+        onclick: () =>
+          (on.includes(p.channelId) ? share.onStop(p.channelId) : share.onShare(p.channelId)).catch(
+            () => {},
+          ),
+      })),
+    )
   }
 
   // The maker's choice of who may write.
@@ -714,6 +749,7 @@ export function renderList(
     })
     body.addEventListener('click', () => {
       if (swiped) return (swiped = false)
+      if (getList()?.mirror) return // a shared copy: nothing to do here
       lineMenu(it)
     })
   }
@@ -767,16 +803,20 @@ export function renderList(
       )
     }
     titleEl.textContent = l.title
-    more.hidden = l.author !== me
+    more.hidden = l.author !== me || Boolean(l.mirror)
     const canWrite = mayWrite()
     form.hidden = !canWrite
     readOnly.hidden = canWrite
     if (!canWrite)
-      readOnly.textContent =
-        l.w === 'me'
+      readOnly.textContent = l.mirror
+        ? l.author === me
+          ? 'You shared this here. Change it where it lives; your changes show here too.'
+          : `Shared by ${nameOf(l.author)}. You can read it; their changes show here.`
+        : l.w === 'me'
           ? `Only ${nameOf(l.author)} writes here. You can read it.`
           : `${nameOf(l.author)} chose who writes here. You can read it.`
-    checksBtn.hidden = l.author !== me || l.kept || (l.type !== 'text' && l.type !== 'list')
+    checksBtn.hidden =
+      l.author !== me || l.kept || l.mirror || (l.type !== 'text' && l.type !== 'list')
     checksBtn.setAttribute('aria-pressed', String(l.type === 'list'))
     checksBtn.classList.toggle('on', l.type === 'list')
     bar.querySelector('h1').textContent = l.kept
