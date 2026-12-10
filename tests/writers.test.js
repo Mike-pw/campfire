@@ -57,3 +57,25 @@ describe('who may write', () => {
     expect(ok(['nope'])).toBe(false)
   })
 })
+
+describe('changing each other’s lines', () => {
+  it('the newest change wins, and says who made it', () => {
+    const { posts, ref } = note(null)
+    const tent = `${MAYA}.${posts[1].body.add[0][0]}`
+    const sam = posts[2]
+    posts[2] = by(SAM, makeItems(ref, sam.body, { fix: [tent, 'Big tent'] }, NOW + 10))
+    let it = lists(posts)[0].items.find((i) => i.key === tent)
+    expect([it.text, it.editedBy, it.fixed]).toEqual(['Big tent', SAM, true])
+    // Maya changes it back (as a change too, since someone else changed it): newest wins.
+    posts[1] = by(MAYA, makeItems(ref, posts[1].body, { fix: [tent, 'Tent (2 people)'] }, NOW + 20))
+    it = lists(posts)[0].items.find((i) => i.key === tent)
+    expect([it.text, it.editedBy]).toEqual(['Tent (2 people)', null])
+  })
+
+  it('changes from someone who may not write are ignored', () => {
+    const { posts, ref } = note('me')
+    const tent = `${MAYA}.${posts[1].body.add[0][0]}`
+    posts.push(by(JO, makeItems(ref, null, { fix: [tent, 'Hammock'] }, NOW + 10)))
+    expect(texts(posts)).toEqual(['Tent'])
+  })
+})

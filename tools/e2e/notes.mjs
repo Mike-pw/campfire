@@ -165,6 +165,15 @@ try {
   await maya.page.getByRole('button', { name: /^Sam/ }).click()
   await sam.page.locator('#list-add').waitFor({ timeout: LONG })
   log('Chose Sam: Sam can write again')
+
+  // Sam changes Maya's line; both see the change and who made it.
+  await sam.page.locator('.list-item .swipe', { hasText: 'Welder' }).click()
+  await sam.page.getByRole('button', { name: /^Edit/ }).click()
+  await sam.page.locator('#list-add').fill('Welder (MIG) #tools')
+  await sam.page.getByRole('button', { name: 'Save', exact: true }).click()
+  await maya.page.getByText('edited by Sam').waitFor({ timeout: LONG })
+  await maya.page.getByText('Welder (MIG)').waitFor()
+  log('Sam changed Maya’s line: “edited by Sam”')
   log('PASS')
 } catch (e) {
   log('FAIL', e.message.split('\n')[0])

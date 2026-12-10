@@ -28,6 +28,7 @@ export const MAX_MENTIONS = 20
 export const MAX_RSVPS = 100
 export const MAX_ITEMS = 100 // items one person adds to one list
 export const MAX_MARKS = 300
+export const MAX_FIXES = 100 // other people's lines one person has changed, per note
 const STATES = ['open', 'done', 'gone']
 // How a plan can repeat (iCalendar RRULE: weekly, every 2 weeks, monthly, yearly).
 export const REPEATS = ['week', '2weeks', 'month', 'year']
@@ -407,8 +408,21 @@ const RULES = {
     Array.isArray(b.order) &&
     b.order.length <= MAX_ORDER &&
     b.order.every((k) => typeof k === 'string' && MARK_KEY_RE.test(k)),
+  // `fix` (2026-12-10): lines I changed that aren't mine (or mine after someone else did):
+  // { "<adder>.<iid>": [text, ts] }; per line the newest change wins.
   items: (b) =>
-    onlyKeys(b, ['list', 'add', 'marks']) &&
+    onlyKeys(b, ['list', 'add', 'marks'], ['fix']) &&
+    (b.fix === undefined ||
+      (isObj(b.fix) &&
+        Object.keys(b.fix).length <= MAX_FIXES &&
+        Object.entries(b.fix).every(
+          ([k, f]) =>
+            MARK_KEY_RE.test(k) &&
+            Array.isArray(f) &&
+            f.length === 2 &&
+            textOk(f[0], 200) &&
+            Number.isSafeInteger(f[1]),
+        ))) &&
     REF_RE.test(b.list) &&
     Array.isArray(b.add) &&
     b.add.length <= MAX_ITEMS &&
@@ -611,6 +625,17 @@ export function makeList(
 export function makeItems(listRef, mine, change, now) {
   const add = [...(mine?.add ?? [])]
   const marks = { ...(mine?.marks ?? {}) }
+  const fix = { ...(mine?.fix ?? {}) }
+  if (change.fix) {
+    const [key, raw] = change.fix
+    const text = String(raw).trim()
+    if (!text) throw new Error('Empty item')
+    if (chars(text) > 200) throw new Error('Item too long')
+    delete fix[key]
+    fix[key] = [text, now]
+    const keys = Object.keys(fix)
+    for (const k of keys.slice(0, Math.max(0, keys.length - MAX_FIXES))) delete fix[k]
+  }
   if (change.add !== undefined) {
     const text = String(change.add).trim()
     if (!text) throw new Error('Empty item')
@@ -635,7 +660,11 @@ export function makeItems(listRef, mine, change, now) {
   // Keep the newest marks; drop marks for my own items I've removed long ago first.
   const keys = Object.keys(marks)
   for (const k of keys.slice(0, Math.max(0, keys.length - MAX_MARKS))) delete marks[k]
-  return post('items', { list: listRef, add, marks }, now)
+  return post(
+    'items',
+    { list: listRef, add, marks, ...(Object.keys(fix).length ? { fix } : {}) },
+    now,
+  )
 }
 
 // A note line: "[ ] text" is a to-do (checkbox), "# text" a heading (D7), anything else a
@@ -821,6 +850,13 @@ export function lists(posts, { members = null } = {}) {
           if (!marks.has(k) || ts > marks.get(k)[1]) marks.set(k, [state, ts])
         }
       }
+      // Changes to lines: per line, the newest wins.
+      const fixes = new Map()
+      for (const p of mine) {
+        for (const [k, [text, ts]] of Object.entries(p.body.fix ?? {})) {
+          if (!fixes.has(k) || ts > fixes.get(k).ts) fixes.set(k, { text, ts, by: p.userId })
+        }
+      }
       const kept = h.body.kept === true
       // A library: lines whose author's own copy isn't here come from its keepers; lines any
       // keeper saw removed stay removed.
@@ -851,7 +887,14 @@ export function lists(posts, { members = null } = {}) {
           })),
         )
         .concat([...copies.values()])
-        .map((it) => ({ ...it, state: marks.get(it.key)?.[0] ?? 'open' }))
+        .map((it) => {
+          const f = fixes.get(it.key)
+          return {
+            ...it,
+            ...(f ? { text: f.text, fixed: true, editedBy: f.by === it.by ? null : f.by } : {}),
+            state: marks.get(it.key)?.[0] ?? 'open',
+          }
+        })
         .filter((it) => it.state !== 'gone' && !gone.has(it.key))
         .sort((a, b) => a.at - b.at || (a.key < b.key ? -1 : 1))
       const takers = new Map() // itemKey -> [userId] in the order they claimed it

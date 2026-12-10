@@ -241,7 +241,7 @@ export function renderList(
   const error = el('p', { class: 'error', role: 'alert' })
   const undo = el('div', { class: 'undo-bar', role: 'status', hidden: '' })
   let undoTimer = null
-  let editing = null // iid of my line being edited
+  let editing = null // key of the line being edited (mine, or anyone's where I may write)
   let editingSub = false // …and whether it's a sub-item (kept when saving)
   let subOf = null // adding a sub-item under this line (an item)
   let filterTag = null // showing only lines with this #tag
@@ -480,12 +480,12 @@ export function renderList(
               ]),
       ...(!mayWrite()
         ? []
-        : it.by === me && !asks
+        : !asks && (it.by === me || !wish)
           ? [
               {
                 text: 'Edit',
                 onclick: () => {
-                  editing = it.key.slice(23)
+                  editing = it.key
                   editingSub = Boolean(it.parent)
                   setSubOf(null)
                   setHeading(it.heading)
@@ -584,7 +584,7 @@ export function renderList(
         },
       })
     }
-    if (it.by !== me || it.keptCopy) return out
+    if (!mayWrite()) return out
     const text = (sub) =>
       `${it.todo || l.type === 'list' ? TODO_PREFIX : ''}${sub ? SUB_PREFIX : ''}${it.body}`
     const i = l.items.indexOf(it)
@@ -592,7 +592,7 @@ export function renderList(
     if (it.parent) {
       out.push({
         text: 'Not a sub-item',
-        onclick: () => onEdit(it.key.slice(23), text(false)).catch(() => {}),
+        onclick: () => onEdit(it.key, text(false)).catch(() => {}),
       })
     } else if (above && !above.heading && !it.subs && !it.body.startsWith(SUB_PREFIX)) {
       const parent = above.parent ? l.items.find((x) => x.key === above.parent) : above
@@ -605,7 +605,7 @@ export function renderList(
             const order = l.items.map((x) => x.key).filter((k) => k !== it.key)
             order.splice(order.indexOf(above.key) + 1, 0, it.key)
             await onReorder(order).catch(() => {})
-            await onEdit(it.key.slice(23), text(true)).catch(() => {})
+            await onEdit(it.key, text(true)).catch(() => {})
           },
         })
     }
@@ -828,6 +828,7 @@ export function renderList(
                   ? `${it.body.startsWith(ASK) ? '🙋' : '🤝 with'} ${who(it.claimedBy)} since ${new Date(it.claimedAt).toLocaleDateString([], { day: 'numeric', month: 'short' })}`
                   : `${l.type === 'wish' ? '🎁' : '🙋'} ${who(it.claimedBy)}`
                 : '',
+              it.editedBy ? `edited by ${it.editedBy === me ? 'you' : nameOf(it.editedBy)}` : '',
               it.subs ? `${it.subs.done}/${it.subs.total} done` : '',
             ]
               .filter(Boolean)

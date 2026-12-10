@@ -2805,7 +2805,7 @@ function openList(channelId, key, back, { linePrefix = '', placeholder } = {}) {
   const change = async (c) => {
     await putSingleIn(channelId, makeItems(key, myItems(channelId, key)?.body, c, Date.now()))
     // A library: adding a line means agreeing to help keep it; removals are remembered.
-    if (isLibrary() && (c.add !== undefined || keeps(channelId, key)))
+    if (isLibrary() && (c.add !== undefined || c.fix || keeps(channelId, key)))
       await startKeeping(channelId, key)
   }
   show((root) => {
@@ -2844,7 +2844,16 @@ function openList(channelId, key, back, { linePrefix = '', placeholder } = {}) {
       },
       onSearchTag: (tag) => openSearch(`#${tag}`, () => openList(channelId, key, back)),
       onMark: (itemKey, state) => change({ mark: [itemKey, state] }),
-      onEdit: (iid, text) => change({ edit: [iid, text] }),
+      // My own line, untouched by others: change it in place. Anyone else's (or mine after
+      // someone changed it): a change on top, where the newest wins.
+      onEdit: (itemKey, text) => {
+        const it = listsIn(channelId)
+          .find((x) => x.key === key)
+          ?.items.find((i) => i.key === itemKey)
+        return it?.by === app.me.userId && !it.fixed
+          ? change({ edit: [itemKey.slice(23), text] })
+          : change({ fix: [itemKey, text] })
+      },
       onClaim: (itemKey, take) => claimLine(channelId, key, itemKey, take).catch(() => {}),
       onFlags: async (itemKey, flags) => {
         const mine = [...seenFor(channelId).values()]
