@@ -731,8 +731,25 @@ export function renderList(
     const sig = JSON.stringify([l.title, l.type, l.items, l.keepers, keeping, filterTag])
     if (sig === shown) return
     shown = sig
-    keptNote.hidden = !l.kept
+    keptNote.hidden = !l.kept && !l.stay
+    keptNote.classList.toggle('quiet', !l.kept)
     lines.classList.toggle('library', Boolean(l.kept))
+    if (l.stay && !l.kept) {
+      // An ordinary shared note, kept alive by its people: one quiet line.
+      keptNote.replaceChildren(
+        el('span', {
+          text: `Kept alive by the people in it${keeping ? ', this phone too' : ''}, even if someone leaves. `,
+        }),
+        keep
+          ? el('button', {
+              class: 'link',
+              type: 'button',
+              text: keeping ? 'Stop keeping it here' : 'Help keep it',
+              onclick: () => keep.onKeep(!keeping).then(refresh, () => {}),
+            })
+          : '',
+      )
+    }
     if (l.kept) {
       const n = l.keepers.length
       keptNote.replaceChildren(

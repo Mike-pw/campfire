@@ -151,3 +151,31 @@ describe('keeping', () => {
     expect(KEEP_FRESH_MS).toBe(7 * DAY)
   })
 })
+
+describe('every shared note is kept alive (2026-12-10)', () => {
+  const h = by(MAYA, makeList('Camp', NOW - 20 * DAY, 'campnote0001', false, false, { stay: true }))
+  const cref = `${MAYA}:campnote0001`
+  const sam = by(SAM, makeItems(cref, null, { add: 'Stove' }, NOW - 18 * DAY))
+
+  it('a kept note is not a library, but carries keepers like one', () => {
+    const l = lists([h, sam]).find((x) => x.key === cref)
+    expect(l.kept).toBeUndefined()
+    expect(l.stay).toBe(true)
+    expect(l.keepers).toEqual([])
+  })
+
+  it('Sam leaves: Jo carries his line, and it stays an ordinary note', () => {
+    const { body } = keepPlan(
+      lists([h, sam]).find((x) => x.key === cref),
+      null,
+      JO,
+      NOW,
+    )
+    expect(body.note).toBe(true)
+    const keep = by(JO, makeKeep(body, NOW))
+    // Sam's own post and Maya's header are gone; Jo's keep post is all that's left.
+    const l = lists([keep]).find((x) => x.key === cref)
+    expect(l.items.map((i) => i.text)).toEqual(['Stove'])
+    expect([l.kept, l.stay]).toEqual([undefined, true])
+  })
+})

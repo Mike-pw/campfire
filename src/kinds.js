@@ -217,8 +217,10 @@ const RULES = {
         b.w.every((id) => USER_RE.test(id)))),
   // A library's keeper: lines it carries for people who aren't around, and lines removed.
   // `stop`: this phone no longer keeps it (no lines).
+  // `note` (2026-12-10): an ordinary shared note kept alive by its people, not a library.
   keep: (b) =>
-    onlyKeys(b, ['list', 'title', 'lines'], ['gone', 'stop']) &&
+    onlyKeys(b, ['list', 'title', 'lines'], ['gone', 'stop', 'note']) &&
+    (b.note === undefined || b.note === true) &&
     REF_RE.test(b.list) &&
     textOk(b.title, 120) &&
     Array.isArray(b.lines) &&
@@ -821,7 +823,11 @@ export function lists(posts, { members = null } = {}) {
         synthetic: true,
         userId: refAuthor(p.body.list),
         ts: p.ts,
-        body: { lid: p.body.list.slice(23), title: p.body.title, kept: true },
+        body: {
+          lid: p.body.list.slice(23),
+          title: p.body.title,
+          ...(p.body.note ? { stay: true } : { kept: true }),
+        },
       })
     }
   }
@@ -858,12 +864,14 @@ export function lists(posts, { members = null } = {}) {
         }
       }
       const kept = h.body.kept === true
-      // A library: lines whose author's own copy isn't here come from its keepers; lines any
+      // Kept alive by its people (2026-12-10: every new shared note), or a library.
+      const held = kept || h.body.stay === true
+      // A library (or a kept note): lines whose author's own copy isn't here come from its keepers; lines any
       // keeper saw removed stay removed.
       const keepers = []
       const gone = new Set()
       const copies = new Map()
-      if (kept) {
+      if (held) {
         const own = new Set(mine.map((p) => p.userId))
         const theirs = [...keepPosts.values()]
           .filter((p) => p.body.list === key)
@@ -950,9 +958,9 @@ export function lists(posts, { members = null } = {}) {
         w: h.body.w ?? null, // as set: null (everyone), 'me' or the people chosen
         writers, // null: everyone here may write
         ...(h.body.stay ? { stay: true } : {}),
-        ...(kept
+        ...(held
           ? {
-              kept: true,
+              ...(kept ? { kept: true } : {}),
               keepers,
               // When each author last refreshed their own lines here (who's still around).
               fresh: Object.fromEntries(mine.map((p) => [p.userId, p.ts])),
@@ -1011,6 +1019,7 @@ export function keepPlan(list, snap, me, now) {
           .sort((a, b) => a[3] - b[3])
   const body = { list: list.key, title: list.title, lines: pick }
   if (gone.length) body.gone = gone
+  if (list.stay && !list.kept) body.note = true
   return { snap: { title: list.title, lines: all, gone }, body }
 }
 

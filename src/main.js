@@ -676,7 +676,7 @@ function applyRetention() {
     if (channelId.startsWith('self:')) continue // "Just me" stays until you remove it
     // Libraries are kept by agreement: their posts stay on screen past retention (each post
     // still expires after 30 days; keepers re-issue what's needed).
-    const libraries = isGroupChannel(channelId) ? libraryRefs(channelId) : null
+    const libraries = libraryRefs(channelId)
     for (const [key, p] of seen) {
       if (p.ts < keepFrom && !libraries?.has(p.body?.list ?? `${p.userId}:${p.body?.lid}`))
         seen.delete(key)
@@ -689,7 +689,7 @@ function applyRetention() {
 const libraryRefs = (channelId) =>
   new Set(
     listsIn(channelId)
-      .filter((l) => l.kept)
+      .filter((l) => l.kept || l.stay)
       .map((l) => l.key),
   )
 
@@ -2669,7 +2669,12 @@ function openPlanForm(channelId, back, existing = null, special = false) {
         // A new special day starts with its Memories note, so anyone can add to it.
         if (!existing && isSpecialDay(post.body)) {
           const title = `Memories: ${post.body.title}`.slice(0, 120)
-          await postIn(channelId, makeList(title, now, memoriesId(post.body.eid)))
+          await postIn(
+            channelId,
+            makeList(title, now, memoriesId(post.body.eid), false, false, {
+              stay: !channelId.startsWith('self:'),
+            }),
+          )
         }
         openPlan(channelId, `${app.me.userId}:${post.body.eid}`, back)
       },
@@ -2757,7 +2762,12 @@ async function openBringList(channelId, planKey, back) {
     const e = plansIn(channelId).find((x) => x.key === planKey)
     if (!e || e.author !== app.me.userId) return
     const now = Date.now()
-    await postIn(channelId, makeList(`Bring: ${e.title}`.slice(0, 120), now, e.eid))
+    await postIn(
+      channelId,
+      makeList(`Bring: ${e.title}`.slice(0, 120), now, e.eid, false, false, {
+        stay: !channelId.startsWith('self:'),
+      }),
+    )
     await putSingleIn(channelId, makeNoteType(planKey, 'list', now))
   }
   openList(channelId, planKey, back)
@@ -2782,13 +2792,15 @@ function openListForm(
       kept,
       onCreate: async (title) => {
         const lid = existing ? existing.key.slice(23) : undefined
+        // A new shared note is kept alive by the people in it (2026-12-10); Personal needs none.
+        const stay = existing ? existing.stay === true : !kept && !channelId.startsWith('self:')
         const post = makeList(title, Date.now(), lid, false, kept || existing?.kept === true, {
           w: existing?.w ?? null,
-          stay: existing?.stay === true,
+          stay,
         })
         await postIn(channelId, post)
         const key = `${app.me.userId}:${post.body.lid}`
-        if (!existing && kept) await startKeeping(channelId, key) // making it = agreeing to keep it
+        if (!existing && (kept || stay)) await startKeeping(channelId, key) // making it = agreeing
         if (!existing && (asList || wish || asks)) {
           const type = asks ? 'asks' : wish ? 'wish' : 'list'
           await putSingleIn(channelId, makeNoteType(key, type, Date.now()))
@@ -2801,7 +2813,10 @@ function openListForm(
 }
 
 function openList(channelId, key, back, { linePrefix = '', placeholder } = {}) {
-  const isLibrary = () => listsIn(channelId).find((x) => x.key === key)?.kept === true
+  const isLibrary = () => {
+    const l = listsIn(channelId).find((x) => x.key === key)
+    return Boolean(l?.kept || l?.stay)
+  }
   const change = async (c) => {
     await putSingleIn(channelId, makeItems(key, myItems(channelId, key)?.body, c, Date.now()))
     // A library: adding a line means agreeing to help keep it; removals are remembered.
@@ -2821,7 +2836,7 @@ function openList(channelId, key, back, { linePrefix = '', placeholder } = {}) {
             onPin: (pinned) => putSingleIn(channelId, makePin(key, 'note', pinned, Date.now())),
           }
         : null,
-      keep: isGroupChannel(channelId)
+      keep: !channelId.startsWith('self:')
         ? {
             isKeeping: () => keeps(channelId, key),
             onKeep: (on) => (on ? startKeeping(channelId, key) : stopKeeping(channelId, key)),
@@ -3692,7 +3707,11 @@ async function stopKeeping(channelId, key) {
 async function tendLibrary(channelId, key) {
   const id = keptId(channelId, key)
   if (!app.keeping.has(id)) return
-  if (!listGroups().some((g) => gchan(g.id) === channelId)) return forgetKeeping(id) // left
+  // Left the group, or no longer friends: nothing to keep it for.
+  const still = channelId.startsWith('direct:')
+    ? Boolean(getContact(channelId.slice(7)))
+    : listGroups().some((g) => gchan(g.id) === channelId)
+  if (!still) return forgetKeeping(id)
   // Closed by its maker: nothing left to keep.
   const header = [...seenFor(channelId).values()]
     .filter((p) => p.kind === 'list' && `${p.userId}:${p.body?.lid}` === key)
@@ -3718,6 +3737,9 @@ async function tendLibrary(channelId, key) {
     .sort((a, b) => b.ts - a.ts)[0]
   const same = mine && !mine.body.stop && JSON.stringify(mine.body) === JSON.stringify(body)
   if (same && now - mine.ts < RESHARE_MS) return
+  // An ordinary kept note: post only while carrying something (each post takes room in my
+  // slot; the snapshot here is enough until someone's lines need carrying).
+  if (list.stay && !list.kept && !body.lines.length && !body.gone && !mine) return
   await putSingleIn(channelId, makeKeep(body, now))
 }
 
