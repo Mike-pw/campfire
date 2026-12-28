@@ -6,11 +6,10 @@ the emulator. This is the test on real devices that comes before the field test 
 **Devices:** Mike's phone, a second Android phone (on mobile data for the network tests), a
 laptop browser, and an iPhone if one is around.
 
-**The build:** Android 0.12.0, release-signed:
-`android/app/build/outputs/apk/release/app-release.apk` (rebuild per README if it's gone).
-Install over the existing app with `adb install -r …`. **Never uninstall** (that would lose
-the phone's identity and everything on it). The website is still on the old code until PR #119
-is merged and deployed, so the laptop and iPhone use a preview build of the branch.
+**The build:** Android 0.13.0, release-signed, published as `public/campfire.apk` (the
+2026-12-06 test build was 0.12.0). Install over the existing app with `adb install -r …` or the
+in-app "Update". **Never uninstall** (that would lose
+the phone's identity and everything on it).
 
 **After updating, once:** friendships made before 0.12.0 aren't sealed yet (see
 docs/WHO_CAN_READ.md). Messages to such a friend wait on the phone until both phones are open
@@ -153,5 +152,14 @@ By hand:
 - [ ] Turn the relay fallback back on (unless we decide to remove it).
 - [ ] Settings → Connection details: "Unexpected peers seen" is 0 on every phone.
 - [ ] Battery: an unplugged overnight with "Keep the fire going" on, % used.
-- [ ] Then: merge PR #119, publish APK 0.12.0 (`public/campfire.apk`, `LATEST_APK_CODE` 12),
-      field test with real friends for a few weeks, lock V1.
+- [x] Merge PR #119 and publish APK 0.13.0 (`public/campfire.apk`, `LATEST_APK_CODE` 13),
+      2026-12-28, ahead of the by-hand checks above: the field test covers them.
+- [ ] Field test with real friends for a few weeks (see "Field test" below), then lock V1.
+
+## 8. Field test
+
+- Give friends the app phone to phone (Settings → "Give Campfire to a friend") or the website.
+- Meet each friend in person once to pair; open Campfire together once after updating old
+  friendships so they seal.
+- Note anything odd with the date and both phones' versions (Settings shows the version).
+- Still open from above: iPhone Safari, Firefox, Mac Safari; overnight battery.
