@@ -12,6 +12,8 @@ export function renderFriend(
     introducedBy,
     introduceTo = [],
     onIntroduce,
+    newPhoneOf = [], // friends this could be the new phone of (just met in person)
+    onNewPhone,
     onRename,
     onRemove,
     onBack,
@@ -34,6 +36,23 @@ export function renderFriend(
                   .then(() => (introNote.textContent = `Introduced ${friend.name} and ${c.name}.`))
                   .catch(() => (introNote.textContent = "Couldn't send that just now.")),
             })),
+          ),
+      })
+    : ''
+  // A friend lost their phone and you just met again: carry on the old chat here.
+  const newPhone = newPhoneOf.length
+    ? el('button', {
+        class: 'btn btn-quiet',
+        type: 'button',
+        text: 'This is a friend’s new phone',
+        onclick: () =>
+          sheet(
+            newPhoneOf.map((c) => ({
+              text: c.name,
+              hint: `Your chat with ${c.name} goes on here; their old phone is left out`,
+              onclick: () => onNewPhone(c),
+            })),
+            { title: 'Whose new phone is this?' },
           ),
       })
     : ''
@@ -85,6 +104,7 @@ export function renderFriend(
         }),
       ),
       introduce ? el('div', { class: 'stack' }, introduce, introNote) : '',
+      newPhone ? el('div', { class: 'stack' }, newPhone) : '',
       el('p', { class: 'section-label', text: 'Verify' }),
       el(
         'div',

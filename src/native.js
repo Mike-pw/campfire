@@ -118,6 +118,20 @@ export function openUpdate() {
     })
 }
 
+// Give Campfire to a friend: the share sheet with a copy of this app (Quick Share, Bluetooth…).
+// null = not possible here (browsers, apps older than this); true = the sheet opened.
+export const canShareApp = () => typeof plugin()?.shareApp === 'function'
+export async function shareApp() {
+  const p = plugin()
+  if (!p || typeof p.shareApp !== 'function') return null
+  try {
+    await p.shareApp()
+    return true
+  } catch {
+    return false
+  }
+}
+
 // ---- Plans ------------------------------------------------------------------------------------
 
 // "Add to calendar" in the Android app (0.6.0+): the phone's calendar app opens, pre-filled.

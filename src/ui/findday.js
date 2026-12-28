@@ -162,7 +162,10 @@ export function renderFindForm(root, { onSave, onBack }) {
   title.focus()
 }
 
-export function renderFind(root, { me, getFind, nameOf, onAnswer, onChoose, onBack }) {
+export function renderFind(
+  root,
+  { me, getFind, nameOf, onAnswer, onChoose, onOpenPlan = null, onBack },
+) {
   const body = el('div', { class: 'plan-full' })
   let shown = ''
   const names = (ids) => ids.map((id) => (id === me ? 'you' : nameOf(id))).join(', ')
@@ -183,6 +186,14 @@ export function renderFind(root, { me, getFind, nameOf, onAnswer, onChoose, onBa
       }),
       el('h2', { class: 'post-title big', text: f.title }),
       decided ? el('p', { class: 'plan-when', text: `Decided: ${optionLabel(f, f.chosen)}` }) : '',
+      decided && onOpenPlan
+        ? el('button', {
+            class: 'btn btn-small',
+            type: 'button',
+            text: 'See the event',
+            onclick: onOpenPlan,
+          })
+        : '',
       el(
         'ul',
         { class: 'list card find-options' },
@@ -232,7 +243,7 @@ export function renderFind(root, { me, getFind, nameOf, onAnswer, onChoose, onBa
         ? el('button', {
             class: 'btn',
             type: 'button',
-            text: `Make ${optionLabel(f, f.best)} the plan`,
+            text: `Make ${optionLabel(f, f.best)} the event`,
             onclick: () => onChoose(f.best),
           })
         : '',

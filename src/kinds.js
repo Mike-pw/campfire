@@ -20,6 +20,7 @@ export const SINGLE_KINDS = [
   'mvc',
   'moved',
   'iam',
+  'pkey',
 ]
 export const REACTIONS = ['❤️', '😂', '👍', '😮', '😢', '🔥'] // offered in the app; any emoji is accepted
 export const MAX_REACTS = 40
@@ -27,6 +28,7 @@ export const MAX_MENTIONS = 20
 export const MAX_RSVPS = 100
 export const MAX_ITEMS = 100 // items one person adds to one list
 export const MAX_MARKS = 300
+export const MAX_FIXES = 100 // other people's lines one person has changed, per note
 const STATES = ['open', 'done', 'gone']
 // How a plan can repeat (iCalendar RRULE: weekly, every 2 weeks, monthly, yearly).
 export const REPEATS = ['week', '2weeks', 'month', 'year']
@@ -43,20 +45,31 @@ export const KEYED_SINGLES = {
   skeys: (b) => (b ? `${b.for}.${b.kid}` : undefined), // a surprise space's key, sealed per member
   skey: (b) => (b ? `${b.for}.${b.kid}` : undefined), // that key, published after the day
   sealed: (b) => b?.tag, // a post inside a surprise space (one-per-person ones carry a tag)
-  notme: (b) => b?.to, // my old phone: "that move to <to> wasn't me"
   present: (b) => b?.sid, // who was at one of my ceremonies (I hosted it)
   pin: (b) => b?.on, // a post or note pinned to the top of a group (or unpinned)
   cpiece: (b) => b?.cap, // my piece of a time capsule's key, released after its date
   norder: (b) => b?.list, // a note's line order (anyone's newest counts)
+  rides: (b) => (b ? `${b.plan}@${b.at}` : undefined), // my ride for one date of a plan (D8)
+  iflags: (b) => b?.list, // ⭐ and due dates I've set on a note's lines (D7)
+  keep: (b) => b?.list, // my copy of a library's lines, kept for the group (2026-12-08)
+  nshare: (b) => b?.list, // a note of mine shown here, read only, as it is where it lives
 }
 export const NOTE_TYPES = ['text', 'list', 'wish', 'asks'] // wish: claims hidden from its owner; asks: asks & offers
 export const MAX_ORDER = 500
+// Libraries (kept notes, 2026-12-08): what one phone carries for the group.
+export const MAX_KEEP_LINES = 60 // others' lines in one keep post (the group slot is shared)
+export const MAX_SHARE_LINES = 120 // lines of a note shared to another chat or group
+export const MAX_KEEP_GONE = 200 // removed lines remembered, so a stale copy can't bring them back
+// A library line's author counts as "around" while their own copy is this fresh.
+export const KEEP_FRESH_MS = 7 * 24 * 60 * 60 * 1000
 export const MAX_POLL_OPTS = 10
 export const MAX_FIND_OPTS = 21
 export const MAX_MONEY = 100_000_000 // in cents: a million
 export const MAX_DRAW_OPTS = 50
 export const MAX_NAMES_DRAW = 40 // people in one name draw (keeps the sealed matches small)
 export const DRAW_PHASES = ['open', 'reveal', 'done']
+export const WAYS = ['there', 'back'] // a ride's direction (D8)
+export const MAX_SEATS = 8
 export const MAX_SURPRISE_KEYS = 30 // ~210 bytes each: stays under the 8 KB a post may be
 const USER_RE = /^[0-9A-Za-z]{22}$/
 const userIds = (list, max) =>
@@ -76,6 +89,7 @@ const BKEY_RE = /^[A-Za-z0-9_-]{43}$/
 const MARK_KEY_RE = /^[0-9A-Za-z]{22}\.[A-Za-z0-9_-]{12}$/ // "<adderUserId>.<iid>"
 const EID_RE = /^[A-Za-z0-9_-]{12}$/
 const TZ_RE = /^[A-Za-z0-9_+\-/]{1,64}$/
+const DAY_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/ // a calendar day, no time zone
 const ANSWERS = ['yes', 'maybe', 'no']
 const httpsOk = (s) => {
   if (typeof s !== 'string' || s.length > 500) return false
@@ -157,12 +171,92 @@ const RULES = {
     isObj(b.on) &&
     Object.keys(b.on).length <= MAX_RSVPS &&
     Object.entries(b.on).every(([ref, a]) => REF_RE.test(ref) && ANSWERS.includes(a)),
+  // Rides on a plan (D8): for one date (`at`, the occurrence's start), I drive (`drive`: seats
+  // free each way), ride with someone (`seat`: whose car each way) or `need` a seat.
+  rides: (b) =>
+    onlyKeys(b, ['plan', 'at'], ['drive', 'seat', 'need']) &&
+    REF_RE.test(b.plan) &&
+    Number.isSafeInteger(b.at) &&
+    (b.drive === undefined ||
+      (isObj(b.drive) &&
+        Object.keys(b.drive).length >= 1 &&
+        Object.entries(b.drive).every(
+          ([w, n]) => WAYS.includes(w) && Number.isSafeInteger(n) && n >= 1 && n <= MAX_SEATS,
+        ))) &&
+    (b.seat === undefined ||
+      (isObj(b.seat) &&
+        Object.keys(b.seat).length >= 1 &&
+        Object.entries(b.seat).every(([w, id]) => WAYS.includes(w) && USER_RE.test(id)))) &&
+    (b.need === undefined ||
+      (Array.isArray(b.need) &&
+        b.need.length >= 1 &&
+        new Set(b.need).size === b.need.length &&
+        b.need.every((w) => WAYS.includes(w)))) &&
+    // One thing per way: driving, riding or needing a seat.
+    WAYS.every(
+      (w) =>
+        [
+          b.drive?.[w] !== undefined,
+          b.seat?.[w] !== undefined,
+          Boolean(b.need?.includes(w)),
+        ].filter(Boolean).length <= 1,
+    ),
   // Shared lists: the list itself (title; `closed` hides it), and each person's items + ticks.
+  // `w` (2026-12-10): who may write; absent = everyone here, 'me' = only its maker, or the
+  // people chosen (its maker always may). `stay`: kept alive by the people in it (like `kept`).
   list: (b) =>
-    onlyKeys(b, ['lid', 'title'], ['closed']) &&
+    onlyKeys(b, ['lid', 'title'], ['closed', 'kept', 'w', 'stay']) &&
     EID_RE.test(b.lid) &&
     textOk(b.title, 120) &&
-    (b.closed === undefined || typeof b.closed === 'boolean'),
+    (b.closed === undefined || typeof b.closed === 'boolean') &&
+    (b.kept === undefined || b.kept === true) &&
+    (b.stay === undefined || b.stay === true) &&
+    (b.w === undefined ||
+      b.w === 'me' ||
+      (Array.isArray(b.w) &&
+        b.w.length <= MAX_WRITERS &&
+        new Set(b.w).size === b.w.length &&
+        b.w.every((id) => USER_RE.test(id)))),
+  // A library's keeper: lines it carries for people who aren't around, and lines removed.
+  // `stop`: this phone no longer keeps it (no lines).
+  // `note` (2026-12-10): an ordinary shared note kept alive by its people, not a library.
+  keep: (b) =>
+    onlyKeys(b, ['list', 'title', 'lines'], ['gone', 'stop', 'note']) &&
+    (b.note === undefined || b.note === true) &&
+    REF_RE.test(b.list) &&
+    textOk(b.title, 120) &&
+    Array.isArray(b.lines) &&
+    b.lines.length <= MAX_KEEP_LINES &&
+    b.lines.every(
+      (x) =>
+        Array.isArray(x) &&
+        x.length === 4 &&
+        USER_RE.test(x[0]) &&
+        EID_RE.test(x[1]) &&
+        textOk(x[2], 200) &&
+        Number.isSafeInteger(x[3]),
+    ) &&
+    (b.gone === undefined ||
+      (Array.isArray(b.gone) &&
+        b.gone.length <= MAX_KEEP_GONE &&
+        b.gone.every((k) => typeof k === 'string' && MARK_KEY_RE.test(k)))) &&
+    (b.stop === undefined || (b.stop === true && b.lines.length === 0)),
+  // A note shared from where it lives (2026-12-10): its lines as they are there, read only.
+  // [key, text, done?] per line, in order; `type` as there.
+  nshare: (b) =>
+    onlyKeys(b, ['list', 'type', 'lines']) &&
+    REF_RE.test(b.list) &&
+    NOTE_TYPES.includes(b.type) &&
+    Array.isArray(b.lines) &&
+    b.lines.length <= MAX_SHARE_LINES &&
+    b.lines.every(
+      (x) =>
+        Array.isArray(x) &&
+        x.length === 3 &&
+        MARK_KEY_RE.test(x[0]) &&
+        textOk(x[1], 200) &&
+        typeof x[2] === 'boolean',
+    ),
   // "Find a day" (2026-11-22): days or times to choose from, answered openly by everyone.
   fday: (b) =>
     onlyKeys(b, ['fid', 'title', 'opts', 'allDay', 'tz'], ['closed', 'chosen']) &&
@@ -289,8 +383,6 @@ const RULES = {
   // My name in a group, signed, so it reaches members who never see my group record directly
   // (groups over friend links).
   iam: (b) => onlyKeys(b, ['name']) && textOk(b.name, 60),
-  // My old phone disputes a move claimed in my name (CAMPFIRE_V1.md 8b), within 7 days.
-  notme: (b) => onlyKeys(b, ['to']) && USER_RE.test(b.to),
   skey: (b) =>
     onlyKeys(b, ['for', 'kid', 'key']) &&
     USER_RE.test(b.for) &&
@@ -311,6 +403,23 @@ const RULES = {
     isObj(b.on) &&
     Object.keys(b.on).length <= MAX_MARKS &&
     Object.entries(b.on).every(([k, ts]) => MARK_KEY_RE.test(k) && Number.isSafeInteger(ts)),
+  // ⭐ "important" and due dates on a note's lines (D7): { "<adder>.<iid>": [flags, ts] }.
+  // Anyone can set them; the newest `ts` across everyone wins per line. {} clears both.
+  iflags: (b) =>
+    onlyKeys(b, ['list', 'on']) &&
+    REF_RE.test(b.list) &&
+    isObj(b.on) &&
+    Object.keys(b.on).length <= MAX_MARKS &&
+    Object.entries(b.on).every(
+      ([k, v]) =>
+        MARK_KEY_RE.test(k) &&
+        Array.isArray(v) &&
+        v.length === 2 &&
+        Number.isSafeInteger(v[1]) &&
+        onlyKeys(v[0], [], ['star', 'due']) &&
+        (v[0].star === undefined || v[0].star === true) &&
+        (v[0].due === undefined || DAY_RE.test(v[0].due)),
+    ),
   // Notes (2026-11-22): Text or List, chosen by the note's maker; the order of its lines.
   ntype: (b) => onlyKeys(b, ['list', 'type']) && REF_RE.test(b.list) && NOTE_TYPES.includes(b.type),
   norder: (b) =>
@@ -319,8 +428,21 @@ const RULES = {
     Array.isArray(b.order) &&
     b.order.length <= MAX_ORDER &&
     b.order.every((k) => typeof k === 'string' && MARK_KEY_RE.test(k)),
+  // `fix` (2026-12-10): lines I changed that aren't mine (or mine after someone else did):
+  // { "<adder>.<iid>": [text, ts] }; per line the newest change wins.
   items: (b) =>
-    onlyKeys(b, ['list', 'add', 'marks']) &&
+    onlyKeys(b, ['list', 'add', 'marks'], ['fix']) &&
+    (b.fix === undefined ||
+      (isObj(b.fix) &&
+        Object.keys(b.fix).length <= MAX_FIXES &&
+        Object.entries(b.fix).every(
+          ([k, f]) =>
+            MARK_KEY_RE.test(k) &&
+            Array.isArray(f) &&
+            f.length === 2 &&
+            textOk(f[0], 200) &&
+            Number.isSafeInteger(f[1]),
+        ))) &&
     REF_RE.test(b.list) &&
     Array.isArray(b.add) &&
     b.add.length <= MAX_ITEMS &&
@@ -373,6 +495,15 @@ const RULES = {
   // Signalling relays that work for this friend (D6): bare wss:// origins only.
   // Moving to a new phone in a group (CAMPFIRE_V1.md 5.4): my commitment, and the reveal.
   mvc: (b) => onlyKeys(b, ['c']) && BKEY_RE.test(b.c),
+  // My group post key, signed by my identity key (idproof.js): proves the key is mine.
+  pkey: (b) =>
+    onlyKeys(b, ['k', 'j', 's']) &&
+    typeof b.k === 'string' &&
+    /^[A-Za-z0-9_-]{87}$/.test(b.k) &&
+    typeof b.j === 'string' &&
+    /^[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/.test(b.j) &&
+    typeof b.s === 'string' &&
+    /^[A-Za-z0-9_-]{86}$/.test(b.s),
   moved: (b) =>
     onlyKeys(b, ['from', 'reveal', 'c']) &&
     typeof b.from === 'string' &&
@@ -465,10 +596,45 @@ export function makeRsvps(current, eventRef, answer, now) {
   return post('rsvps', { on }, now)
 }
 
-// A shared list (pass `lid` to rename or close an existing one).
-export function makeList(title, now, lid = randomBase64url(9), closed = false) {
+// My ride for one date of a plan after a change. `mine`: my current body (or none).
+// change: { drive: [way, seats] } | { seat: [way, driverId] } | { need: way } | { clear: way }.
+// Doing one thing for a way replaces whatever I was doing for it.
+export function makeRides(planRef, at, mine, change, now) {
+  const body = { plan: planRef, at }
+  const drive = { ...(mine?.drive ?? {}) }
+  const seat = { ...(mine?.seat ?? {}) }
+  let need = [...(mine?.need ?? [])]
+  const way = change.drive?.[0] ?? change.seat?.[0] ?? change.need ?? change.clear
+  if (!WAYS.includes(way)) throw new Error('There or back?')
+  delete drive[way]
+  delete seat[way]
+  need = need.filter((w) => w !== way)
+  if (change.drive) drive[way] = change.drive[1]
+  if (change.seat) seat[way] = change.seat[1]
+  if (change.need) need.push(way)
+  if (Object.keys(drive).length) body.drive = drive
+  if (Object.keys(seat).length) body.seat = seat
+  if (need.length) body.need = need
+  if (!validBody('rides', body)) throw new Error('Check the ride')
+  return post('rides', body, now)
+}
+
+// A shared list (pass `lid` to rename or close an existing one). `kept`: a library, which the
+// group keeps alive (set when it's made; renames keep it).
+export const MAX_WRITERS = 64
+export function makeList(
+  title,
+  now,
+  lid = randomBase64url(9),
+  closed = false,
+  kept = false,
+  { w = null, stay = false } = {},
+) {
   const body = { lid, title: typeof title === 'string' ? title.trim() : '' }
   if (closed) body.closed = true
+  if (kept) body.kept = true
+  if (stay) body.stay = true
+  if (w === 'me' || Array.isArray(w)) body.w = w
   if (!validBody('list', body)) throw new Error('Title needed')
   return post('list', body, now)
 }
@@ -479,6 +645,17 @@ export function makeList(title, now, lid = randomBase64url(9), closed = false) {
 export function makeItems(listRef, mine, change, now) {
   const add = [...(mine?.add ?? [])]
   const marks = { ...(mine?.marks ?? {}) }
+  const fix = { ...(mine?.fix ?? {}) }
+  if (change.fix) {
+    const [key, raw] = change.fix
+    const text = String(raw).trim()
+    if (!text) throw new Error('Empty item')
+    if (chars(text) > 200) throw new Error('Item too long')
+    delete fix[key]
+    fix[key] = [text, now]
+    const keys = Object.keys(fix)
+    for (const k of keys.slice(0, Math.max(0, keys.length - MAX_FIXES))) delete fix[k]
+  }
   if (change.add !== undefined) {
     const text = String(change.add).trim()
     if (!text) throw new Error('Empty item')
@@ -503,15 +680,120 @@ export function makeItems(listRef, mine, change, now) {
   // Keep the newest marks; drop marks for my own items I've removed long ago first.
   const keys = Object.keys(marks)
   for (const k of keys.slice(0, Math.max(0, keys.length - MAX_MARKS))) delete marks[k]
-  return post('items', { list: listRef, add, marks }, now)
+  return post(
+    'items',
+    { list: listRef, add, marks, ...(Object.keys(fix).length ? { fix } : {}) },
+    now,
+  )
 }
 
-// A note line: "[ ] text" is a to-do (checkbox), anything else a plain line.
+// A note line: "[ ] text" is a to-do (checkbox), "# text" a heading (D7), anything else a
+// plain line. Plain-text conventions, so older phones show them sensibly.
 export const TODO_PREFIX = '[ ] '
-export const lineOf = (text) =>
-  text.startsWith(TODO_PREFIX)
-    ? { todo: true, body: text.slice(TODO_PREFIX.length) }
-    : { todo: false, body: text }
+export const HEADING_PREFIX = '# '
+// Sub-items (2026-12-10): "- " after any to-do mark ("[ ] - Buy rods", "- Buy rods"). Older
+// phones show a to-do or a dashed line, which reads fine.
+export const SUB_PREFIX = '- '
+export function lineOf(text) {
+  if (!text.startsWith(TODO_PREFIX) && text.startsWith(HEADING_PREFIX) && text.length > 2)
+    return { todo: false, heading: true, sub: false, body: text.slice(HEADING_PREFIX.length) }
+  const todo = text.startsWith(TODO_PREFIX)
+  const body = todo ? text.slice(TODO_PREFIX.length) : text
+  const sub = body.startsWith(SUB_PREFIX) && body.trim().length > 1
+  return { todo, heading: false, sub, body: sub ? body.slice(SUB_PREFIX.length) : body }
+}
+
+// Lines in their arranged order → as shown. One level of sub-items: a "- " line belongs to the
+// nearest line above it in its section that isn't a heading or marked "- " itself (so a plain
+// dashed list with nothing above stays a plain list). Parents carry their sub-items; in a List,
+// done parents sink with theirs and done sub-items sink within their parent. Each line gets
+// `parent` (key or null); parents get `subs: { done, total }`.
+export function arrange(ordered, type) {
+  const blocks = []
+  let section = 0
+  for (const it of ordered) {
+    if (it.heading) section++
+    const last = blocks.at(-1)
+    if (it.sub && last && !last.head.heading && !last.marked && last.section === section) {
+      last.kids.push({ ...it, parent: last.head.key })
+      continue
+    }
+    const head = it.sub ? { ...it, sub: false, body: `${SUB_PREFIX}${it.body}` } : it
+    blocks.push({ head: { ...head, parent: null }, kids: [], section, marked: it.sub })
+  }
+  if (type === 'list') {
+    blocks.sort(
+      (a, b) =>
+        a.section - b.section ||
+        Number(b.head.heading) - Number(a.head.heading) ||
+        (a.head.state === 'done') - (b.head.state === 'done'),
+    )
+    for (const b of blocks) b.kids.sort((x, y) => (x.state === 'done') - (y.state === 'done'))
+  }
+  return blocks.flatMap((b) =>
+    b.kids.length
+      ? [
+          {
+            ...b.head,
+            subs: { done: b.kids.filter((k) => k.state === 'done').length, total: b.kids.length },
+          },
+          ...b.kids,
+        ]
+      : [b.head],
+  )
+}
+
+// After a drag: a parent takes its sub-items along and never lands inside another parent's
+// sub-items. `items`: the lines as shown (arrange() output); `order`: keys as dropped.
+export function settleOrder(items, order, moved) {
+  const byKey = new Map(items.map((i) => [i.key, i]))
+  const m = byKey.get(moved)
+  if (!m || m.parent) return order // a sub-item goes where it's dropped
+  const kids = items.filter((i) => i.parent === moved).map((i) => i.key)
+  const without = order.filter((k) => !kids.includes(k))
+  const rest = without.filter((k) => k !== moved)
+  let at = without.indexOf(moved)
+  while (at < rest.length && byKey.get(rest[at])?.parent) at++
+  return [...rest.slice(0, at), moved, ...kids, ...rest.slice(at)]
+}
+
+// #tags in a line ("#welding"), lower-cased, without the "#". Not "# " headings.
+export const TAG_RE = /(^|\s)#([\p{L}\p{N}_-]{1,30})(?=$|[\s.,;:!?)])/gu
+export const tagsOf = (text) => [...text.matchAll(TAG_RE)].map((m) => m[2].toLowerCase())
+
+// My ⭐ / due-date post for a note after setting one line's flags ({ star?, due? }; {} clears).
+export function makeFlags(listRef, mine, itemKey, flags, now) {
+  const on = { ...(mine?.on ?? {}) }
+  delete on[itemKey]
+  const f = {}
+  if (flags.star) f.star = true
+  if (flags.due) f.due = flags.due
+  on[itemKey] = [f, now]
+  const keys = Object.keys(on)
+  for (const k of keys.slice(0, Math.max(0, keys.length - MAX_MARKS))) delete on[k]
+  const body = { list: listRef, on }
+  if (!validBody('iflags', body)) throw new Error('Check the date')
+  return post('iflags', body, now)
+}
+
+// "YYYY-MM-DD" for a moment, in this phone's own calendar.
+export function dayKey(ms) {
+  const d = new Date(ms)
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+// Lines due today or earlier and not done (D7: they show in Now & today).
+// `all`: lists() output. → [{ list, item }], most overdue first.
+export function dueLines(all, today) {
+  return all
+    .flatMap((list) =>
+      list.items
+        .filter((it) => it.due && it.due <= today && it.state !== 'done' && !it.heading)
+        .map((item) => ({ list, item })),
+    )
+    .sort((a, b) => (a.item.due < b.item.due ? -1 : a.item.due > b.item.due ? 1 : 0))
+}
 
 // Every list with its items as they now stand. Newest list version per author + lid; items are
 // everyone's adds; each item's state is the newest mark by anyone (`open` if never marked).
@@ -537,6 +819,44 @@ export function lists(posts, { members = null } = {}) {
     const k = `${p.userId}|${p.body.list}`
     if (!claimPosts.has(k) || p.ts > claimPosts.get(k).ts) claimPosts.set(k, p)
   }
+  // ⭐ and due dates: each person's newest iflags post per note; per line, the newest wins.
+  const flagPosts = []
+  for (const p of posts) {
+    if (p.kind === 'iflags' && ok(p.userId) && validBody('iflags', p.body)) flagPosts.push(p)
+  }
+  // Libraries: each keeper's newest copy. A library whose maker isn't here any more (or whose
+  // header this phone no longer has) lives on under the title its keepers carry.
+  const keepPosts = new Map() // `${keeper}|${list}` -> newest keep post
+  for (const p of posts) {
+    if (p.kind !== 'keep' || !ok(p.userId) || !validBody('keep', p.body)) continue
+    const k = `${p.userId}|${p.body.list}`
+    if (!keepPosts.has(k) || p.ts > keepPosts.get(k).ts) keepPosts.set(k, p)
+  }
+  for (const p of keepPosts.values()) {
+    if (p.body.stop) continue
+    const prev = headers.get(p.body.list)
+    if (prev && !prev.synthetic) continue
+    if (!prev || p.ts > prev.ts) {
+      headers.set(p.body.list, {
+        synthetic: true,
+        userId: refAuthor(p.body.list),
+        ts: p.ts,
+        body: {
+          lid: p.body.list.slice(23),
+          title: p.body.title,
+          ...(p.body.note ? { stay: true } : { kept: true }),
+        },
+      })
+    }
+  }
+  // Notes shared here from elsewhere: only their maker's newest copy counts.
+  const shares = new Map()
+  for (const p of posts) {
+    if (p.kind !== 'nshare' || !validBody('nshare', p.body)) continue
+    if (!p.body.list.startsWith(`${p.userId}:`)) continue
+    const prev = shares.get(p.body.list)
+    if (!prev || p.ts > prev.ts) shares.set(p.body.list, p)
+  }
   // A note's type (only its maker's counts) and its line order (anyone's newest counts).
   const types = new Map()
   const orders = new Map()
@@ -546,20 +866,59 @@ export function lists(posts, { members = null } = {}) {
       const prev = types.get(p.body.list)
       if (!prev || p.ts > prev.ts) types.set(p.body.list, p)
     } else if (p.kind === 'norder' && ok(p.userId) && validBody('norder', p.body)) {
-      const prev = orders.get(p.body.list)
-      if (!prev || p.ts > prev.ts || (p.ts === prev.ts && p.id > prev.id))
-        orders.set(p.body.list, p)
+      if (!orders.has(p.body.list)) orders.set(p.body.list, [])
+      orders.get(p.body.list).push(p)
     }
   }
   return [...headers.entries()]
     .map(([key, h]) => {
-      const mine = [...itemPosts.values()].filter((p) => p.body.list === key)
+      // Who may write (2026-12-10): lines, ticks, order and ⭐/due from anyone else are ignored.
+      const writers = h.body.w === 'me' ? [h.userId] : h.body.w ? [h.userId, ...h.body.w] : null
+      const may = (id) => !writers || writers.includes(id)
+      const mine = [...itemPosts.values()].filter((p) => p.body.list === key && may(p.userId))
       const marks = new Map()
       for (const p of mine) {
         for (const [k, [state, ts]] of Object.entries(p.body.marks)) {
           if (!marks.has(k) || ts > marks.get(k)[1]) marks.set(k, [state, ts])
         }
       }
+      // Changes to lines: per line, the newest wins.
+      const fixes = new Map()
+      for (const p of mine) {
+        for (const [k, [text, ts]] of Object.entries(p.body.fix ?? {})) {
+          if (!fixes.has(k) || ts > fixes.get(k).ts) fixes.set(k, { text, ts, by: p.userId })
+        }
+      }
+      const kept = h.body.kept === true
+      // Kept alive by its people (2026-12-10: every new shared note), or a library.
+      const held = kept || h.body.stay === true
+      // A library (or a kept note): lines whose author's own copy isn't here come from its keepers; lines any
+      // keeper saw removed stay removed.
+      const keepers = []
+      const gone = new Set()
+      const copies = new Map()
+      if (held) {
+        const own = new Set(mine.map((p) => p.userId))
+        const theirs = [...keepPosts.values()]
+          .filter((p) => p.body.list === key)
+          .sort((a, b) => a.ts - b.ts)
+        for (const p of theirs) {
+          if (!p.body.stop) keepers.push(p.userId)
+          for (const g of p.body.gone ?? []) gone.add(g)
+          for (const [by, iid, text, at] of p.body.lines) {
+            if (own.has(by) || !may(by)) continue
+            copies.set(`${by}.${iid}`, { key: `${by}.${iid}`, by, text, at, keptCopy: true })
+          }
+        }
+      }
+      const shared = shares.get(key)
+      const sharedLines = (shared?.body.lines ?? []).map(([k, text, done], i) => ({
+        key: k,
+        by: k.split('.')[0],
+        text,
+        at: i,
+        state: done ? 'done' : 'open',
+      }))
       const items = mine
         .flatMap((p) =>
           p.body.add.map(([iid, text, at]) => ({
@@ -569,8 +928,17 @@ export function lists(posts, { members = null } = {}) {
             at, // when it was added: the list keeps that order
           })),
         )
-        .map((it) => ({ ...it, state: marks.get(it.key)?.[0] ?? 'open' }))
-        .filter((it) => it.state !== 'gone')
+        .concat([...copies.values()])
+        .concat(sharedLines)
+        .map((it) => {
+          const f = fixes.get(it.key)
+          return {
+            ...it,
+            ...(f ? { text: f.text, fixed: true, editedBy: f.by === it.by ? null : f.by } : {}),
+            state: it.state ?? marks.get(it.key)?.[0] ?? 'open',
+          }
+        })
+        .filter((it) => it.state !== 'gone' && !gone.has(it.key))
         .sort((a, b) => a.at - b.at || (a.key < b.key ? -1 : 1))
       const takers = new Map() // itemKey -> [userId] in the order they claimed it
       for (const p of claimPosts.values()) {
@@ -580,22 +948,41 @@ export function lists(posts, { members = null } = {}) {
           takers.get(k).push([at, p.userId])
         }
       }
+      const flags = new Map()
+      for (const p of flagPosts) {
+        if (p.body.list !== key || !may(p.userId)) continue
+        for (const [k, [f, ts]] of Object.entries(p.body.on)) {
+          if (!flags.has(k) || ts > flags.get(k)[1]) flags.set(k, [f, ts])
+        }
+      }
       const lines = items.map((it) => ({
         ...it,
         ...lineOf(it.text),
+        star: Boolean(flags.get(it.key)?.[0].star),
+        due: flags.get(it.key)?.[0].due ?? null,
         claimedBy: (takers.get(it.key) ?? []).sort((a, b) => a[0] - b[0]).map(([, id]) => id),
         claimedAt: Math.min(...(takers.get(it.key) ?? []).map(([at]) => at)), // Infinity: nobody
       }))
-      // Older notes have no type: a List if every line is a to-do.
+      // Older notes have no type: a List if every line (headings aside) is a to-do.
       const type =
+        shared?.body.type ??
         types.get(key)?.body.type ??
-        (lines.length && lines.every((it) => it.todo) ? 'list' : 'text')
+        (lines.some((it) => it.todo) && lines.every((it) => it.todo || it.heading)
+          ? 'list'
+          : 'text')
       // Arranged lines first (as last arranged), then newer ones as added. In a List, done lines
       // sink to the bottom.
-      const rank = new Map((orders.get(key)?.body.order ?? []).map((k, i) => [k, i]))
+      const order = (orders.get(key) ?? [])
+        .filter((p) => may(p.userId))
+        .reduce((a, p) => (!a || p.ts > a.ts || (p.ts === a.ts && p.id > a.id) ? p : a), null)
+      const rank = new Map((order?.body.order ?? []).map((k, i) => [k, i]))
       const pos = (it) => rank.get(it.key) ?? rank.size + lines.indexOf(it)
-      const ordered = [...lines].sort((a, b) => pos(a) - pos(b))
-      if (type === 'list') ordered.sort((a, b) => (a.state === 'done') - (b.state === 'done'))
+      // Done lines sink within their heading's section, not past the next heading; sub-items
+      // stay with their parent (arrange).
+      const ordered = arrange(
+        [...lines].sort((a, b) => pos(a) - pos(b)),
+        type,
+      )
       return {
         key,
         author: h.userId,
@@ -604,11 +991,90 @@ export function lists(posts, { members = null } = {}) {
         closed: Boolean(h.body.closed),
         type,
         items: ordered,
+        w: shared ? 'me' : (h.body.w ?? null), // as set: null (everyone), 'me' or the people chosen
+        // null: everyone here may write. A shared copy: nobody here (it changes where it lives).
+        writers: shared ? [] : writers,
+        ...(shared ? { mirror: true } : {}),
+        ...(h.body.stay ? { stay: true } : {}),
+        ...(held
+          ? {
+              ...(kept ? { kept: true } : {}),
+              keepers,
+              // When each author last refreshed their own lines here (who's still around).
+              fresh: Object.fromEntries(mine.map((p) => [p.userId, p.ts])),
+              // Lines removed: marked gone by someone, or remembered by a keeper.
+              gone: [
+                ...new Set([
+                  ...gone,
+                  ...[...marks].filter(([, [st]]) => st === 'gone').map(([k]) => k),
+                ]),
+              ],
+            }
+          : {}),
       }
     })
     .filter((l) => !l.closed)
     .sort((a, b) => b.ts - a.ts)
 }
+
+// ---- Libraries: notes a group keeps alive (2026-12-08) ------------------------------------------
+//
+// Everyone who makes or adds to a library agrees the group keeps their lines, even after they
+// leave. Phones that keep it ("keepers") store it outside message retention and, every few days,
+// re-issue the lines of people who aren't around (left, or quiet for a week) in a `keep` post of
+// their own. So a library lives as long as any keeper does.
+
+const MAX_SNAPSHOT_LINES = 2000
+
+// A small, stable number per keeper and line, so different keepers pick different lines.
+function spread(me, line) {
+  let h = 0x811c9dc5
+  for (const ch of `${me}|${line[0]}.${line[1]}`) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193)
+  return h >>> 0
+}
+
+// What a keeper keeps and carries. `list`: lists() output for one library; `snap`: what this
+// phone kept before ({ title, lines: [[by, iid, text, at]], gone: [keys] }) or null.
+// → { snap, body }: the new snapshot, and the body of this phone's keep post.
+export function keepPlan(list, snap, me, now) {
+  const gone = [...new Set([...(snap?.gone ?? []), ...(list.gone ?? [])])].slice(-MAX_KEEP_GONE)
+  const lines = new Map()
+  for (const line of snap?.lines ?? []) lines.set(`${line[0]}.${line[1]}`, line)
+  for (const it of list.items) {
+    const [by, iid] = it.key.split('.')
+    lines.set(it.key, [by, iid, it.text, it.at])
+  }
+  for (const k of gone) lines.delete(k)
+  const all = [...lines.values()].sort((a, b) => a[3] - b[3]).slice(-MAX_SNAPSHOT_LINES)
+  const around = (by) => list.fresh?.[by] !== undefined && now - list.fresh[by] < KEEP_FRESH_MS
+  const carry = all.filter(([by]) => !around(by))
+  const pick =
+    carry.length <= MAX_KEEP_LINES
+      ? carry
+      : [...carry]
+          .sort((a, b) => spread(me, a) - spread(me, b))
+          .slice(0, MAX_KEEP_LINES)
+          .sort((a, b) => a[3] - b[3])
+  const body = { list: list.key, title: list.title, lines: pick }
+  if (gone.length) body.gone = gone
+  if (list.stay && !list.kept) body.note = true
+  return { snap: { title: list.title, lines: all, gone }, body }
+}
+
+export function makeKeep(body, now) {
+  if (!validBody('keep', body)) throw new Error('Bad keep')
+  return post('keep', body, now)
+}
+
+// One of my notes, as it is where it lives, for another chat or group (read only there).
+export function makeNoteShare(body, now) {
+  if (!validBody('nshare', body)) throw new Error('Bad share')
+  return post('nshare', body, now)
+}
+
+// This phone stops keeping a library.
+export const makeKeepStop = (listRef, title, now) =>
+  makeKeep({ list: listRef, title, lines: [], stop: true }, now)
 
 // "Find a day": `opts` = start times (all-day: each day's midnight in `tz`). Pass `fid` to update
 // (close it, or record the day chosen).
@@ -676,6 +1142,21 @@ export function findDays(posts, { me, members = null } = {}) {
       }
     })
     .sort((a, b) => b.ts - a.ts)
+}
+
+// The "Find a day" a plan came from (D13: one plan, from finding a day to who's driving): same
+// organiser, and the day they chose is the plan's (first) date. → find or null.
+export function findOfPlan(finds, plan) {
+  const start = plan.seriesStart ?? plan.start
+  return (
+    finds.find((f) => f.author === plan.author && f.chosen !== null && f.chosen === start) ?? null
+  )
+}
+
+// The plan a decided "Find a day" became (the reverse of findOfPlan). → plan or null.
+export function planOfFind(planList, find) {
+  if (find.chosen === null) return null
+  return planList.find((e) => e.author === find.author && e.start === find.chosen) ?? null
 }
 
 // A chip-in: `goal` in cents, `cur` an ISO 4217 code (optional). Pass `cid` to update or close.
@@ -850,7 +1331,6 @@ export function surpriseSpaces(posts, { members = null } = {}) {
 
 export const makeSurpriseKeys = (fields, now) =>
   post('skeys', { for: fields.for, kid: fields.kid, until: fields.until, keys: fields.keys }, now)
-export const makeNotMe = (to, now) => post('notme', { to }, now)
 export const makeIam = (name, now) => post('iam', { name }, now)
 export const makePin = (on, what, pinned, now) => post('pin', { on, what, pinned }, now)
 export const makeCapsule = (fields, now) => post('capsule', fields, now)
@@ -968,6 +1448,7 @@ export const makeRelays = (urls, now) =>
 // Moving phones in a group: publish a commitment ahead of time; after a restore, the reveal
 // (and the new phone's own fresh commitment).
 export const makeMoveCommit = (c, now) => post('mvc', { c }, now)
+export const makePostKey = (k, proof, now) => post('pkey', { k, j: proof.j, s: proof.s }, now)
 export const makeMoved = (from, reveal, c, now) => post('moved', { from, reveal, c }, now)
 
 // Members' newest move commitments from what we've seen: Map userId -> c.
@@ -1205,6 +1686,67 @@ export function plans(posts, { me, members = null }) {
       }
     })
     .sort((a, b) => a.start - b.start || (a.key < b.key ? -1 : 1))
+}
+
+// Rides for one date of a plan (D8), from everyone's newest `rides` post for that date.
+// `plan`: from plans()/occurrence(). Someone who answered "Can't" drives and rides nobody;
+// seats go first come, first served; whoever doesn't fit (or whose driver dropped out) needs a
+// seat again. A one-off plan's rides count whatever its date, so moving it keeps them.
+// → { there: { cars: [{ driver, seats, riders }], need: [id] }, back: {…}, mine }
+export function ridesFor(posts, plan, { me, members = null } = {}) {
+  const ok = (id) => !members || members.includes(id)
+  const out = { there: { cars: [], need: [] }, back: { cars: [], need: [] }, mine: null }
+  if (!plan || plan.cancelled) return out
+  const cant = new Set(plan.answers?.no ?? [])
+  const latest = new Map()
+  for (const p of posts) {
+    if (p.kind !== 'rides' || !ok(p.userId) || !validBody('rides', p.body)) continue
+    if (p.body.plan !== plan.key || (plan.every && p.body.at !== plan.start)) continue
+    const prev = latest.get(p.userId)
+    if (!prev || p.ts > prev.ts) latest.set(p.userId, p)
+  }
+  out.mine = latest.get(me)?.body ?? null
+  const going = [...latest.values()].filter((p) => !cant.has(p.userId))
+  for (const w of WAYS) {
+    const cars = going
+      .filter((p) => p.body.drive?.[w])
+      .sort((a, b) => a.ts - b.ts || (a.userId < b.userId ? -1 : 1))
+      .map((p) => ({ driver: p.userId, seats: p.body.drive[w], riders: [] }))
+    const byDriver = new Map(cars.map((c) => [c.driver, c]))
+    const need = []
+    const riders = going
+      .filter((p) => p.body.seat?.[w] || p.body.need?.includes(w))
+      .sort((a, b) => a.ts - b.ts || (a.userId < b.userId ? -1 : 1))
+    for (const p of riders) {
+      const car = byDriver.get(p.body.seat?.[w])
+      if (car && car.driver !== p.userId && car.riders.length < car.seats) car.riders.push(p.userId)
+      else need.push(p.userId)
+    }
+    out[w] = { cars, need }
+  }
+  return out
+}
+
+// "Up next to drive" on a repeating plan: someone going who hasn't driven lately. `lastDrove`:
+// Map userId -> when they last drove for this plan (as far as this phone has seen). Never a
+// count: who drove how often is nobody's ledger (D8, principle 8). → userId or null.
+export function upNext(going, lastDrove, drivingNow = []) {
+  const free = going.filter((id) => !drivingNow.includes(id))
+  if (!free.length) return null
+  return [...free].sort(
+    (a, b) => (lastDrove.get(a) ?? 0) - (lastDrove.get(b) ?? 0) || (a < b ? -1 : 1),
+  )[0]
+}
+
+// Who last drove for a plan, by date, from the `rides` posts this phone has.
+export function lastDroveFor(posts, planKey) {
+  const out = new Map()
+  for (const p of posts) {
+    if (p.kind !== 'rides' || p.body?.plan !== planKey || !validBody('rides', p.body)) continue
+    if (!p.body.drive) continue
+    out.set(p.userId, Math.max(out.get(p.userId) ?? 0, p.body.at))
+  }
+  return out
 }
 
 // Plans worth showing: not over for more than a day.

@@ -1,5 +1,7 @@
 # Privacy audit: what leaves your phone, and what stays on it
 
+Who can read or pretend to be whom, path by path: [WHO_CAN_READ.md](WHO_CAN_READ.md).
+
 Checked 2026-11-30 against the preview build (`main` at #115), using two isolated test browsers
 ("Ana" and "Ben") that were paired, in groups together and had messages, plans, notes and polls.
 Method: every WebSocket frame and every WebRTC connection was recorded from page load with a

@@ -16,6 +16,8 @@ jobs:
         with: { node-version-file: .nvmrc, cache: npm }
       # Never silently drop --ignore-scripts: if a package needs install scripts, report it.
       - run: npm ci --ignore-scripts
+      # Our own patches only (patches/: Trystero per-room peer ids and identity helpers).
+      - run: npx patch-package --error-on-fail
       - run: npm test -- --run
       - run: npm run lint
       - run: npm run build

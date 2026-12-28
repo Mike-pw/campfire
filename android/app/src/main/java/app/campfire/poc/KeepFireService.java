@@ -36,9 +36,6 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Keeps Campfire relaying while it's open in the background (spec v4 D0/D5). Runs only while
- * the app is open: swiping it away stops everything.
- *
  * Keeps Campfire alive in the background so this phone can carry and pass on messages for
  * friends (spec v4 D5). Android requires a visible, permanent notification for this; it is
  * silent and minimal: no sound, no vibration, no badge, no message content, ever.
@@ -77,7 +74,29 @@ public class KeepFireService extends Service {
 
     // Main thread only. The screen is back: its page takes over from the service's copy.
     static void dropFlame() {
+        screenOpen = true;
         if (instance != null) instance.stopFlame();
+    }
+
+    // Whether Campfire's own screen exists (then its page relays, not the service's copy).
+    static boolean screenOpen;
+
+    static void screenClosed() {
+        screenOpen = false;
+    }
+
+    // After a restart (phone rebooted, Android stopped us, Campfire updated): with "Keep the
+    // fire going" on, light the flame again without anyone opening Campfire.
+    static final String ACTION_RELIGHT = "app.campfire.poc.RELIGHT";
+
+    static void relight(Context context) {
+        if (!holdFlame(context)) return;
+        Intent intent = new Intent(context, KeepFireService.class).setAction(ACTION_RELIGHT);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.startForegroundService(intent);
+        } else {
+            context.startService(intent);
+        }
     }
 
     public static void start(Context context) {
@@ -110,14 +129,25 @@ public class KeepFireService extends Service {
             wakeLock.setReferenceCounted(false);
             wakeLock.acquire();
         }
-        return START_NOT_STICKY; // never restart on our own after being stopped
+        boolean hold = holdFlame(this);
+        // intent == null: Android restarted us after stopping the process (START_STICKY).
+        boolean restarted = intent == null || ACTION_RELIGHT.equals(intent.getAction());
+        if (restarted && !screenOpen) {
+            if (!hold || !startFlame()) {
+                stopForeground(STOP_FOREGROUND_REMOVE);
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+        }
+        // With "Keep the fire going" on, Android brings us back if it has to stop us.
+        return hold ? START_STICKY : START_NOT_STICKY;
     }
 
     private void createChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         NotificationChannel channel = new NotificationChannel(
             CHANNEL_ID, "Keeping the fire going", NotificationManager.IMPORTANCE_MIN);
-        channel.setDescription("Lets Campfire pass messages on for your friends. Never alerts.");
+        channel.setDescription("Lets Campfire pass sealed messages along for the network. Never alerts.");
         channel.setShowBadge(false);
         channel.enableVibration(false);
         channel.setSound(null, null);
@@ -133,7 +163,7 @@ public class KeepFireService extends Service {
             : new Notification.Builder(this);
         return builder
             .setContentTitle("Keeping the fire going")
-            .setContentText("Passing messages on for your friends")
+            .setContentText("Passing sealed messages along for the network")
             .setSmallIcon(R.drawable.ic_stat_campfire)
             .setOngoing(true)
             .setShowWhen(false)

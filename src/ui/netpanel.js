@@ -1,4 +1,4 @@
-import { getNetInfo, testRelays } from '../room.js'
+import { getNetInfo, noTurn, setNoTurn, testRelays } from '../room.js'
 import { loadLog, summarize } from '../uptime.js'
 import { appBar, el, page } from './dom.js'
 
@@ -61,6 +61,19 @@ export function renderNetPanel(root, { onBack }) {
         onclick: runProbe,
       }),
       el('p', { text: `TURN relay fallback: ${info.turn}` }),
+      el('button', {
+        class: 'btn btn-quiet',
+        type: 'button',
+        text: noTurn() ? 'Use the relay fallback again' : 'Test: direct connections only',
+        onclick: () => {
+          setNoTurn(!noTurn())
+          location.reload() // rooms pick it up when they're joined again
+        },
+      }),
+      el('p', {
+        class: 'muted small',
+        text: 'For testing whether phones on different networks reach each other without the relay. Each friend above then shows "direct" or stays away.',
+      }),
       el('h3', { text: 'Uptime (last 8 hours)' }),
       uptimeView(),
       el('h3', { text: 'Recent errors' }),

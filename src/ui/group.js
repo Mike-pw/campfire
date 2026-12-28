@@ -1,15 +1,17 @@
 // Group screens, like a noticeboard: posts newest first, each with "🙏 Helpful" / "⚠️ Not sure"
 // (about the information, never a ranking), a post page with comments, a new post page.
 // All user text goes through textContent (el()).
-import { MAX_COMMENT, MAX_TITLE, MAX_TOPIC_TEXT, SEND_INTERVAL_MS } from '../config.js'
+import { MAX_COMMENT, MAX_TITLE, MAX_TOPIC_TEXT } from '../config.js'
 import {
   appBar,
   avatar,
   composerBar,
   el,
   fab,
+  fadeIn,
   icon,
   iconButton,
+  paced,
   page,
   richText,
   row,
@@ -62,7 +64,7 @@ function signals({ up, down, mine, onVote, onDoubt = null, small = false }) {
 // A group page's tabs (remembered while the app is open).
 const GROUP_TABS = [
   ['posts', 'Posts'],
-  ['plans', 'Plans'],
+  ['plans', 'Events'],
   ['notes', 'Notes'],
   ['more', 'More'],
 ]
@@ -115,89 +117,107 @@ export function renderGroup(
   // "Upcoming": the group's plans, soonest first, above the posts.
   const upcoming = el('div', { class: 'upcoming' })
   // The + menu, grouped so it stays short: post / plan / note / decide / chip in / surprise.
-  const fabBtn = fab('New post, plan or note', () =>
+  // On the Plans, Notes or More tab, + goes straight to that kind of thing.
+  const planItems = [
+    { text: "Let's meet", hint: 'A day, a time, a place', onclick: onNewPlan },
+    {
+      text: 'Come by',
+      hint: 'Happening now: anyone here is welcome',
+      onclick: () => onNewPlan('comeby'),
+    },
+    {
+      text: 'Find a day',
+      hint: 'Everyone marks which days work',
+      onclick: () => onNewPlan('find'),
+    },
+    {
+      text: 'Special day',
+      hint: 'Birthdays, anniversaries, holidays: every year',
+      onclick: () => onNewPlan('special'),
+    },
+    {
+      text: 'Time capsule',
+      hint: 'Sealed now, opened together on a date',
+      onclick: () => onNewList('capsule'),
+    },
+  ]
+  const noteItems = [
+    {
+      text: 'Note',
+      hint: 'Plain text: anything to write down together',
+      onclick: () => onNewList(false),
+    },
+    {
+      text: 'List',
+      hint: 'To-dos, groceries, who brings what',
+      onclick: () => onNewList(true),
+    },
+    {
+      text: 'Wish list',
+      hint: 'Things you’d love; others mark what they’re getting',
+      onclick: () => onNewList('wish'),
+    },
+    {
+      text: 'Asks & offers',
+      hint: 'Borrow, lend, give away, lend a hand',
+      onclick: () => onNewList('asks'),
+    },
+    {
+      text: 'Library',
+      hint: 'Links and how-tos the group keeps, even when people leave',
+      onclick: () => onNewList('library'),
+    },
+  ]
+  const decideItems = [
+    { text: 'Poll', hint: 'Decide together, by secret ballot', onclick: onNewPoll },
+    {
+      text: 'Draw',
+      hint: 'Who makes supper, raffles, Secret Santa',
+      onclick: () => onNewPlan('draw'),
+    },
+  ]
+  const togetherItems = [
+    {
+      text: 'Chip in',
+      hint: 'Put money toward something together',
+      onclick: () => onNewPlan('chip'),
+    },
+    {
+      text: 'Surprise for…',
+      hint: 'A party or a gift, hidden from them until the day',
+      onclick: () => onNewPlan('surprise'),
+    },
+  ]
+  const FAB_LABELS = {
+    posts: 'New post, event or note',
+    plans: 'New event',
+    notes: 'New note',
+    more: 'New poll, draw, chip-in or surprise',
+  }
+  const fabBtn = fab(FAB_LABELS.posts, () => {
+    if (groupTab === 'plans') return sheet(planItems)
+    if (groupTab === 'notes') return sheet(noteItems)
+    if (groupTab === 'more') return sheet([...decideItems, ...togetherItems])
     sheet([
       { text: 'New post', hint: 'Ideas, questions, news', onclick: onNewTopic },
       {
-        text: 'Plan…',
-        hint: "Let's meet, come by, find a day, special day",
-        onclick: () =>
-          sheet([
-            { text: "Let's meet", hint: 'A day, a time, a place', onclick: onNewPlan },
-            {
-              text: 'Come by',
-              hint: 'Happening now: anyone here is welcome',
-              onclick: () => onNewPlan('comeby'),
-            },
-            {
-              text: 'Find a day',
-              hint: 'Everyone marks which days work',
-              onclick: () => onNewPlan('find'),
-            },
-            {
-              text: 'Special day',
-              hint: 'Birthdays, anniversaries, holidays: every year',
-              onclick: () => onNewPlan('special'),
-            },
-          ]),
+        text: 'Event…',
+        hint: "Let's meet, come by, find a day, special day, time capsule",
+        onclick: () => sheet(planItems),
       },
       {
         text: 'Note…',
-        hint: 'Note, list, wish list, asks & offers',
-        onclick: () =>
-          sheet([
-            {
-              text: 'Note',
-              hint: 'Anything to write down together',
-              onclick: () => onNewList(false),
-            },
-            {
-              text: 'List',
-              hint: 'Groceries, to-dos, who brings what',
-              onclick: () => onNewList(true),
-            },
-            {
-              text: 'Wish list',
-              hint: 'Things you’d love; others mark what they’re getting',
-              onclick: () => onNewList('wish'),
-            },
-            {
-              text: 'Asks & offers',
-              hint: 'Borrow, lend, give away, lend a hand',
-              onclick: () => onNewList('asks'),
-            },
-            {
-              text: 'Time capsule',
-              hint: 'Sealed now, opened together on a date',
-              onclick: () => onNewList('capsule'),
-            },
-          ]),
+        hint: 'Note, list, wish list, asks & offers, library',
+        onclick: () => sheet(noteItems),
       },
       {
         text: 'Decide…',
         hint: 'Secret-ballot poll, or a fair draw',
-        onclick: () =>
-          sheet([
-            { text: 'Poll', hint: 'Decide together, by secret ballot', onclick: onNewPoll },
-            {
-              text: 'Draw',
-              hint: 'Who makes supper, raffles, Secret Santa',
-              onclick: () => onNewPlan('draw'),
-            },
-          ]),
+        onclick: () => sheet(decideItems),
       },
-      {
-        text: 'Chip in',
-        hint: 'Put money toward something together',
-        onclick: () => onNewPlan('chip'),
-      },
-      {
-        text: 'Surprise for…',
-        hint: 'A party or a gift, hidden from them until the day',
-        onclick: () => onNewPlan('surprise'),
-      },
-    ]),
-  )
+      ...togetherItems,
+    ])
+  })
 
   // Sealed circle: before sealing, the creator sees "Seal the circle"; after a member left,
   // the circle has ended and its contents are gone from this device.
@@ -249,10 +269,12 @@ export function renderGroup(
         : []
     const emptyTab = (text) => [el('div', { class: 'empty' }, el('p', { class: 'muted', text }))]
     const counts = {
-      plans: plans.length + finds.length,
-      notes: lists.length + caps.length,
+      plans: plans.length + finds.length + caps.length,
+      notes: lists.length,
       more: polls.length + drawList.length + chips.length + surprises.length,
     }
+    fabBtn.setAttribute('aria-label', FAB_LABELS[groupTab])
+    fabBtn.title = FAB_LABELS[groupTab]
     const tabBar = el(
       'div',
       { class: 'chips group-tabs', role: 'tablist', 'aria-label': 'Show' },
@@ -266,6 +288,7 @@ export function renderGroup(
           onclick: () => {
             groupTab = key
             refresh()
+            fadeIn(content)
           },
         }),
       ),
@@ -298,18 +321,18 @@ export function renderGroup(
                 'Upcoming',
                 plans.map((p) => planRow(p, onOpenPlan)),
               ),
+              ...section(
+                'Time capsules',
+                caps.map((c) => capsuleRow(c, onOpenCapsule)),
+              ),
             ]
-          : emptyTab('No plans yet. Make one with +.'),
+          : emptyTab('No events yet. Make one with +.'),
       notes: () =>
         counts.notes
           ? [
               ...section(
                 'Notes',
                 lists.map((l) => listRow(l, onOpenList)),
-              ),
-              ...section(
-                'Time capsules',
-                caps.map((c) => capsuleRow(c, onOpenCapsule)),
               ),
             ]
           : emptyTab('No notes yet. Make one with +.'),
@@ -804,15 +827,18 @@ export function renderTopic(
     )
   }
 
+  let sending = false
   const send = async () => {
     box.note.textContent = ''
-    if (Date.now() - lastSent < SEND_INTERVAL_MS) return
-    const text = box.input.value
-    // Only people whose "@Name" is still in the text are mentioned.
-    const who = mentioned.filter((m) => text.includes(`@${m.name}`)).map((m) => m.userId)
-    lastSent = Date.now()
+    if (sending) return
+    sending = true
     box.send.disabled = true
     try {
+      await paced(lastSent)
+      const text = box.input.value
+      // Only people whose "@Name" is still in the text are mentioned.
+      const who = mentioned.filter((m) => text.includes(`@${m.name}`)).map((m) => m.userId)
+      lastSent = Date.now()
       if (mode?.edit) await onEdit(mode.edit.key, text)
       else if (mode?.reply) await onReply(mode.reply.key, text, who)
       else await onComment(text, who)
@@ -831,6 +857,7 @@ export function renderTopic(
             ? "Couldn't post that just now. Try again in a moment."
             : "You're offline. Try again when you're back online."
     } finally {
+      sending = false
       box.send.disabled = false
     }
   }

@@ -6,7 +6,7 @@ import { randomBase64url } from './crypto.js'
 import { cleanSlot, prune, validate, withSingle } from './feed.js'
 import { cleanGroupSlot, validateGroupSlot } from './forum.js'
 import { nativeTurn } from './native.js'
-import { read } from './store.js'
+import { read, write } from './store.js'
 
 const MAX_ERRORS = 10
 const rooms = new Map() // channel.id -> { room, channel }
@@ -45,6 +45,11 @@ export async function ensureTurn() {
 // Hidden test switch: localStorage 'campfire.debug.relayOnly' = '1' forces every connection
 // through TURN (proves the relay works; also hides your IP from the other device).
 const relayOnly = () => read('campfire.debug.relayOnly') === '1'
+// Test switch for the final multi-phone test (D12, "TURN goes"): never use the TURN relay, so
+// the net panel shows whether phones on different networks still connect directly.
+const NO_TURN_KEY = 'campfire.test.noTurn'
+export const noTurn = () => read(NO_TURN_KEY) === '1'
+export const setNoTurn = (on) => write(NO_TURN_KEY, on ? '1' : '0')
 
 // The relays in use: the built-in list plus up to MAX_EXTRA_RELAYS that friends recommended (D6),
 // set once at startup before any room is joined.
@@ -66,7 +71,7 @@ function roomConfig(password, relays = relayList, maxUsers = 2, relayThroughPeer
   // Groups: members who can't connect directly reach each other through members who can
   // (Trystero scale(): multi-hop, still signed + encrypted end to end). Spec v4 D1.
   if (relayThroughPeers) config.use = [scale()]
-  if (turn.servers.length) config.turnConfig = turn.servers
+  if (turn.servers.length && !noTurn()) config.turnConfig = turn.servers
   if (relayOnly()) config.rtcConfig = { iceTransportPolicy: 'relay' }
   return config
 }
@@ -139,11 +144,12 @@ export function joinChannel(
     onBallotHold,
     onBallotPub,
     onEnvHave,
+    onEnvSync,
     onEnvGive,
-    onRecPiece,
-    onRecAck,
+    onEnvPass,
     onMoveHello,
-    onMoveSeen,
+    onMoveCommit,
+    onMbFresh,
     onGroupSlot,
     onGroupAct,
   },
@@ -155,26 +161,31 @@ export function joinChannel(
     channel.roomId,
   )
   // 1:1 envelopes carried by friends (mailbox.js): in every room, so any friend can carry.
-  const env = { have: room.makeAction('env:have'), give: room.makeAction('env:give') }
+  const env = {
+    have: room.makeAction('env:have'),
+    sync: room.makeAction('env:sync'), // the whole list (D11); older apps only know `have`
+    give: room.makeAction('env:give'),
+    pass: room.makeAction('env:pass'), // like `give`, with hops left
+  }
   env.have.onMessage((data, { userId }) => onEnvHave?.(userId, data))
+  env.sync.onMessage((data, { userId }) => onEnvSync?.(userId, data))
+  env.pass.onMessage((data, { userId }) => onEnvPass?.(userId, data))
   env.give.onMessage((data, { userId }) => onEnvGive?.(userId, data))
-  // 1:1 only: recovery pieces you keep for each other (recovery.js), only from the friend.
+  // 1:1 only, and only from the friend (docs/MOVING_PHONES.md for moves).
   let direct = null
   if (!isGroup) {
     direct = {
-      piece: room.makeAction('rec:piece'),
-      ack: room.makeAction('rec:ack'),
       // The friend's new phone says "I moved" (from a new id, so not the usual peer check).
       mvhello: room.makeAction('mv:hello'),
       mvok: room.makeAction('mv:ok'),
-      // "That's not me" (CAMPFIRE_V1.md 8b): a friend tells my old phone it saw me move; my old
-      // phone can answer that it wasn't me.
-      mvseen: room.makeAction('mv:seen'),
-      mvno: room.makeAction('mv:no'),
+      // My commitment to my current move secret, kept by the friend (moving.js pairScope).
+      mvc: room.makeAction('mv:c'),
       // Groups over friend links (CAMPFIRE_V1.md 8b, the network plan): a friend hands over their
       // group record (`g:slot`) and carries group traffic (`g:act`) for groups we share.
       gslot: room.makeAction('g:slot'),
       gact: room.makeAction('g:act'),
+      // Fresh keys for carried copies (mailchain.js), while we're both online.
+      mbfresh: room.makeAction('mb:fresh'),
     }
     direct.mvhello.onMessage((data, { userId }) => {
       if (userId !== channel.peerUserId) onMoveHello?.(userId, data)
@@ -184,11 +195,10 @@ export function joinChannel(
       (data, { userId }) => {
         if (userId === channel.peerUserId) fn?.(userId, data)
       }
-    direct.piece.onMessage(fromFriend(onRecPiece))
-    direct.ack.onMessage(fromFriend(onRecAck))
-    direct.mvseen.onMessage(fromFriend(onMoveSeen))
+    direct.mvc.onMessage(fromFriend(onMoveCommit))
     direct.gslot.onMessage(fromFriend(onGroupSlot))
     direct.gact.onMessage(fromFriend(onGroupAct))
+    direct.mbfresh.onMessage(fromFriend(onMbFresh))
   }
   // Carrying copies (spec v4 D2): inventories and missing posts, member to member.
   let carry = null
@@ -253,9 +263,20 @@ export function joinChannel(
   room.onError((err) => recordError(err.code, channel.id))
 }
 
+// A 1:1 room whose secret someone else may know (a friendship not sealed yet: contacts.js) gets
+// nothing written to it: `keep(channelId, post)` keeps the post on this phone instead, and it's
+// published once the friendship is sealed (its new room's reseed).
+let held = () => false
+let keepHeld = () => {}
+export function holdWrites(isHeld, keep) {
+  held = isHeld
+  keepHeld = keep
+}
+
 // Append a post to our own slot. Builds from what our slot currently holds (never from an
 // empty default once something is there), prunes, and lets Trystero sign + sync it.
 export async function postToChannel(channelId, name, post, keepMs) {
+  if (held(channelId)) return keepHeld(channelId, post)
   const entry = rooms.get(channelId)
   if (!entry) throw new Error('Not connected')
   const now = Date.now()
@@ -270,6 +291,7 @@ export async function postToChannel(channelId, name, post, keepMs) {
 // still receives them (Trystero never hands our old slot back). Only with something to say:
 // an empty slot is never written. Spec v3 D1.
 export async function seedOwnSlot(channelId, name, posts, keepMs) {
+  if (held(channelId)) return
   const entry = rooms.get(channelId)
   const kept = prune(posts, Date.now(), keepMs)
   if (!entry || !kept.length) return
@@ -284,6 +306,7 @@ export async function seedOwnSlot(channelId, name, posts, keepMs) {
 
 // 1:1: publish a one-per-person post ('got', 'reacts', 'profile'), replacing our previous one.
 export async function setSingle(channelId, name, post, keepMs) {
+  if (held(channelId)) return keepHeld(channelId, post)
   const entry = rooms.get(channelId)
   if (!entry) throw new Error('Not connected')
   await entry.feed.set((prev) => ({
@@ -296,6 +319,7 @@ export const setGot = setSingle
 
 // 1:1 unsend: drop the post from our slot (so it stops reaching anyone) and say so.
 export async function unsendFromChannel(channelId, name, targetId, unsend, keepMs) {
+  if (held(channelId)) return keepHeld(channelId, unsend)
   const entry = rooms.get(channelId)
   if (!entry) throw new Error('Not connected')
   await entry.feed.set((prev) => ({
@@ -326,16 +350,7 @@ export async function sendMoveOk(channelId, newUserId) {
   return true
 }
 
-// My old phone answers a friend: "That's not me" (the move to `to` wasn't mine).
-export async function sendNotMe(channelId, to) {
-  const entry = rooms.get(channelId)
-  const target = entry?.room.getUsers()[entry.channel.peerUserId]?.peerIds
-  if (!entry?.direct || !target?.length) return false
-  await entry.direct.mvno.send({ to }, { target })
-  return true
-}
-
-// Recovery ('piece' | 'ack') to the friend in a 1:1 room.
+// A direct action ('mvc' | 'gslot' | 'gact' | 'mbfresh' …) to the friend in a 1:1 room.
 export async function sendDirect(channelId, kind, data) {
   const entry = rooms.get(channelId)
   const target = entry?.room.getUsers()[entry.channel.peerUserId]?.peerIds
@@ -465,7 +480,11 @@ export async function getNetInfo() {
     const state = !socket ? 'not connected' : socket.readyState === 1 ? 'connected' : 'connecting'
     return { url, state }
   })
-  const turnStatus = relayOnly() ? `${turn.status} (relay-only test mode)` : turn.status
+  const turnStatus = relayOnly()
+    ? `${turn.status} (relay-only test mode)`
+    : noTurn()
+      ? 'off (test: direct connections only)'
+      : turn.status
   return { self, relays, turn: turnStatus, channels, errors: [...errors], unexpectedPeers }
 }
 
@@ -528,7 +547,16 @@ function helloExtras(data) {
     data && Number.isSafeInteger(data.c) && typeof data.t === 'string' && data.t.length === 16
       ? { c: data.c, t: data.t }
       : null
-  return { frame, stale: data?.stale === true }
+  // A ceremony joiner's ballot key (groups.js cleanBkeys checks it before use).
+  const bkey = typeof data?.bkey === 'string' && /^[A-Za-z0-9_-]{43}$/.test(data.bkey)
+  // Pairing: a one-time ECDH key (pairkeys.js), so the friendship's secret isn't the code's.
+  const dh = typeof data?.dh === 'string' && /^[A-Za-z0-9_-]{87}$/.test(data.dh)
+  return {
+    frame,
+    stale: data?.stale === true,
+    bkey: bkey ? data.bkey : null,
+    dh: dh ? data.dh : null,
+  }
 }
 
 export function startPairing(
@@ -571,61 +599,41 @@ export function startPairing(
   }
 }
 
-// ---- Recovery (CAMPFIRE_V1.md 5.4) -----------------------------------------------------------
-// The room behind a new phone's recovery code. The new phone (target = null) only listens;
-// a friend or your old phone (target = the new phone's id) sends to it once it's here.
-// Actions: 'rec:give' (a sealed piece), 'rec:move' (the whole backup, from your old phone).
-export function startRecoveryRoom(channel, { target = null, onGive, onMove, onArrive }) {
-  const room = joinRoom(roomConfig(channel.password, relayList, 8), channel.roomId)
-  const give = room.makeAction('rec:give')
+// ---- Moving to a new phone (docs/MOVING_PHONES.md) ---------------------------------------------
+// The room behind a new phone's move code. The new phone (target = null) listens; your old phone
+// (target = the new phone's id) sends to it once it's here.
+// Actions: 'rec:msgs' (sealed chats, a part at a time), then 'rec:move' (the sealed rest, with
+// how many parts came before); the new phone answers 'rec:got' when it has everything.
+export function startMoveRoom(channel, { target = null, onMove, onMsgs, onGot, onArrive }) {
+  const room = joinRoom(roomConfig(channel.password, relayList, 3), channel.roomId)
   const move = room.makeAction('rec:move')
-  give.onMessage((data, { userId }) => onGive?.(userId, data))
+  const msgs = room.makeAction('rec:msgs')
+  const got = room.makeAction('rec:got')
   move.onMessage((data, { userId }) => onMove?.(userId, data))
+  msgs.onMessage((data, { userId }) => onMsgs?.(userId, data))
+  got.onMessage((data, { userId }) => {
+    if (target && userId === target && data?.ok === true) onGot?.()
+  })
   room.onUserJoin(({ userId }) => {
     if (target && userId === target) onArrive?.()
   })
   room.onError((err) => recordError(err.code, channel.id))
-  const send = async (action, data) => {
-    const peers = room.getUsers()[target]?.peerIds
-    if (!target || !peers?.length) return false
+  const send = async (action, data, to = target) => {
+    const peers = room.getUsers()[to]?.peerIds
+    if (!to || !peers?.length) return false
     await action.send(data, { target: peers })
     return true
   }
   return {
-    sendGive: (data) => send(give, data),
     sendMove: (data) => send(move, data),
+    sendMsgs: (data) => send(msgs, data),
+    sendGot: (oldPhone) => send(got, { ok: true }, oldPhone),
     leave: () => room.leave().catch(() => {}),
   }
 }
 
-// A restored phone tells a friend "I moved", in the 1:1 room it shared with them under its old
+// A moved phone tells a friend "I moved", in the 1:1 room it shared with them under its old
 // id (`channel` = directChannel(oldId, friend)). Only the friend counts here.
-// After a friend moved: keep an ear in our old room with their old phone for a while. If that
-// phone shows up, tell it about the move (`seen`); if it answers "That's not me", undo it.
-// `channel.peerUserId` = the friend's old id; only that phone counts.
-export function joinWatchRoom(channel, { to, onNotMe }) {
-  const room = joinRoom(roomConfig(channel.password, relayList, 2), channel.roomId)
-  const seen = room.makeAction('mv:seen')
-  const no = room.makeAction('mv:no')
-  const tell = () => {
-    const peers = room.getUsers()[channel.peerUserId]?.peerIds
-    if (peers?.length) seen.send({ to }, { target: peers }).catch(() => {})
-  }
-  room.onUserJoin(({ userId }) => {
-    if (userId === channel.peerUserId) tell()
-  })
-  no.onMessage((data, { userId }) => {
-    if (userId === channel.peerUserId && data?.to === to) onNotMe()
-  })
-  const timer = setInterval(tell, 60_000)
-  return {
-    leave: () => {
-      clearInterval(timer)
-      room.leave().catch(() => {})
-    },
-  }
-}
-
 export function joinMoveRoom(channel, { onArrive, onOk }) {
   const room = joinRoom(roomConfig(channel.password, relayList, 3), channel.roomId)
   const hello = room.makeAction('mv:hello')

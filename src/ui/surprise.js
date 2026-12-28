@@ -132,7 +132,7 @@ export function renderSpace(
         }),
       ),
       ...section(
-        'Plans',
+        'Events',
         plans.map((p) => planRow(p, onOpenPlan)),
       ),
       ...section(

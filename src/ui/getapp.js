@@ -69,3 +69,48 @@ export function renderGetApp(root, { kind, scanned, usedBrowserBefore }) {
     ),
   )
 }
+
+// The Android app, handing itself to a friend who doesn't have Campfire (no store, no website,
+// no internet: the phone's share sheet). `onShare()` → true (sheet opened) | false | null.
+export function renderGiveApp(root, { onShare, onBack }) {
+  const status = el('p', { class: 'muted small', role: 'status' })
+  const share = el('button', {
+    class: 'btn',
+    type: 'button',
+    text: 'Send Campfire',
+    onclick: async () => {
+      share.disabled = true
+      status.textContent = 'Getting the app ready…'
+      const ok = await onShare()
+      share.disabled = false
+      status.textContent = ok
+        ? 'Pick Quick Share (or Bluetooth) and your friend’s phone.'
+        : 'Couldn’t open the share sheet on this phone.'
+    },
+  })
+  root.replaceChildren(
+    appBar({ title: 'Give Campfire to a friend', onBack }),
+    page(
+      el(
+        'div',
+        { class: 'flow' },
+        el('p', {
+          class: 'muted',
+          text: 'Your friend doesn’t need a store or a website: your phone sends them this same app.',
+        }),
+        share,
+        status,
+        el('p', { class: 'section-label', text: 'On your friend’s phone' }),
+        steps(
+          'Accept the file, then tap it to open it.',
+          'Android asks to allow installs from that app: tap Settings, switch it on, go back, tap Install.',
+          'Open Campfire, choose a name, then scan your code: tap + and Add a friend on your phone.',
+        ),
+        el('p', {
+          class: 'muted small',
+          text: 'Android checks that the copy is exactly this app, signed by Campfire. It shows the same warning for every app from outside the store.',
+        }),
+      ),
+    ),
+  )
+}

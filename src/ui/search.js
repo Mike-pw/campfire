@@ -7,7 +7,9 @@ let lastQuery = '' // kept while the app is open, so "back" from a result return
 
 // search(q) → [{ title, items: [{ avatar?: { name, key, group }, icon?, title, subtitle, ts?,
 // open }] }]
-export function renderSearch(root, { search, onBack }) {
+// `query`: start with this (e.g. a #tag tapped in a note).
+export function renderSearch(root, { search, onBack, query = null }) {
+  if (query !== null) lastQuery = query
   const input = el('input', {
     id: 'search',
     type: 'search',

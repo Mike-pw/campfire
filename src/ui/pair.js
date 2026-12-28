@@ -11,10 +11,11 @@ import {
   makeFrame,
   pairLink,
 } from '../pairing.js'
+import { newKeyPair, pairedSecret } from '../pairkeys.js'
 import { ensureTurn, startPairing } from '../room.js'
 import { offerOverNfc, stopOfferingOverNfc } from '../native.js'
 import { inviteMethods } from './invite.js'
-import { appBar, el, page } from './dom.js'
+import { appBar, bottomBar, el, page } from './dom.js'
 
 const SCAN_TIMEOUT_MS = 45 * 1000
 // After a failed direct-connection attempt, wait this long for a retry before giving up.
@@ -51,6 +52,10 @@ function runPairing(
   let remote = false
   let finished = false
   let nameInput = null
+  // Key exchange (pairkeys.js): our one-time key, and theirs once their hello arrives.
+  const keyP = newKeyPair()
+  let heard = false // their hello arrived
+  let theirDh = null
 
   const fail = (message) => {
     if (finished) return
@@ -59,12 +64,22 @@ function runPairing(
     onFail(message)
   }
 
-  const finish = () => {
-    if (finished || !local || !remote) return
+  const finish = async () => {
+    if (finished || !local || !remote || !heard) return
     finished = true
     let contact
     try {
-      contact = addContact({ userId: partnerId, name: nameInput.value || theirName, pairSecret })
+      // Older apps send no key: then the code's secret stays, and our phones replace it the
+      // first time they're online together (not sealed yet).
+      const secret = theirDh
+        ? await pairedSecret({ mine: await keyP, theirPub: theirDh, codeSecret: pairSecret })
+        : pairSecret
+      contact = addContact({
+        userId: partnerId,
+        name: nameInput.value || theirName,
+        pairSecret: secret,
+        sealed: Boolean(theirDh),
+      })
     } catch (err) {
       session.leave()
       onFail(
@@ -122,7 +137,7 @@ function runPairing(
       }),
       el('label', { for: 'friend-name', text: 'Their name (only you see this)' }),
       nameInput,
-      matchBtn,
+      bottomBar(matchBtn),
       status,
       el('button', {
         class: 'btn btn-quiet',
@@ -140,11 +155,19 @@ function runPairing(
       onPartner: (userId) => {
         if (isBlocked(userId)) return fail(BLOCKED)
         partnerId = userId
-        session.sendHello(myName, frame ? { c: frame.c, t: frame.t } : {}).catch(() => {})
+        keyP
+          .then(({ pub }) =>
+            session.sendHello(myName, { ...(frame ? { c: frame.c, t: frame.t } : {}), dh: pub }),
+          )
+          .catch(() => {})
         if (!isInviter) showConfirm() // the inviter waits for a fresh frame in their hello
       },
-      onHello: async (name, { frame: theirFrame, stale }) => {
+      onHello: async (name, { frame: theirFrame, stale, dh }) => {
         if (!isInviter && stale) return fail(STALE_SCANNER)
+        if (stale) return
+        // Their key, from their first hello only (an attacker can't send as them: Trystero
+        // checks who every message is from, and you compare words before saving).
+        if (!heard) ((heard = true), (theirDh = dh))
         if (isInviter && !verified) {
           if (!(await isFreshFrame(pairSecret, theirFrame))) {
             await session.sendHello('', { stale: true }).catch(() => {})
@@ -156,6 +179,7 @@ function runPairing(
         }
         theirName = name.slice(0, MAX_NAME * 2)
         if (nameInput && !nameInput.value) nameInput.value = theirName
+        finish()
       },
       onConfirm: () => {
         remote = true
