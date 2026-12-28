@@ -161,5 +161,5 @@ By hand:
 - Give friends the app phone to phone (Settings → "Give Campfire to a friend") or the website.
 - Meet each friend in person once to pair; open Campfire together once after updating old
   friendships so they seal.
-- Note anything odd with the date and both phones' versions (Settings shows the version).
+- Note anything odd with the date and both phones' versions (Android: phone Settings → Apps → Campfire).
 - Still open from above: iPhone Safari, Firefox, Mac Safari; overnight battery.
