@@ -51,6 +51,7 @@ export default defineConfig({
       injectRegister: false, // registered manually in main.js (CSP-safe, no inline script)
       workbox: {
         globPatterns: ['**/*.{js,css,html,png,svg,ico,webmanifest}'],
+        globIgnores: ['og.png'], // link-preview image: for crawlers, not worth precaching
         runtimeCaching: [], // cache NOTHING at runtime
         navigateFallback: '/index.html',
         // Never answer these with the app shell: the APK download and Android's link check.
